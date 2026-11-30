@@ -7,12 +7,12 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261201-19">
+  <link rel="stylesheet" href="./workspace.css?v=20261201-22">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
-    <div class="top-actions"><span id="compiler-status" class="status">模擬時載入 OpenModelica</span><button id="sample" class="button subtle">載入 SpaceCooling.System1</button><button id="save" class="button subtle">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><button id="simulate" class="button primary">▶　執行模擬</button></div>
+    <div class="top-actions"><span id="compiler-status" class="status">模擬時載入 OpenModelica</span><button id="sample" class="button subtle">載入 SpaceCooling.System1</button><button id="save" class="button subtle">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
   </header>
   <main class="layout">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
@@ -21,6 +21,7 @@
       <div class="library-title">熱傳元件與介質・Modelica</div>
       <div id="thermal-library" class="library"></div>
     </aside>
+    <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="調整左側元件庫寬度" aria-valuemin="180" aria-valuemax="360" aria-valuenow="180" tabindex="0"></div>
     <section class="workspace">
       <div class="primary-tabs" role="tablist" aria-label="工作區">
         <button id="tab-modeling" class="tab active" role="tab" aria-selected="true" aria-controls="modeling">建模</button>
@@ -46,7 +47,7 @@
       </section>
     </section>
     <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
-    <aside id="inspector-panel" class="inspector" aria-label="屬性與變數工作區"><div id="model-settings"><div class="section-label">元件屬性</div><h2>屬性設定</h2><p class="muted">選取畫布中的元件以編輯。</p><div id="properties" class="properties-empty"><span>◇</span><strong>尚未選取元件</strong><p>點擊元件查看其屬性</p></div><div class="simulation-settings"><div class="section-label">模擬</div><h3>模擬設定</h3><label for="stop-time">結束時間 <span>秒</span></label><input id="stop-time" type="number" min="0.000001" step="any" value="1"><p>使用 OpenModelica 執行暫態模擬。</p></div></div>
+    <aside id="inspector-panel" class="inspector" aria-label="屬性與變數工作區"><div id="model-settings"><div class="section-label">元件屬性</div><h2>屬性設定</h2><p class="muted">選取畫布中的元件以編輯。</p><div id="properties" class="properties-empty"><span>◇</span><strong>尚未選取元件</strong><p>點擊元件查看其屬性</p></div></div>
       <div id="result-sidebar" hidden>
       <section class="replay-panel" aria-label="模擬結果重播">
         <div class="section-label">模擬結果</div><h2>結果重播</h2>
@@ -71,6 +72,6 @@
   <script src="./engine.js?v=20261201-14"></script>
   <script src="./router.js?v=20261109-18"></script>
   <script src="./layout.js?v=20261130-6"></script>
-  <script src="./app.js?v=20261201-35"></script>
+  <script src="./app.js?v=20261201-37"></script>
 </body>
 </html>

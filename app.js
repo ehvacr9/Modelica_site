@@ -1138,20 +1138,81 @@ function setupWorkspaceColumnResize() {
 
 setupWorkspaceColumnResize();
 
+function resizeSidebar(delta) {
+  const layout = document.querySelector(".layout");
+  const sidebar = $("library-panel");
+  const resizer = $("sidebar-resizer");
+  const inspector = $("inspector-panel");
+  const inspectorResizer = $("inspector-resizer");
+  const currentWidth = sidebar.getBoundingClientRect().width;
+  if (currentWidth === 0 || resizer.getBoundingClientRect().width === 0) return;
+  const maxWidth = Math.max(180, Math.min(360,
+    layout.clientWidth - inspector.getBoundingClientRect().width -
+      inspectorResizer.getBoundingClientRect().width - resizer.getBoundingClientRect().width - 280));
+  const width = Math.max(180, Math.min(maxWidth, currentWidth + delta));
+  layout.style.setProperty("--sidebar-width", `${width}px`);
+  resizer.setAttribute("aria-valuemax", String(Math.round(maxWidth)));
+  resizer.setAttribute("aria-valuenow", String(Math.round(width)));
+  const maxInspectorWidth = Math.max(180, Math.min(480,
+    layout.clientWidth - width - resizer.getBoundingClientRect().width -
+      inspectorResizer.getBoundingClientRect().width - 280));
+  inspectorResizer.setAttribute("aria-valuemax", String(Math.round(maxInspectorWidth)));
+}
+
+function setupSidebarResize() {
+  const resizer = $("sidebar-resizer");
+  resizer.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    const pointerId = event.pointerId;
+    let lastX = event.clientX;
+    resizer.setPointerCapture(pointerId);
+    const move = moveEvent => {
+      if (moveEvent.pointerId !== pointerId) return;
+      resizeSidebar(moveEvent.clientX - lastX);
+      lastX = moveEvent.clientX;
+    };
+    const finish = finishEvent => {
+      if (finishEvent.pointerId !== pointerId) return;
+      resizer.removeEventListener("pointermove", move);
+      resizer.removeEventListener("pointerup", finish);
+      resizer.removeEventListener("pointercancel", finish);
+      if (resizer.hasPointerCapture(pointerId)) resizer.releasePointerCapture(pointerId);
+    };
+    resizer.addEventListener("pointermove", move);
+    resizer.addEventListener("pointerup", finish);
+    resizer.addEventListener("pointercancel", finish);
+  });
+  resizer.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Home") resizeSidebar(-10000);
+    else if (event.key === "End") resizeSidebar(10000);
+    else resizeSidebar(event.key === "ArrowRight" ? 16 : -16);
+  });
+}
+
+setupSidebarResize();
+resizeSidebar(0);
+
 function resizeInspector(delta) {
   const layout = document.querySelector(".layout");
   const inspector = $("inspector-panel");
   const resizer = $("inspector-resizer");
   const leftSidebar = $("library-panel");
+  const sidebarResizer = $("sidebar-resizer");
   const currentWidth = inspector.getBoundingClientRect().width;
   if (currentWidth === 0 || resizer.getBoundingClientRect().width === 0) return;
   const maxWidth = Math.max(180, Math.min(480,
     layout.clientWidth - leftSidebar.getBoundingClientRect().width -
-      resizer.getBoundingClientRect().width - 280));
+      sidebarResizer.getBoundingClientRect().width - resizer.getBoundingClientRect().width - 280));
   const width = Math.max(180, Math.min(maxWidth, currentWidth + delta));
   layout.style.setProperty("--inspector-width", `${width}px`);
   resizer.setAttribute("aria-valuemax", String(Math.round(maxWidth)));
   resizer.setAttribute("aria-valuenow", String(Math.round(width)));
+  const maxSidebarWidth = Math.max(180, Math.min(360,
+    layout.clientWidth - width - sidebarResizer.getBoundingClientRect().width -
+      resizer.getBoundingClientRect().width - 280));
+  sidebarResizer.setAttribute("aria-valuemax", String(Math.round(maxSidebarWidth)));
 }
 
 function setupInspectorResize() {
@@ -1188,6 +1249,10 @@ function setupInspectorResize() {
 
 setupInspectorResize();
 resizeInspector(0);
+window.addEventListener("resize", () => {
+  resizeSidebar(0);
+  resizeInspector(0);
+});
 $("toggle-port-names").addEventListener("change", event => {
   $("canvas-world").classList.toggle("show-port-names", event.target.checked);
 });
@@ -1300,7 +1365,18 @@ function removeSelected() {
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 }
 $("delete").addEventListener("click", removeSelected);
+document.addEventListener("pointerdown", event => {
+  const menu = $("simulation-settings-menu");
+  if (menu.open && !menu.contains(event.target)) menu.open = false;
+}, true);
 document.addEventListener("keydown", event => {
+  const menu = $("simulation-settings-menu");
+  if (event.key === "Escape" && menu.open) {
+    event.preventDefault();
+    menu.open = false;
+    $("simulation-settings-toggle").focus();
+    return;
+  }
   if ((event.key === "Delete" || event.key === "Backspace") && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
     event.preventDefault(); removeSelected();
   }

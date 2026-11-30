@@ -114,6 +114,48 @@ document.getElementById("app").addEventListener("load", async event => {
     }));
   });
 
+  test("left component library can expand without squeezing the workspace below its minimum", () => {
+    const separator = $("sidebar-resizer");
+    const sidebar = $("library-panel");
+    const workspace = doc.querySelector(".workspace");
+    if (!app.matchMedia("(min-width: 701px)").matches) {
+      assert(app.getComputedStyle(separator).display === "none",
+        "窄螢幕應隱藏桌面版欄寬調整把手");
+      return;
+    }
+    separator.dispatchEvent(new app.KeyboardEvent("keydown", {key:"End", bubbles:true}));
+    assert(sidebar.getBoundingClientRect().width <=
+      Number(separator.getAttribute("aria-valuemax")) + 1 &&
+      workspace.getBoundingClientRect().width >= 280 &&
+      separator.getAttribute("aria-valuenow") ===
+        String(Math.round(sidebar.getBoundingClientRect().width)),
+      "左側欄擴展時應保留中央工作區最小寬度");
+    separator.dispatchEvent(new app.KeyboardEvent("keydown", {key:"Home", bubbles:true}));
+    assert(sidebar.getBoundingClientRect().width >= 180,
+      "左側欄不應縮小至最小寬度以下");
+  });
+
+  test("left library separator responds to pointer dragging", () => {
+    const separator = $("sidebar-resizer");
+    const sidebar = $("library-panel");
+    if (!app.matchMedia("(min-width: 701px)").matches) return;
+    const before = sidebar.getBoundingClientRect().width;
+    separator.setPointerCapture = () => {};
+    separator.hasPointerCapture = () => false;
+    separator.dispatchEvent(new app.PointerEvent("pointerdown", {
+      bubbles:true, pointerId:9, clientX:100
+    }));
+    separator.dispatchEvent(new app.PointerEvent("pointermove", {
+      bubbles:true, pointerId:9, clientX:120
+    }));
+    separator.dispatchEvent(new app.PointerEvent("pointerup", {
+      bubbles:true, pointerId:9, clientX:120
+    }));
+    assert(sidebar.getBoundingClientRect().width > before,
+      "拖曳左側分隔線未擴展元件庫");
+    separator.dispatchEvent(new app.KeyboardEvent("keydown", {key:"Home", bubbles:true}));
+  });
+
   test("symbols stay aligned with the component port geometry", () => {
     const node = doc.querySelector('.node[aria-label="固定溫度 TOut"]');
     const nodeRect = node.getBoundingClientRect();
@@ -199,6 +241,85 @@ document.getElementById("app").addEventListener("load", async event => {
       new Set(components.map(part => part.id)).size === components.length,
       "新房間建立的 Medium package 與既有元件 ID 衝突");
     app.loadSystem1();
+  });
+
+  test("simulation end-time settings stay separate from component properties", () => {
+    const menu = $("simulation-settings-menu");
+    const toggle = $("simulation-settings-toggle");
+    const panel = $("simulation-settings-panel");
+    assert(menu && !menu.open && $("stop-time").value === "10800" &&
+      $("stop-time").closest("#simulation-settings-panel") === panel &&
+      !doc.querySelector("#model-settings .simulation-settings"),
+      "模擬時間應獨立於元件屬性面板，且保留範例時間");
+    toggle.click();
+    assert(menu.open && app.getComputedStyle(panel).display !== "none",
+      "模擬設定按鈕未開啟結束時間設定");
+    const node = doc.querySelector('.node[aria-label$=" TOut"]');
+    node.setPointerCapture = () => {};
+    node.dispatchEvent(new app.PointerEvent("pointerdown", {
+      bubbles:true, button:0, pointerId:41, clientX:0, clientY:0
+    }));
+    node.dispatchEvent(new app.PointerEvent("pointerup", {
+      bubbles:true, button:0, pointerId:41, clientX:0, clientY:0
+    }));
+    assert(!menu.open && $("properties").classList.contains("properties-form"),
+      "選取元件後設定面板應收合，並顯示元件屬性");
+    menu.open = true;
+    doc.dispatchEvent(new app.KeyboardEvent("keydown", {
+      key:"Escape", bubbles:true, cancelable:true
+    }));
+    assert(!menu.open && doc.activeElement === toggle,
+      "Escape 應關閉設定並將焦點還原至設定按鈕");
+  });
+
+  test("mobile viewport stacks the work areas without horizontal overflow", () => {
+    const frame = app.frameElement;
+    const previousWidth = frame.style.width;
+    let mobile = [];
+    try {
+      const rect = element => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          left: bounds.left, right: bounds.right,
+          top: bounds.top, bottom: bounds.bottom
+        };
+      };
+      for (const width of [390, 320]) {
+        frame.style.width = `${width}px`;
+        frame.getBoundingClientRect();
+        const view = {
+          width: app.innerWidth,
+          scrollWidth: doc.documentElement.scrollWidth,
+          layout: app.getComputedStyle(doc.querySelector(".layout")).display,
+          leftHandle: app.getComputedStyle($("sidebar-resizer")).display,
+          rightHandle: app.getComputedStyle($("inspector-resizer")).display,
+          sidebar: rect($("library-panel")),
+          workspace: rect(doc.querySelector(".workspace")),
+          inspector: rect($("inspector-panel"))
+        };
+        const menu = $("simulation-settings-menu");
+        menu.open = true;
+        const settings = rect($("simulation-settings-panel"));
+        view.settingsFit = settings.left >= 0 && settings.right <= app.innerWidth;
+        menu.open = false;
+        $("tab-plotting").click();
+        view.resultScrollWidth = doc.documentElement.scrollWidth;
+        view.plottingVisible = !$("plotting").hidden;
+        $("tab-modeling").click();
+        mobile.push(view);
+      }
+    } finally {
+      frame.style.width = previousWidth;
+      frame.getBoundingClientRect();
+    }
+    assert(mobile.every(view => view.scrollWidth <= view.width &&
+      view.layout === "block" && view.leftHandle === "none" &&
+      view.rightHandle === "none" &&
+      view.sidebar.bottom <= view.workspace.top + 1 &&
+      view.workspace.bottom <= view.inspector.top + 1 &&
+      view.settingsFit && view.resultScrollWidth <= view.width &&
+      view.plottingVisible),
+      `手機版應垂直排列工作區、隱藏桌面分隔線且不產生水平溢出：${JSON.stringify(mobile)}`);
   });
 
   let failures = 0;

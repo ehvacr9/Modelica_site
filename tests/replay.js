@@ -147,6 +147,21 @@ document.getElementById("app").addEventListener("load", event => {
     separator.dispatchEvent(new app.PointerEvent("pointerup", {bubbles:true, pointerId:7}));
     assert(nameColumn.getBoundingClientRect().width > nameWidth, "拖曳分隔線未增加名稱欄寬");
   });
+  test("leftward drag moves the value column without covering the name column", () => {
+    const nameColumn = $("workspace-name-column");
+    const valueColumn = $("workspace-value-column");
+    const separator = doc.querySelector('[data-column-boundary="0"]');
+    const valueCell = $("workspace-variables").querySelector("tr:nth-child(2) td:nth-child(2)");
+    const valueLeft = valueColumn.getBoundingClientRect().left;
+    separator.dispatchEvent(new app.PointerEvent("pointerdown", {bubbles:true, pointerId:8, clientX:100}));
+    separator.dispatchEvent(new app.PointerEvent("pointermove", {bubbles:true, pointerId:8, clientX:-10000}));
+    separator.dispatchEvent(new app.PointerEvent("pointerup", {bubbles:true, pointerId:8, clientX:-10000}));
+    const nameRect = nameColumn.getBoundingClientRect();
+    const valueRect = valueColumn.getBoundingClientRect();
+    assert(valueRect.left < valueLeft && Math.abs(nameRect.width - 56) < 1 &&
+      valueRect.left >= nameRect.right - 1, "數值欄未隨分隔線左移，或覆蓋名稱欄");
+    assert(app.getComputedStyle(valueCell).textAlign === "left", "數值欄應靠左對齊");
+  });
   test("last plotted curve can be hidden and restored", () => {
     app.showResults({names: ["time", "x"], timeIndex: 0, columns: [[0, 1], [1, 2]]});
     $("tab-plotting").click();
