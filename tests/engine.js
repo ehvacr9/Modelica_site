@@ -17,47 +17,93 @@ test("rejects malformed or missing values", () => {
   }
 });
 test("validates connections", () => {
-  fails(() => CircuitEngine.generate({components: [{id:"g", type:"ground"}], wires: [], stopTime:1}, true));
+  fails(() => CircuitEngine.generate({components: [{id:"TOut", type:"fixedTemperature", value:263.15}],
+    wires: [], stopTime:1}, true));
+  fails(() => CircuitEngine.generate({components: [{id:"old", type:"resistor", value:100}],
+    wires: [], stopTime:1}));
 });
-test("generates ideal voltage and current sensors with electrical pins", () => {
+test("generates the SpaceCooling System1 room and heat-transfer network", () => {
   const model = {components: [
-    {id:"v",type:"voltage",value:5}, {id:"r",type:"resistor",value:1000},
-    {id:"g",type:"ground"}, {id:"vm",type:"voltmeter"}, {id:"am",type:"ammeter"}
+    {id:"MediumA",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},
+    {id:"TOut",type:"fixedTemperature",value:263.15},
+    {id:"theCon",type:"thermalConductor",value:10000/30},
+    {id:"vol",type:"mixingVolume",value:180},
+    {id:"preHea",type:"fixedHeatFlow",value:1000}
   ], wires: [
-    {from:{id:"v",port:"p"},to:{id:"am",port:"p"}},
-    {from:{id:"am",port:"n"},to:{id:"r",port:"p"}},
-    {from:{id:"r",port:"n"},to:{id:"v",port:"n"}},
-    {from:{id:"g",port:"p"},to:{id:"v",port:"n"}},
-    {from:{id:"vm",port:"p"},to:{id:"r",port:"p"}},
-    {from:{id:"vm",port:"n"},to:{id:"r",port:"n"}}
-  ], stopTime:1};
+    {from:{id:"TOut",port:"p"},to:{id:"theCon",port:"p"}},
+    {from:{id:"theCon",port:"n"},to:{id:"vol",port:"p"}},
+    {from:{id:"preHea",port:"p"},to:{id:"vol",port:"p"},branch:{parent:1,fraction:0.75}}
+  ], stopTime:10800};
   const code = CircuitEngine.generate(model, true);
-  assert(code.includes("Modelica.Electrical.Analog.Sensors.VoltageSensor vm;") &&
-    code.includes("Modelica.Electrical.Analog.Sensors.CurrentSensor am;"), "量測器的 Modelica 類型錯誤");
-  assert(code.includes("connect(vm.p, r.p);") && code.includes("connect(am.n, r.p);"), "量測器電氣連線錯誤");
-  assert(code.includes("meterReading1 = vm.v;") && code.includes("meterReading2 = am.i;"),
-    "應保留感測器輸出以免被 CSV 最佳化排除");
+  assert(code.includes("model SpaceCoolingSystem1") &&
+    code.includes('replaceable package MediumA = Buildings.Media.Air(p_default=101325, T_default=293.15, X_default={0.01, 0.99}) "Medium for air";') &&
+    code.includes("inner Modelica.Fluid.System system;") &&
+    code.includes("parameter Modelica.Units.SI.Volume V=180") &&
+    code.includes("mA_flow_nominal=V*1.2*6/3600") &&
+    code.includes("QRooInt_flow=1000") &&
+    code.includes("Buildings.Fluid.MixingVolumes.MixingVolume vol(") &&
+    code.includes("energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial") &&
+    code.includes("mSenFac=3") && code.includes("redeclare package Medium = MediumA"),
+    "熱傳元件型別或參數錯誤");
+  assert(code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedTemperature TOut(T=263.15);") &&
+    code.includes("ThermalConductor theCon(G=333.3333333333333);") &&
+    code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow preHea(Q_flow=QRooInt_flow);") &&
+    code.includes("connect(TOut.port, theCon.port_a);") &&
+    code.includes("connect(theCon.port_b, vol.heatPort);") &&
+    code.includes("connect(preHea.port, vol.heatPort);"),
+    "熱流輸入或熱端口映射錯誤");
+});
+test("rejects invalid room parameters and incomplete System1 networks", () => {
+  const model = {components: [
+    {id:"MediumA",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},
+    {id:"TOut",type:"fixedTemperature",value:263.15},
+    {id:"theCon",type:"thermalConductor",value:10000/30},
+    {id:"vol",type:"mixingVolume",value:180},
+    {id:"preHea",type:"fixedHeatFlow",value:1000}
+  ], wires: [
+    {from:{id:"TOut",port:"p"},to:{id:"theCon",port:"p"}},
+    {from:{id:"theCon",port:"n"},to:{id:"vol",port:"p"}},
+    {from:{id:"preHea",port:"p"},to:{id:"vol",port:"p"}}
+  ], stopTime:10800};
+  for (const [part, field, value] of [
+    ["theCon", "value", 0], ["vol", "value", -1], ["TOut", "value", 0]
+  ]) {
+    const target = model.components.find(item => item.id === part);
+    const original = target[field];
+    target[field] = value;
+    fails(() => CircuitEngine.generate(model, true));
+    target[field] = original;
+  }
   model.wires.pop();
   fails(() => CircuitEngine.generate(model, true));
 });
-test("meter readings retain output aliases and avoid component name collisions", () => {
-  const parts = [{id:"meterReading1",type:"ground"},{id:"vm",type:"voltmeter"},{id:"am",type:"ammeter"}];
-  const result = CircuitEngine.parseCsv(csv('"time","meterReading2","meterReading3","am.i"\n0,5,0.005,0.005\n1,4,0.004,0.004\n'));
-  CircuitEngine.includeMeterReadings(result, parts);
-  assert(result.names.join("|") === "time|vm.v|am.i" && result.columns[1][0] === 5 &&
-    result.columns[2][1] === 0.004 && result.timeIndex === 0, "量測結果名稱或數值錯誤");
-  fails(() => CircuitEngine.includeMeterReadings(CircuitEngine.parseCsv(csv('"time","x"\n0,1\n')), parts));
-});
-test("validates branch parent, position and electrical target", () => {
-  const model = {components: [{id:"a",type:"ground"}, {id:"b",type:"ground"}, {id:"c",type:"ground"}],
+test("validates branch parent, position and thermal target", () => {
+  const model = {components: [
+    {id:"a",type:"fixedTemperature",value:263.15},
+    {id:"b",type:"fixedHeatFlow",value:1000},
+    {id:"c",type:"fixedTemperature",value:263.15}
+  ],
     wires: [{from:{id:"a",port:"p"},to:{id:"b",port:"p"}},
       {from:{id:"c",port:"p"},to:{id:"a",port:"p"},branch:{parent:0,fraction:0.5}}],stopTime:1};
-  assert(CircuitEngine.generate(model).includes("connect(c.p, a.p)"), "分支應生成有效連接");
+  assert(CircuitEngine.generate(model).includes("connect(c.port, a.port)"), "分支應生成有效連接");
   for (const branch of [{parent:1,fraction:0.5},{parent:0,fraction:0},{parent:0,fraction:2},{parent:99,fraction:0.5}]) {
     model.wires[1].branch = branch; fails(() => CircuitEngine.generate(model));
   }
   model.wires[1].branch = {parent:0,fraction:0.5};
   model.wires[1].to = {id:"c",port:"p"};
+  fails(() => CircuitEngine.generate(model));
+});
+test("validates the Medium package and its air properties", () => {
+  const model = {components: [
+    {id:"MediumA",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01}
+  ],wires:[],stopTime:1};
+  assert(CircuitEngine.generate(model).includes("Buildings.Media.Air(p_default=101325"),
+    "Medium package 應支援獨立設定");
+  for (const [field, value] of [["pDefault",0],["tDefault",-1],["xWater",1.01]]) {
+    model.components[0][field] = value;
+    fails(() => CircuitEngine.generate(model));
+  }
+  model.components = [{id:"vol",type:"mixingVolume",value:180}];
   fails(() => CircuitEngine.generate(model));
 });
 test("accepts event timestamps but rejects decreasing time", () => {

@@ -7,19 +7,19 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261109-14">
+  <link rel="stylesheet" href="./workspace.css?v=20261201-19">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
-    <div class="top-actions"><span id="compiler-status" class="status">模擬時載入 OpenModelica</span><button id="sample" class="button subtle">載入範例</button><button id="save" class="button subtle">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><button id="simulate" class="button primary">▶　執行模擬</button></div>
+    <div class="top-actions"><span id="compiler-status" class="status">模擬時載入 OpenModelica</span><button id="sample" class="button subtle">載入 SpaceCooling.System1</button><button id="save" class="button subtle">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><button id="simulate" class="button primary">▶　執行模擬</button></div>
   </header>
   <main class="layout">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
       <div class="section-label">元件資源</div>
       <h2>元件庫</h2><p class="muted">拖曳元件至畫布，或點擊新增。</p>
-      <div class="library-title">⌁　電氣元件 <span>類比</span></div>
-      <div id="library" class="library"></div>
+      <div class="library-title">熱傳元件與介質・Modelica</div>
+      <div id="thermal-library" class="library"></div>
     </aside>
     <section class="workspace">
       <div class="primary-tabs" role="tablist" aria-label="工作區">
@@ -32,7 +32,7 @@
           <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="重新排列元件並自動繞線">優化布局</button></div>
           <div class="canvas-tools"><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
-        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><span id="count">0 個元件</span></div><div id="canvas" class="canvas" aria-label="電路建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer"><span>拖曳空白處平移、線段調整位置；點擊端點連線</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
+        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer"><span>實線：熱傳連線；灰色虛線：Medium package 設定關聯（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
@@ -41,10 +41,11 @@
       </section>
       <section id="plotting" class="plotting-panel" role="tabpanel" aria-labelledby="tab-plotting" hidden>
         <div class="panel-heading"><div><div class="eyebrow">模擬結果</div><h2>繪圖區</h2></div></div>
-        <div id="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>完成模擬後，從右側變數工作區選擇變數。</p></div>
-        <div id="plot-area" hidden><div id="plot-label"></div><div id="plot-y-title"></div><div class="plot-chart"><div id="plot-y-ticks" aria-label="縱軸刻度"></div><div class="plot-graph"><svg id="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div id="plot-range"></div></div></div></div>
+        <div id="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>從右側變數工作區點選名稱以顯示曲線，再次點選可隱藏。</p></div>
+        <div id="plot-area" hidden><div id="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><div class="plot-chart"><div id="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg id="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div id="plot-range"></div></div></div></div>
       </section>
     </section>
+    <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
     <aside id="inspector-panel" class="inspector" aria-label="屬性與變數工作區"><div id="model-settings"><div class="section-label">元件屬性</div><h2>屬性設定</h2><p class="muted">選取畫布中的元件以編輯。</p><div id="properties" class="properties-empty"><span>◇</span><strong>尚未選取元件</strong><p>點擊元件查看其屬性</p></div><div class="simulation-settings"><div class="section-label">模擬</div><h3>模擬設定</h3><label for="stop-time">結束時間 <span>秒</span></label><input id="stop-time" type="number" min="0.000001" step="any" value="1"><p>使用 OpenModelica 執行暫態模擬。</p></div></div>
       <div id="result-sidebar" hidden>
       <section class="replay-panel" aria-label="模擬結果重播">
@@ -52,7 +53,7 @@
         <div class="replay-controls">
           <button id="replay-play" class="button primary" disabled>▶ 播放</button>
           <button id="replay-pause" class="button subtle" disabled>暫停</button>
-          <label for="replay-speed">播放速度</label><select id="replay-speed" disabled><option value="0.25">0.25 倍</option><option value="0.5">0.5 倍</option><option value="1" selected>1 倍</option><option value="2">2 倍</option><option value="5">5 倍</option><option value="10">10 倍</option></select>
+          <label for="replay-speed">播放速度</label><select id="replay-speed" disabled><option value="0.25">0.25 倍</option><option value="0.5">0.5 倍</option><option value="1" selected>1 倍</option><option value="2">2 倍</option><option value="5">5 倍</option><option value="10">10 倍</option><option value="100">100 倍</option><option value="500">500 倍</option><option value="1000">1000 倍</option></select>
           <label for="replay-progress">重播進度</label><input id="replay-progress" type="range" min="0" max="10000" value="0" disabled>
           <output id="replay-time" for="replay-progress">尚無資料</output>
         </div>
@@ -60,16 +61,16 @@
       </section>
       <section class="workspace-panel" aria-label="變數工作區">
         <div class="workspace-title"><div><div class="section-label">模擬資料</div><h2>變數工作區</h2></div><span id="workspace-count" class="pill">0</span></div>
-        <p class="muted">點擊變數繪圖；數值為模擬結束時的值。</p>
-        <div class="workspace-table-wrap"><table class="workspace-table"><thead><tr><th scope="col">名稱</th><th scope="col">數值</th></tr></thead><tbody id="workspace-variables"></tbody></table><p id="workspace-empty" class="workspace-empty">模擬完成後顯示變數</p></div>
+        <p class="muted">點選名稱顯示或隱藏曲線；數值為模擬結束值，單位見單位欄。</p>
+        <div class="workspace-table-wrap"><table id="workspace-table" class="workspace-table"><colgroup><col id="workspace-name-column" style="width:46%"><col id="workspace-value-column" style="width:29%"><col id="workspace-unit-column" style="width:25%"></colgroup><thead><tr><th scope="col">名稱<span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整名稱與數值欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="61" tabindex="0" data-column-boundary="0"></span></th><th scope="col">數值<span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整數值與單位欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="54" tabindex="0" data-column-boundary="1"></span></th><th scope="col">單位</th></tr></thead><tbody id="workspace-variables"></tbody></table><p id="workspace-empty" class="workspace-empty">模擬完成後顯示變數</p></div>
       </section>
       </div>
     </aside>
   </main>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./engine.js?v=20261109-5"></script>
+  <script src="./engine.js?v=20261201-14"></script>
   <script src="./router.js?v=20261109-18"></script>
-  <script src="./layout.js?v=20261109-4"></script>
-  <script src="./app.js?v=20261109-25"></script>
+  <script src="./layout.js?v=20261130-6"></script>
+  <script src="./app.js?v=20261201-35"></script>
 </body>
 </html>

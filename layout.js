@@ -8,9 +8,8 @@ const CircuitLayout = (() => {
       neighbors.get(wire.from.id).add(wire.to.id);
       neighbors.get(wire.to.id).add(wire.from.id);
     }
-    const rank = part => part.type === "voltage" ? 0 : part.type === "resistor" ? 1 :
-      part.type === "ammeter" ? 2 : part.type === "capacitor" ? 3 :
-      part.type === "voltmeter" ? 4 : 5;
+    const rank = part => part.type === "fixedTemperature" ? 0 :
+      part.type === "thermalConductor" ? 1 : part.type === "mixingVolume" ? 2 : 3;
     const compare = (a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id, "en");
     const unseen = new Set(parts.map(part => part.id)), groups = [];
     while (unseen.size) {
@@ -31,11 +30,11 @@ const CircuitLayout = (() => {
 
   function arrange(components, wires, variant = 0) {
     const parts = components.map(part => ({...part}));
-    const groups = groupsFor(parts, wires);
+    const groups = groupsFor(parts.filter(part => part.type !== "medium"), wires);
     let top = 0;
     for (const group of groups) {
-      const ordinary = group.filter(part => part.type !== "ground");
-      const grounds = group.filter(part => part.type === "ground");
+      const ordinary = [...group].sort((a, b) =>
+        (a.type === "fixedHeatFlow" ? 1 : 0) - (b.type === "fixedHeatFlow" ? 1 : 0));
       const order = Math.floor(variant / 2);
       if (order === 1) ordinary.reverse();
       if (order >= 2) {
@@ -55,24 +54,37 @@ const CircuitLayout = (() => {
         }
       }
       const columns = ordinary.length > 3 && order >= 26 && order % 3 === 0 ? 3 :
-        ordinary.length > 3 && order >= 26 && order % 3 === 1 ? 4 : 6;
+        ordinary.length > 3 && order >= 26 && order % 3 === 1 ? 4 : Math.max(1, ordinary.length);
       const rows = Math.max(1, Math.ceil(ordinary.length / columns));
       const spacing = variant % 2 ? 216 : 240;
       ordinary.forEach((part, i) => {
         part.x = (i % columns) * spacing;
-        const horizontalDefault = part.type === "resistor" || part.type === "ammeter";
-        const flexible = horizontalDefault || part.type === "voltmeter";
-        const horizontal = flexible && order >= 26 ?
-          !!((order - 26) & (1 << (i % 5))) : horizontalDefault;
-        part.y = top + Math.floor(i / columns) * 240 + (horizontal ? 0 : 72);
-        part.rotation = horizontal ? 270 : 0;
+        part.y = top + Math.floor(i / columns) * 192;
+        part.rotation = ["fixedTemperature", "fixedHeatFlow"].includes(part.type) ? 90 : 270;
       });
-      grounds.forEach((part, i) => {
-        part.x = (i % columns) * spacing;
-        part.y = top + rows * 240 + 24 + Math.floor(i / columns) * 168;
-        part.rotation = 0;
-      });
-      top += rows * 240 + Math.ceil(grounds.length / columns) * 168 + 168;
+      top += rows * 240 + 168;
+    }
+    const byType = type => parts.filter(part => part.type === type);
+    const system1 = ["fixedTemperature", "thermalConductor", "mixingVolume", "fixedHeatFlow"]
+      .every(type => byType(type).length === 1) &&
+      parts.filter(part => part.type !== "medium").length === 4;
+    if (system1) {
+      const positions = {
+        fixedTemperature: [0, 120, 90],
+        thermalConductor: [240, 120, 270],
+        mixingVolume: [480, 120, 270],
+        fixedHeatFlow: [360, 288, 0]
+      };
+      for (const [type, [x, y, rotation]] of Object.entries(positions)) {
+        const part = byType(type)[0];
+        part.x = x; part.y = y; part.rotation = rotation;
+      }
+    }
+    const medium = byType("medium")[0], volume = byType("mixingVolume")[0];
+    if (medium && volume) {
+      medium.x = volume.x;
+      medium.y = volume.y - 120;
+      medium.rotation = 0;
     }
     return parts;
   }
@@ -121,7 +133,7 @@ const CircuitLayout = (() => {
   function optimize(components, originalWires) {
     const original = evaluate(components, originalWires, true);
     let best = original && {components, wires: originalWires, ...original, unchanged: true};
-    const n = components.filter(part => part.type !== "ground").length;
+    const n = components.length;
     const count = components.length <= 20 && originalWires.length <= 40 ?
       (n >= 4 ? 72 : 2 * (2 + n * (n - 1) / 2)) : 4;
     for (let variant = 0; variant < count; variant++) {
@@ -132,32 +144,34 @@ const CircuitLayout = (() => {
         delete copy.route;
         return copy;
       });
-      for (const [index, wire] of wires.entries()) {
-        if (wire.branch) continue;
-        const from = parts.find(part => part.id === wire.from.id);
-        const to = parts.find(part => part.id === wire.to.id);
-        const a = WireRouter.port(from, wire.from.port), b = WireRouter.port(to, wire.to.port);
-        if (a.dy !== 1 || b.dy !== 1 || a.x === b.x) continue;
-        const y = Math.max(a.y, b.y) + 60;
-        const route = WireRouter.simplify([a, {x: a.x, y}, {x: b.x, y}, b])
-          .map(({x, y}) => ({x, y}));
-        if (WireRouter.create(parts, wires).validManual(index, route)) wire.route = route;
+      const volume = parts.find(part => part.type === "mixingVolume");
+      const conductor = parts.find(part => part.type === "thermalConductor");
+      const heatFlow = parts.find(part => part.type === "fixedHeatFlow");
+      if (volume && conductor && heatFlow) {
+        const parent = wires.findIndex(wire => wire.from.id === conductor.id && wire.from.port === "n" &&
+          wire.to.id === volume.id && wire.to.port === "p");
+        const branch = wires.find(wire => wire.from.id === heatFlow.id && wire.from.port === "p" &&
+          wire.to.id === volume.id && wire.to.port === "p");
+        if (parent >= 0 && branch && !branch.branch) {
+          branch.branch = {parent, fraction: 0.75};
+        }
       }
       for (const wire of wires) {
-        const ground = parts.find(part => part.id === wire.from.id && part.type === "ground");
-        if (!ground || !wire.branch) continue;
+        const source = parts.find(part => part.id === wire.from.id && wire.from.port === "p" &&
+          part.type !== "thermalConductor");
+        if (!source || !wire.branch) continue;
         const parent = WireRouter.create(parts, wires).route(wire.branch.parent);
         if (!parent) continue;
-        const horizontal = parent.slice(1).map((point, i) => [parent[i], point])
-          .filter(([a, b]) => a.y === b.y && Math.abs(a.x - b.x) >= 2 * WireRouter.gridSize)
-          .sort((a, b) => b[0].y - a[0].y || Math.abs(b[1].x - b[0].x) - Math.abs(a[1].x - a[0].x))[0];
-        if (!horizontal) continue;
-        const x = WireRouter.snap((horizontal[0].x + horizontal[1].x) / 2);
-        const desiredX = x - 60;
-        if (!parts.some(part => part !== ground && Math.abs(part.x - desiredX) < 120 &&
-            Math.abs(part.y - ground.y) < 72)) ground.x = desiredX;
-        const nearest = WireRouter.nearest(parent, {x: ground.x + 60, y: ground.y});
-        if (nearest) wire.branch.fraction = Math.max(0.000001, Math.min(0.999999, nearest.fraction));
+        const port = WireRouter.port(source, "p");
+        const nearest = WireRouter.nearest(parent, port);
+        if (!nearest) continue;
+        const x = source.x + WireRouter.snap(nearest.x - port.x);
+        const y = source.y + WireRouter.snap(nearest.y - port.y);
+        if (!parts.some(part => part !== source && Math.abs(part.x - x) < 120 &&
+            Math.abs(part.y - y) < 72)) {
+          source.x = x; source.y = y;
+        }
+        wire.branch.fraction = Math.max(0.000001, Math.min(0.999999, nearest.fraction));
       }
       const quality = evaluate(parts, wires);
       if (!quality) continue;

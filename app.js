@@ -1,13 +1,19 @@
 "use strict";
 
 const definitions = {
-  voltage: {name: "直流電壓源", parameter: "電壓 V", unit: "V", value: 5},
-  resistor: {name: "電阻", parameter: "電阻 R", unit: "Ω", value: 1000},
-  capacitor: {name: "電容", parameter: "電容 C", unit: "F", value: 0.0001},
-  voltmeter: {name: "電壓表"},
-  ammeter: {name: "電流表"},
-  ground: {name: "接地"}
+  fixedTemperature: {name: "固定溫度", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.FixedTemperature",
+    parameter: "溫度 T", unit: "K", value: 263.15},
+  thermalConductor: {name: "熱導體", modelicaClass: "Modelica.Thermal.HeatTransfer.Components.ThermalConductor",
+    parameter: "熱導度 G", unit: "W/K", value: 10000 / 30},
+  mixingVolume: {name: "混合容積", modelicaClass: "Buildings.Fluid.MixingVolumes.MixingVolume",
+    parameter: "房間體積 V", unit: "m³", value: 180},
+  fixedHeatFlow: {name: "固定熱流", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow",
+    parameter: "熱流率 Q_flow", unit: "W", value: 1000},
+  medium: {name: "空氣介質", modelicaClass: "Buildings.Media.Air"}
 };
+const portNames = type => type === "thermalConductor" ? ["p", "n"] : type === "medium" ? [] : ["p"];
+const defaultRotation = type => type === "medium" ? 0 :
+  ["fixedTemperature", "fixedHeatFlow"].includes(type) ? 90 : 270;
 const $ = id => document.getElementById(id);
 let model = {diagramVersion: 2, components: [], wires: [], stopTime: 1};
 let selected = null;
@@ -16,7 +22,7 @@ let revision = 0;
 let codeTimer;
 let noticeTimer;
 let simulationResult = null;
-let selectedVariable = null;
+let selectedVariables = new Set();
 let replayTime = 0;
 let replayFrame = null;
 let replayLastFrame = null;
@@ -61,7 +67,7 @@ function invalidate() {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
-  selectedVariable = null;
+  selectedVariables = new Set();
   replayTime = 0;
   updateReplayControls();
   $("plot-empty").hidden = false;
@@ -157,50 +163,49 @@ function portPosition(endpoint) {
 }
 
 function symbol(type, rotation = 0) {
-  const symbolRotation = (rotation + 90) % 360;
+  const symbolRotation = (rotation - defaultRotation(type) + 360) % 360;
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 120 72");
   svg.setAttribute("aria-hidden", "true");
   svg.classList.add("symbol");
   const group = document.createElementNS(ns, "g");
-  group.setAttribute("transform", `translate(60 36) rotate(${symbolRotation})`);
+  group.setAttribute("transform", `translate(60 36) rotate(${symbolRotation}) translate(-60 -36)`);
   const shapes = {
-    resistor: ["M -36 0 H -27 L -23 -9 L -15 9 L -7 -9 L 1 9 L 9 -9 L 17 9 L 23 -9 L 27 0 H 36"],
-    capacitor: ["M -36 0 H -7 M -7 -17 V 17 M 7 -17 V 17 M 7 0 H 36"],
-    voltage: ["M -36 0 H -19 M 19 0 H 36", "M -19 0 A 19 19 0 1 0 19 0 A 19 19 0 1 0 -19 0"],
-    voltmeter: ["M -36 0 H -19 M 19 0 H 36", "M -19 0 A 19 19 0 1 0 19 0 A 19 19 0 1 0 -19 0"],
-    ammeter: ["M -36 0 H -19 M 19 0 H 36", "M -19 0 A 19 19 0 1 0 19 0 A 19 19 0 1 0 -19 0"],
-    ground: ["M -36 0 H -6 M -6 -17 V 17 M 1 -11 V 11 M 8 -5 V 5"]
+    fixedTemperature: [
+      {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-body"},
+      {d: "M 24 4 L 88 68 M 24 22 L 70 68 M 24 40 L 52 68 M 42 4 L 96 58 M 60 4 L 96 40 M 78 4 L 96 22", className: "icon-hatch"},
+      {d: "M 42 46 V 59 M 42 52 L 51 46 M 42 52 L 51 59", className: "icon-detail"},
+      {d: "M 24 36 H 87 M 82 29 L 91 36 L 82 43 M 91 36 H 120", className: "icon-flow"}
+    ],
+    thermalConductor: [
+      {d: "M 20 12 H 100 V 60 H 20 Z", className: "icon-body"},
+      {d: "M 20 12 L 68 60 M 32 12 L 80 60 M 44 12 L 92 60 M 60 12 L 100 52 M 80 12 L 100 32", className: "icon-hatch"},
+      {d: "M 0 36 H 20 M 20 12 V 60 M 100 12 V 60 M 100 36 H 120", className: "icon-detail"}
+    ],
+    mixingVolume: [
+      {d: "M 22 10 H 98 V 62 H 22 Z", className: "icon-volume"},
+      {d: "M 26 38 C 34 31 42 45 50 38 S 66 31 74 38 S 90 45 94 38 V 58 H 26 Z", className: "icon-fluid"},
+      {d: "M 26 38 C 34 31 42 45 50 38 S 66 31 74 38 S 90 45 94 38 M 0 36 H 22", className: "icon-detail"}
+    ],
+    fixedHeatFlow: [
+      {d: "M 0 24 H 82 M 0 48 H 82", className: "icon-flow"},
+      {d: "M 76 17 L 88 24 L 76 31 Z M 76 41 L 88 48 L 76 55 Z M 94 14 H 108 V 58 H 94 Z", className: "icon-terminal"},
+      {d: "M 108 36 H 120", className: "icon-flow"}
+    ],
+    medium: [
+      {d: "M 18 24 H 42 L 50 31 H 102 V 58 H 18 Z", className: "icon-package"},
+      {d: "M 18 24 V 17 H 45 L 53 24 H 102", className: "icon-detail"},
+      {d: "M 25 37 H 94 M 25 44 H 78 M 25 51 H 88", className: "icon-package-detail"}
+    ]
   };
-  for (const data of shapes[type]) {
+  for (const {d, className} of shapes[type]) {
     const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", data);
+    path.setAttribute("d", d);
+    path.setAttribute("class", className);
     group.append(path);
   }
   svg.append(group);
-  if (type === "voltmeter" || type === "ammeter") {
-    const mark = document.createElementNS(ns, "path");
-    mark.setAttribute("d", type === "voltmeter" ? "M 53 29 L 60 43 L 67 29" :
-      "M 53 43 L 60 29 L 67 43 M 56 38 H 64");
-    svg.append(mark);
-  }
-  if (type === "voltage") {
-    const offsets = [[-9, 0], [0, -9], [9, 0], [0, 9]];
-    const [dx, dy] = offsets[symbolRotation / 90];
-    const plusX = 60 + dx, plusY = 36 + dy, minusX = 60 - dx, minusY = 36 - dy;
-    const polarity = document.createElementNS(ns, "path");
-    polarity.setAttribute("d", `M ${plusX - 4} ${plusY} h 8 M ${plusX} ${plusY - 4} v 8 M ${minusX - 4} ${minusY} h 8`);
-    svg.append(polarity);
-  }
-  if (symbolRotation % 180 === 0) {
-    const leads = document.createElementNS(ns, "path");
-    let data = "M 0 36 H 24";
-    if (type !== "ground") data += " M 96 36 H 120";
-    if (symbolRotation === 180 && type === "ground") data = "M 96 36 H 120";
-    leads.setAttribute("d", data);
-    svg.append(leads);
-  }
   return svg;
 }
 
@@ -220,6 +225,19 @@ function drawWires() {
   });
   const geometry = WireRouter.crossings(model.wires, routes);
   const ns = "http://www.w3.org/2000/svg";
+  const medium = model.components.find(part => part.type === "medium");
+  if (medium) for (const volume of model.components.filter(part => part.type === "mixingVolume")) {
+    const start = {x: medium.x + 60, y: medium.y + 72};
+    const end = {x: volume.x + 60, y: volume.y};
+    const middleY = WireRouter.snap((start.y + end.y) / 2);
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", `M ${start.x} ${start.y} L ${start.x} ${middleY} L ${end.x} ${middleY} L ${end.x} ${end.y}`);
+    path.setAttribute("class", "medium-link");
+    const title = document.createElementNS(ns, "title");
+    title.textContent = "Medium package 設定關聯；不是物理端口連線";
+    path.append(title);
+    svg.append(path);
+  }
   function pathData(route, index, firstSegment = 0) {
     let data = `M ${route[0].x} ${route[0].y}`;
     for (let i = 1; i < route.length; i++) {
@@ -435,7 +453,7 @@ function drawWires() {
   const warnings = [];
   if (failed.length) warnings.push(`連線無法繞開重疊元件或到達接點：${failed.join("、")}。請移開重疊元件。`);
   if (adjusted.length) warnings.push(`手動線路受元件位置影響，暫以自動繞線顯示：${adjusted.join("、")}。`);
-  if (geometry.ambiguous) warnings.push("不同電氣網路的線段重疊，或跨線位置太靠近線段端點，請拖曳線段分開，以免誤認為連接。");
+  if (geometry.ambiguous) warnings.push("不同熱傳網路的線段重疊，或跨線位置太靠近線段端點，請拖曳線段分開，以免誤認為連接。");
   $("wire-warning").hidden = !warnings.length;
   $("wire-warning").textContent = warnings.join(" ");
 }
@@ -518,7 +536,8 @@ function moveComponentRoutes(item, originalRoutes, originalWires) {
       const parent = WireRouter.create(model.components, model.wires).route(wire.branch.parent);
       if (oldParent && parent) {
         const oldJunction = WireRouter.pointAt(oldParent, original.branch.fraction);
-        const source = wire.from.id === item.id && item.type === "ground" ? portPosition(wire.from) : oldJunction;
+        const source = wire.from.id === item.id && portNames(item.type).length === 1 ?
+          portPosition(wire.from) : oldJunction;
         const nearest = WireRouter.nearest(parent, source);
         if (nearest) wire.branch.fraction = Math.max(0.000001, Math.min(0.999999, nearest.fraction));
       }
@@ -535,7 +554,7 @@ function moveComponentRoutes(item, originalRoutes, originalWires) {
       if (junction && (candidate.at(-1).x !== junction.x || candidate.at(-1).y !== junction.y))
         candidate = WireRouter.moveEndpoint(candidate, junction, false);
     }
-    if (wire.branch && wire.from.id === item.id && item.type === "ground") candidate = null;
+    if (wire.branch && wire.from.id === item.id && portNames(item.type).length === 1) candidate = null;
     const router = WireRouter.create(model.components, model.wires);
     if (candidate && router.validManual(index, candidate)) {
       wire.route = candidate.map(point => ({...point}));
@@ -561,17 +580,29 @@ function makeNode(item) {
   const name = document.createElement("strong");
   name.textContent = item.id;
   const value = document.createElement("small");
-  value.textContent = def.parameter ? `${item.value} ${def.unit}` : def.name;
+  if (def.parameter) value.textContent = `${Number(item.value.toPrecision(5))} ${def.unit}`;
+  else value.textContent = def.name;
+  if (item.type === "medium")
+    value.textContent = `${Number((item.pDefault / 1000).toPrecision(4))} kPa · ${item.tDefault} K`;
+  if (item.type === "medium") node.classList.add("node-medium");
   details.append(name, value);
   node.append(icon, details);
-  for (const port of item.type === "ground" ? ["p"] : ["p", "n"]) {
+  for (const port of portNames(item.type)) {
     const button = document.createElement("button");
     button.className = `port ${port}` + (pending && pending.id === item.id && pending.port === port ? " active" : "");
     const position = WireRouter.port(item, port);
     button.style.left = `${position.x - item.x}px`;
     button.style.top = `${position.y - item.y}px`;
-    button.title = `${item.id}.${port}`;
-    button.setAttribute("aria-label", `連接 ${item.id}.${port}`);
+    const connector = CircuitEngine.connectorName(item.type, port);
+    button.title = `${item.id}.${connector}`;
+    button.setAttribute("aria-label", `連接 ${item.id}.${connector}`);
+    const label = document.createElement("span");
+    const dx = position.x - (item.x + 60), dy = position.y - (item.y + 36);
+    label.className = `port-name ${Math.abs(dx) >= Math.abs(dy) ?
+      dx < 0 ? "port-name-left" : "port-name-right" :
+      dy < 0 ? "port-name-top" : "port-name-bottom"}`;
+    label.textContent = connector;
+    button.append(label);
     button.addEventListener("pointerdown", event => event.stopPropagation());
     button.addEventListener("click", event => { event.stopPropagation(); connect({id: item.id, port}); });
     node.append(button);
@@ -634,9 +665,39 @@ function renderProperties() {
   const def = definitions[item.type];
   const label = document.createElement("label"); label.textContent = "元件名稱";
   const detail = document.createElement("div"); detail.className = "detail"; detail.textContent = item.id;
-  const kindLabel = document.createElement("label"); kindLabel.textContent = "類型";
-  const kind = document.createElement("div"); kind.className = "detail"; kind.textContent = def.name;
+  const kindLabel = document.createElement("label"); kindLabel.textContent = "Modelica 類型";
+  const kind = document.createElement("div"); kind.className = "detail modelica-class";
+  kind.textContent = def.modelicaClass; kind.title = def.modelicaClass;
   container.append(label, detail, kindLabel, kind);
+  if (item.type === "medium") {
+    const note = document.createElement("p");
+    note.className = "detail medium-description";
+    note.textContent = "此為 Buildings.Media.Air 的 package 設定，不是熱端口元件。MixingVolume 會以 redeclare package 使用它。";
+    container.append(note);
+    for (const [field, title, unit, min, max] of [
+      ["pDefault", "預設壓力 p_default", "Pa", 0.000001, 1e8],
+      ["tDefault", "預設溫度 T_default", "K", 0.000001, 1e4],
+      ["xWater", "水蒸氣質量分率 X_default[1]", "kg/kg", 0, 1]
+    ]) {
+      const fieldLabel = document.createElement("label");
+      fieldLabel.textContent = `${title} (${unit})`;
+      const input = document.createElement("input");
+      input.type = "number"; input.step = "any"; input.value = item[field];
+      input.addEventListener("change", () => {
+        const value = Number(input.value);
+        if (input.value.trim() === "" || !Number.isFinite(value) || value < min || value > max) {
+          notify(`${title} 必須介於 ${min} 與 ${max}。`, true);
+          input.value = item[field];
+          return;
+        }
+        item[field] = value;
+        render();
+        invalidate();
+      });
+      container.append(fieldLabel, input);
+    }
+    return;
+  }
   const rotationLabel = document.createElement("label");
   rotationLabel.textContent = "旋轉方向";
   const rotationControls = document.createElement("div");
@@ -657,8 +718,10 @@ function renderProperties() {
     const valueLabel = document.createElement("label"); valueLabel.textContent = `${def.parameter} (${def.unit})`;
     const input = document.createElement("input"); input.type = "number"; input.step = "any"; input.value = item.value;
     input.addEventListener("change", () => {
-      if (input.value.trim() === "" || !Number.isFinite(Number(input.value)) || ((item.type === "resistor" || item.type === "capacitor") && Number(input.value) <= 0)) {
-        notify("請輸入有效的數值；電阻與電容必須大於零。", true);
+      if (input.value.trim() === "" || !Number.isFinite(Number(input.value)) ||
+          (["fixedTemperature", "thermalConductor", "mixingVolume"].includes(item.type) &&
+            Number(input.value) <= 0)) {
+        notify("請輸入有效的數值；此元件的參數必須大於零。", true);
         input.value = item.value;
         return;
       }
@@ -681,16 +744,43 @@ function render() {
 }
 
 function addComponent(type, x, y) {
+  if (type === "medium" && model.components.some(item => item.type === "medium")) {
+    notify("每個模型共用一個 Medium package。", true);
+    return;
+  }
+  const baseId = type === "medium" ? "MediumA" : type;
   let index = 1;
-  while (model.components.some(item => item.id === type + index)) index++;
+  let id = type === "medium" ? baseId : `${type}${index}`;
+  while (model.components.some(item => item.id === id)) id = `${baseId}${++index}`;
   if (Math.abs(x) > positionLimit || Math.abs(y) > positionLimit) {
     notify("元件位置超出畫布座標範圍，請先平移或填滿視窗。", true);
     return;
   }
   const limit = Math.floor(positionLimit / WireRouter.gridSize) * WireRouter.gridSize;
-  const component = {id: type + index, type, x: Math.max(-limit, Math.min(limit, WireRouter.snap(x))),
+  const component = {id, type, rotation: defaultRotation(type),
+    x: Math.max(-limit, Math.min(limit, WireRouter.snap(x))),
     y: Math.max(-limit, Math.min(limit, WireRouter.snap(y)))};
   if (definitions[type].parameter) component.value = definitions[type].value;
+  if (type === "medium") {
+    component.pDefault = 101325;
+    component.tDefault = 293.15;
+    component.xWater = 0.01;
+    const volume = model.components.find(item => item.type === "mixingVolume");
+    if (volume) { component.x = volume.x; component.y = volume.y - 120; }
+  }
+  if (type === "mixingVolume") {
+    let medium = model.components.find(item => item.type === "medium");
+    if (!medium) {
+      let mediumId = "MediumA", suffix = 1;
+      while (model.components.some(item => item.id === mediumId)) mediumId = `MediumA${++suffix}`;
+      medium = {id: mediumId, type: "medium", rotation: 0, x: component.x, y: component.y - 120,
+        pDefault: 101325, tDefault: 293.15, xWater: 0.01};
+      model.components.push(medium);
+    } else {
+      medium.x = component.x;
+      medium.y = component.y - 120;
+    }
+  }
   model.components.push(component);
   selected = component.id;
   render();
@@ -742,24 +832,27 @@ function alignImportedModel(candidate) {
   return {adjusted, rerouted};
 }
 
-function loadSample() {
+function loadSystem1() {
   const sample = {
     diagramVersion: 2,
     components: [
-      {id: "voltage1", type: "voltage", value: 5, x: 0, y: 0},
-      {id: "resistor1", type: "resistor", value: 1000, x: 0, y: 0},
-      {id: "capacitor1", type: "capacitor", value: 0.0001, x: 0, y: 0},
-      {id: "ground1", type: "ground", x: 0, y: 0}
+      {id: "MediumA", type: "medium", pDefault: 101325, tDefault: 293.15, xWater: 0.01, x: 480, y: 0},
+      {id: "TOut", type: "fixedTemperature", value: 263.15, rotation: 90, x: 0, y: 120},
+      {id: "theCon", type: "thermalConductor", value: 10000 / 30, rotation: 270, x: 240, y: 120},
+      {id: "vol", type: "mixingVolume", value: 180, rotation: 270, x: 480, y: 120},
+      {id: "preHea", type: "fixedHeatFlow", value: 1000, rotation: 0, x: 360, y: 288}
     ],
     wires: [
-      {from: {id: "voltage1", port: "p"}, to: {id: "resistor1", port: "p"}},
-      {from: {id: "resistor1", port: "n"}, to: {id: "capacitor1", port: "p"}},
-      {from: {id: "capacitor1", port: "n"}, to: {id: "voltage1", port: "n"}},
-      {from: {id: "ground1", port: "p"}, to: {id: "voltage1", port: "n"},
-        branch: {parent: 2, fraction: 0.5}}
+      {from: {id: "TOut", port: "p"}, to: {id: "theCon", port: "p"}},
+      {from: {id: "theCon", port: "n"}, to: {id: "vol", port: "p"}},
+      {from: {id: "preHea", port: "p"}, to: {id: "vol", port: "p"}, branch: {parent: 1, fraction: 0.75}}
     ],
-    stopTime: 1
+    stopTime: 10800
   };
+  installModel(sample);
+}
+
+function installModel(sample) {
   const layout = CircuitLayout.optimize(sample.components, sample.wires);
   if (!layout) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
@@ -779,14 +872,20 @@ function variableQuantity(name) {
   if (!component) return null;
   const field = parts.slice(1).join(".");
   let quantity = null;
-  if (["v", "p.v", "n.v"].includes(field) && !(component.type === "ground" && field !== "p.v"))
-    quantity = {quantity: "電壓", unit: "V"};
-  else if (["i", "p.i", "n.i"].includes(field) && !(component.type === "ground" && field !== "p.i"))
-    quantity = {quantity: "電流", unit: "A"};
-  else if (field === "LossPower" && ["resistor", "capacitor"].includes(component.type))
-    quantity = {quantity: "損耗功率", unit: "W"};
-  else if (field === "R_actual" && component.type === "resistor")
-    quantity = {quantity: "電阻", unit: "Ω"};
+  if (["T", "port.T", "port_a.T", "port_b.T", "heatPort.T"].includes(field) &&
+      ["fixedTemperature", "mixingVolume", "thermalConductor", "fixedHeatFlow"].includes(component.type))
+    quantity = {quantity: "溫度", unit: "K"};
+  if (["Q_flow", "port.Q_flow", "port_a.Q_flow", "port_b.Q_flow", "heatPort.Q_flow"].includes(field) &&
+      ["fixedTemperature", "mixingVolume", "thermalConductor", "fixedHeatFlow"].includes(component.type))
+    quantity = {quantity: "熱流率", unit: "W"};
+  else if (field === "dT" && component.type === "thermalConductor")
+    quantity = {quantity: "溫差", unit: "K"};
+  else if (field === "G" && component.type === "thermalConductor")
+    quantity = {quantity: "熱導度", unit: "W/K"};
+  else if (field === "m" && component.type === "mixingVolume")
+    quantity = {quantity: "空氣質量", unit: "kg"};
+  else if (field === "V" && component.type === "mixingVolume")
+    quantity = {quantity: "房間體積", unit: "m³"};
   if (!quantity || !derivative) return quantity;
   return {quantity: `${quantity.quantity}變化率`, unit: `${quantity.unit}/s`};
 }
@@ -794,7 +893,8 @@ function variableQuantity(name) {
 function drawPlot(result) {
   const svg = $("plot");
   svg.replaceChildren();
-  const times = result.points.map(p => p[0]), values = result.points.map(p => p[1]);
+  const times = result[0].points.map(p => p[0]);
+  const values = result.flatMap(series => series.points.map(point => point[1]));
   const minT = Math.min(...times), maxT = Math.max(...times), minV = Math.min(...values), maxV = Math.max(...values);
   const padding = minV === maxV ? Math.max(Math.abs(minV) * 0.05, 1) : 0;
   const bottomV = minV - padding, topV = maxV + padding;
@@ -817,32 +917,40 @@ function drawPlot(result) {
     line.setAttribute("y1", String(y)); line.setAttribute("y2", String(y));
     line.setAttribute("stroke", "#eef1f6"); svg.append(line);
   }
-  const visible = [];
-  for (const point of result.points) {
-    if (point[0] <= replayTime) visible.push(point);
-    else {
-      const previous = visible.at(-1);
-      if (previous && point[0] > previous[0]) {
-        const ratio = (replayTime - previous[0]) / (point[0] - previous[0]);
-        visible.push([replayTime, previous[1] + ratio * (point[1] - previous[1])]);
+  const colors = ["#607bf3", "#e36a4a", "#27977c", "#a05cc5", "#c48a22", "#397da8"];
+  $("plot-label").replaceChildren();
+  result.forEach((series, index) => {
+    const visible = [];
+    for (const point of series.points) {
+      if (point[0] <= replayTime) visible.push(point);
+      else {
+        const previous = visible.at(-1);
+        if (previous && point[0] > previous[0]) {
+          const ratio = (replayTime - previous[0]) / (point[0] - previous[0]);
+          visible.push([replayTime, previous[1] + ratio * (point[1] - previous[1])]);
+        }
+        break;
       }
-      break;
     }
-  }
-  const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-  line.setAttribute("points", visible.map(([t, v]) => `${(t - minT) / spanT * 590 + 5},${180 - (v - bottomV) / spanV * 170}`).join(" "));
-  line.setAttribute("fill", "none"); line.setAttribute("stroke", "#607bf3"); line.setAttribute("stroke-width", "2.5"); line.setAttribute("vector-effect", "non-scaling-stroke"); svg.append(line);
-  if (visible.length) {
-    const [t, v] = visible.at(-1);
-    const marker = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    marker.setAttribute("cx", String((t - minT) / spanT * 590 + 5));
-    marker.setAttribute("cy", String(180 - (v - bottomV) / spanV * 170));
-    marker.setAttribute("r", "3"); marker.setAttribute("fill", "#536eef"); svg.append(marker);
-  }
-  $("plot-label").textContent = `${result.variable}　 ${minV.toPrecision(4)} – ${maxV.toPrecision(4)}`;
-  const metadata = variableQuantity(result.variable);
-  $("plot-y-title").textContent = metadata ? `${metadata.quantity} (${metadata.unit})` : "物理量與單位未知";
-  svg.setAttribute("aria-label", `${result.variable}：${$("plot-y-title").textContent}，隨時間變化圖`);
+    const color = colors[index % colors.length];
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    line.setAttribute("points", visible.map(([t, v]) => `${(t - minT) / spanT * 590 + 5},${180 - (v - bottomV) / spanV * 170}`).join(" "));
+    line.setAttribute("fill", "none"); line.setAttribute("stroke", color); line.setAttribute("stroke-width", "2.5"); line.setAttribute("vector-effect", "non-scaling-stroke"); svg.append(line);
+    if (visible.length) {
+      const [t, v] = visible.at(-1);
+      const marker = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      marker.setAttribute("cx", String((t - minT) / spanT * 590 + 5));
+      marker.setAttribute("cy", String(180 - (v - bottomV) / spanV * 170));
+      marker.setAttribute("r", "3"); marker.setAttribute("fill", color); svg.append(marker);
+    }
+    const legend = document.createElement("span");
+    legend.className = "plot-series"; legend.setAttribute("role", "listitem");
+    const swatch = document.createElement("span");
+    swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
+    legend.append(swatch, document.createTextNode(`${series.variable}　${series.min.toPrecision(4)} – ${series.max.toPrecision(4)}`));
+    $("plot-label").append(legend);
+  });
+  svg.setAttribute("aria-label", `${result.map(series => series.variable).join("、")}：隨時間變化圖`);
   $("plot-range").replaceChildren();
   for (const text of [`${minT.toPrecision(3)} s`, `時間 (s)`, `${maxT.toPrecision(3)} s`]) {
     const span = document.createElement("span"); span.textContent = text; $("plot-range").append(span);
@@ -852,19 +960,37 @@ function drawPlot(result) {
 
 function showVariable(index, openPlotting = true) {
   if (!simulationResult) return;
-  selectedVariable = index;
+  if (selectedVariables.has(index)) selectedVariables.delete(index);
+  else selectedVariables.add(index);
   document.querySelectorAll(".workspace-variable").forEach(button => {
-    button.classList.toggle("active", Number(button.dataset.index) === index);
-    button.setAttribute("aria-pressed", String(Number(button.dataset.index) === index));
+    const selected = selectedVariables.has(Number(button.dataset.index));
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+    button.title = `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
   });
-  drawSelectedVariable();
+  drawSelectedVariables();
   if (openPlotting) activateTab("tab-plotting", primaryTabs);
 }
 
-function drawSelectedVariable() {
+function drawSelectedVariables() {
+  if (!simulationResult || selectedVariables.size === 0) {
+    $("plot-label").replaceChildren();
+    $("plot").replaceChildren();
+    $("plot-empty").hidden = false;
+    $("plot-area").hidden = true;
+    return;
+  }
   const times = simulationResult.columns[simulationResult.timeIndex];
-  const values = simulationResult.columns[selectedVariable];
-  drawPlot({variable: simulationResult.names[selectedVariable], points: times.map((time, i) => [time, values[i]])});
+  const series = [...selectedVariables].map(index => {
+    const values = simulationResult.columns[index];
+    return {
+      variable: simulationResult.names[index],
+      min: Math.min(...values),
+      max: Math.max(...values),
+      points: times.map((time, i) => [time, values[i]])
+    };
+  });
+  drawPlot(series);
 }
 
 function updateReplayControls() {
@@ -893,7 +1019,7 @@ function pauseReplay() {
 
 function redrawReplay() {
   updateReplayControls();
-  if (simulationResult && selectedVariable !== null) drawSelectedVariable();
+  if (simulationResult) drawSelectedVariables();
 }
 
 $("replay-play").addEventListener("click", () => {
@@ -931,6 +1057,7 @@ $("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 
 function showResults(result) {
   simulationResult = result;
+  selectedVariables = new Set();
   replayTime = result.columns[result.timeIndex].at(-1);
   updateReplayControls();
   const body = $("workspace-variables");
@@ -945,23 +1072,135 @@ function showResults(result) {
     const value = result.columns[index].at(-1);
     valueCell.textContent = Number(value.toPrecision(7)).toString();
     valueCell.title = String(value);
-    row.append(nameCell, valueCell); body.append(row);
+    const unitCell = document.createElement("td");
+    const metadata = variableQuantity(name);
+    unitCell.textContent = metadata ? metadata.unit : "—";
+    row.append(nameCell, valueCell, unitCell); body.append(row);
   });
   $("workspace-count").textContent = String(result.names.length);
   $("workspace-empty").hidden = true;
-  const capacitor = model.components.find(item => item.type === "capacitor");
-  const preferred = capacitor ? result.names.indexOf(`${capacitor.id}.v`) : -1;
+  const mixingVolume = model.components.find(item => item.type === "mixingVolume");
+  const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);
   $("result-state").textContent = "模擬完成";
 }
 
+function resizeWorkspaceColumns(boundary, delta) {
+  const columns = [$("workspace-name-column"), $("workspace-value-column"), $("workspace-unit-column")];
+  if (!Number.isInteger(boundary) || boundary < 0 || boundary >= columns.length - 1) return;
+  const minimums = [56, 48, 32];
+  const leftWidth = columns[boundary].getBoundingClientRect().width;
+  const rightWidth = columns[boundary + 1].getBoundingClientRect().width;
+  if (leftWidth === 0 || rightWidth === 0) return;
+  const change = Math.max(minimums[boundary] - leftWidth, Math.min(delta, rightWidth - minimums[boundary + 1]));
+  columns[boundary].style.width = `${leftWidth + change}px`;
+  columns[boundary + 1].style.width = `${rightWidth - change}px`;
+  const handle = document.querySelector(`[data-column-boundary="${boundary}"]`);
+  handle.setAttribute("aria-valuenow", String(Math.round((leftWidth + change) /
+    (leftWidth + rightWidth) * 100)));
+}
+
+function setupWorkspaceColumnResize() {
+  const table = $("workspace-table");
+  table.addEventListener("pointerdown", event => {
+    const handle = event.target.closest(".workspace-column-resizer");
+    if (!handle) return;
+    event.preventDefault();
+    const boundary = Number(handle.dataset.columnBoundary);
+    const pointerId = event.pointerId;
+    let lastX = event.clientX;
+    handle.setPointerCapture(pointerId);
+    const move = moveEvent => {
+      if (moveEvent.pointerId !== pointerId) return;
+      resizeWorkspaceColumns(boundary, moveEvent.clientX - lastX);
+      lastX = moveEvent.clientX;
+    };
+    const finish = finishEvent => {
+      if (finishEvent.pointerId !== pointerId) return;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", finish);
+      handle.removeEventListener("pointercancel", finish);
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+  });
+  table.addEventListener("keydown", event => {
+    const handle = event.target.closest(".workspace-column-resizer");
+    if (!handle || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 10 : -10;
+    resizeWorkspaceColumns(Number(handle.dataset.columnBoundary), delta);
+  });
+}
+
+setupWorkspaceColumnResize();
+
+function resizeInspector(delta) {
+  const layout = document.querySelector(".layout");
+  const inspector = $("inspector-panel");
+  const resizer = $("inspector-resizer");
+  const leftSidebar = $("library-panel");
+  const currentWidth = inspector.getBoundingClientRect().width;
+  if (currentWidth === 0 || resizer.getBoundingClientRect().width === 0) return;
+  const maxWidth = Math.max(180, Math.min(480,
+    layout.clientWidth - leftSidebar.getBoundingClientRect().width -
+      resizer.getBoundingClientRect().width - 280));
+  const width = Math.max(180, Math.min(maxWidth, currentWidth + delta));
+  layout.style.setProperty("--inspector-width", `${width}px`);
+  resizer.setAttribute("aria-valuemax", String(Math.round(maxWidth)));
+  resizer.setAttribute("aria-valuenow", String(Math.round(width)));
+}
+
+function setupInspectorResize() {
+  const resizer = $("inspector-resizer");
+  resizer.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    const pointerId = event.pointerId;
+    let lastX = event.clientX;
+    resizer.setPointerCapture(pointerId);
+    const move = moveEvent => {
+      if (moveEvent.pointerId !== pointerId) return;
+      resizeInspector(lastX - moveEvent.clientX);
+      lastX = moveEvent.clientX;
+    };
+    const finish = finishEvent => {
+      if (finishEvent.pointerId !== pointerId) return;
+      resizer.removeEventListener("pointermove", move);
+      resizer.removeEventListener("pointerup", finish);
+      resizer.removeEventListener("pointercancel", finish);
+      if (resizer.hasPointerCapture(pointerId)) resizer.releasePointerCapture(pointerId);
+    };
+    resizer.addEventListener("pointermove", move);
+    resizer.addEventListener("pointerup", finish);
+    resizer.addEventListener("pointercancel", finish);
+  });
+  resizer.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Home") resizeInspector(-10000);
+    else if (event.key === "End") resizeInspector(10000);
+    else resizeInspector(event.key === "ArrowLeft" ? 16 : -16);
+  });
+}
+
+setupInspectorResize();
+resizeInspector(0);
+$("toggle-port-names").addEventListener("change", event => {
+  $("canvas-world").classList.toggle("show-port-names", event.target.checked);
+});
+$("canvas-world").classList.toggle("show-port-names", $("toggle-port-names").checked);
+
 for (const [type, def] of Object.entries(definitions)) {
   const button = document.createElement("button");
-  button.className = "library-item"; button.draggable = true;
-  const icon = document.createElement("span"); icon.className = "component-icon"; icon.append(symbol(type));
+  button.className = "library-item"; button.draggable = true; button.title = def.modelicaClass;
+  const icon = document.createElement("span"); icon.className = "component-icon"; icon.append(symbol(type, defaultRotation(type)));
   const text = document.createElement("span"), name = document.createElement("strong");
-  name.textContent = def.name; text.append(name); button.append(icon, text);
+  const className = document.createElement("small");
+  name.textContent = def.name; className.textContent = def.modelicaClass.split(".").at(-1);
+  text.append(name, className); button.append(icon, text);
   button.addEventListener("dragstart", event => event.dataTransfer.setData("text/plain", type));
   button.addEventListener("click", () => {
     activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
@@ -969,7 +1208,7 @@ for (const [type, def] of Object.entries(definitions)) {
     const center = canvasPoint(rect.left + canvas.clientWidth / 2, rect.top + canvas.clientHeight / 2);
     addComponent(type, center.x - 60, center.y - 36);
   });
-  $("library").append(button);
+  $("thermal-library").append(button);
 }
 $("canvas").addEventListener("dragover", event => event.preventDefault());
 $("canvas").addEventListener("drop", event => {
@@ -1038,7 +1277,7 @@ $("optimize-layout").addEventListener("click", () => {
   pending = null; $("wire-hint").textContent = "就緒";
   render(); fitView();
   notify(ambiguous ? "布局已更新；部分線路重疊或交叉位置過近，請依畫布警告手動調整。" :
-    "布局已更新；電氣連接與模擬結果保持不變。", ambiguous);
+    "布局已更新；模型連接與模擬結果保持不變。", ambiguous);
 });
 $("canvas").addEventListener("click", event => {
   if (panned) { panned = false; return; }
@@ -1048,6 +1287,12 @@ $("canvas").addEventListener("click", event => {
 });
 function removeSelected() {
   if (!selected) return;
+  const selectedPart = model.components.find(item => item.id === selected);
+  if (selectedPart && selectedPart.type === "medium" &&
+      model.components.some(item => item.type === "mixingVolume")) {
+    notify("此 Medium package 正由混合容積使用；請先移除混合容積。", true);
+    return;
+  }
   const removed = dependentWires(model.wires.map((wire, index) =>
     wire.from.id === selected || wire.to.id === selected ? index : -1).filter(index => index >= 0));
   model.components = model.components.filter(item => item.id !== selected);
@@ -1068,7 +1313,7 @@ $("clear").addEventListener("click", () => {
 $("sample").addEventListener("click", () => {
   if (model.components.length && !confirm("載入範例會取代目前的模型，確定繼續？")) return;
   activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
-  loadSample();
+  loadSystem1();
 });
 $("stop-time").addEventListener("change", event => {
   const value = Number(event.target.value);
@@ -1108,6 +1353,15 @@ $("load").addEventListener("change", async event => {
   try {
     if (file.size > 256000) throw new Error("檔案超過大小上限。");
     const candidate = JSON.parse(await file.text());
+    if (candidate && Array.isArray(candidate.components)) {
+      const volume = candidate.components.find(item => item && item.type === "mixingVolume");
+      if (volume && !candidate.components.some(item => item && item.type === "medium")) {
+        let id = "MediumA", suffix = 1;
+        while (candidate.components.some(item => item && item.id === id)) id = `MediumA${++suffix}`;
+        candidate.components.push({id, type: "medium", rotation: 0,
+          x: volume.x, y: volume.y - 120, pDefault: 101325, tDefault: 293.15, xWater: 0.01});
+      }
+    }
     await post("/api/model", candidate);
     if (typeof candidate.stopTime !== "number" || !Number.isFinite(candidate.stopTime) || candidate.stopTime <= 0 || candidate.stopTime > 1e6 ||
         candidate.components.some(item => !Number.isFinite(item.x) || !Number.isFinite(item.y) || Math.abs(item.x) > positionLimit || Math.abs(item.y) > positionLimit)) {
@@ -1125,9 +1379,10 @@ $("load").addEventListener("change", async event => {
     if (candidate.diagramVersion !== undefined && candidate.diagramVersion !== 2)
       throw new Error("不支援的圖形模型版本。");
     if (candidate.diagramVersion === undefined) {
-      for (const part of candidate.components) part.rotation = ((part.rotation || 0) + 270) % 360;
       candidate.diagramVersion = 2;
     }
+    for (const part of candidate.components)
+      if (part.rotation === undefined) part.rotation = defaultRotation(part.type);
     const {adjusted, rerouted} = alignImportedModel(candidate);
     model = candidate; selected = null; pending = null; $("wire-hint").textContent = "就緒"; $("stop-time").value = model.stopTime;
     activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
@@ -1136,4 +1391,4 @@ $("load").addEventListener("change", async event => {
   } catch (error) { notify(`匯入失敗：${error.message}`, true); }
   finally { event.target.value = ""; }
 });
-loadSample();
+loadSystem1();

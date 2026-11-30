@@ -45,9 +45,23 @@ import * as OmcModule from "./omc/OpenModelicaCompiler.js";
 import { installWasmBlobs } from "./wasm-blobs.js";
 import { installFmuAot } from "./fmu-aot.js";
 import { describeError } from "./wasm-stack.js";
+import { createResourceCache } from "./resource-cache.js";
 
 // Self-ID so a page console shows which omc_worker.js loaded (cache diagnosis).
 console.log("omc_worker.js loaded (WASI file surface)");
+
+const resourceCache = createResourceCache();
+let resourceCacheDisabled = false;
+
+function reportCacheFailure(error) {
+  if (resourceCacheDisabled) return;
+  resourceCacheDisabled = true;
+  self.postMessage({
+    kind: "cache",
+    state: "warning",
+    message: error instanceof Error ? error.message : String(error)
+  });
+}
 
 // Cooperative cancel + live progress (OMEdit-wasm): a long omc call (simulate,
 // installPackage, …) blocks here, so the main thread shares a SharedArrayBuffer
@@ -138,13 +152,35 @@ async function fetchWithProgress(url, label) {
 async function fetchToVfs(urls, filename) {
   const label = filename.split("/").pop() || filename;
   for (const url of urls) {
-    try {
-      const bytes = await fetchWithProgress(url, label);
-      wasi_write_file(filename, bytes);
-      return;
-    } catch (_) {
-      // try the next mirror
+    if (!resourceCacheDisabled) {
+      try {
+        const cached = await resourceCache.get(url);
+        if (cached) {
+          self.postMessage({kind: "cache", state: "hit", file: label});
+          wasi_write_file(filename, cached);
+          return;
+        }
+      } catch (error) {
+        reportCacheFailure(error);
+      }
     }
+    let bytes;
+    try {
+      bytes = await fetchWithProgress(url, label);
+    } catch (error) {
+      // try the next mirror
+      continue;
+    }
+    wasi_write_file(filename, bytes);
+    if (!resourceCacheDisabled) {
+      try {
+        await resourceCache.put(url, bytes);
+        self.postMessage({kind: "cache", state: "stored", file: label});
+      } catch (error) {
+        reportCacheFailure(error);
+      }
+    }
+    return;
   }
 }
 
