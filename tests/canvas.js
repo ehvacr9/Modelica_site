@@ -8,6 +8,24 @@ document.getElementById("app").addEventListener("load", async event => {
   const tests = [];
   const test = (name, fn) => tests.push([name, fn]);
 
+  test("startup canvas is empty and examples can still be loaded", () => {
+    const model = app.eval("model"), confirm = app.confirm;
+    assert(model.components.length === 0 && model.wires.length === 0 &&
+      !doc.querySelector("#canvas-world .node") && !$("empty").hidden &&
+      $("count").textContent === "0 個元件 · 0 條連線" && $("stop-time").value === String(model.stopTime),
+      "開啟網頁應顯示空白模型與一致的初始設定");
+    try {
+      let prompts = 0;
+      app.confirm = () => { prompts++; return false; };
+      $("sample").click();
+      assert($("example-dialog").open && model.components.length === 0, "範例應先預覽");
+      $("load-example").click();
+      assert(prompts === 0 && !$("example-dialog").open &&
+        app.eval("model.components.length") === 5 && $("empty").hidden &&
+        $("stop-time").value === "10800", "空白模型應可直接載入 System1");
+    } finally { app.confirm = confirm; $("example-dialog").close(); }
+  });
+
   test("library exposes the OpenModelica heat-transfer and air-medium models", () => {
     const definitions = app.eval("definitions");
     const expected = {
@@ -15,14 +33,438 @@ document.getElementById("app").addEventListener("load", async event => {
       thermalConductor: "Modelica.Thermal.HeatTransfer.Components.ThermalConductor",
       mixingVolume: "Buildings.Fluid.MixingVolumes.MixingVolume",
       fixedHeatFlow: "Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow",
+      prescribedTemperature: "Modelica.Thermal.HeatTransfer.Sources.PrescribedTemperature",
+      realConstant: "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      temperatureSensor: "Buildings.Fluid.Sensors.TemperatureTwoPort",
+      airFan: "Buildings.Fluid.Movers.FlowControlled_m_flow",
+      heatRecovery: "Buildings.Fluid.HeatExchangers.ConstantEffectiveness",
+      coolingCoil: "Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU",
+      outside: "Buildings.Fluid.Sources.Outside",
+      waterSource: "Buildings.Fluid.Sources.MassFlowSource_T",
+      waterSink: "Buildings.Fluid.Sources.Boundary_pT",
+      weatherReader: "Buildings.BoundaryConditions.WeatherData.ReaderTMY3",
+      weatherBus: "Buildings.BoundaryConditions.WeatherData.Bus",
+      waterMedium: "Buildings.Media.Water",
       medium: "Buildings.Media.Air"
     };
-    assert(JSON.stringify(Object.keys(definitions)) === JSON.stringify(Object.keys(expected)),
+    assert(Object.keys(definitions).length === Object.keys(expected).length,
       "元件庫包含非目標元件");
     assert(Object.entries(expected).every(([type, className]) =>
       definitions[type].modelicaClass === className), "元件類別未對應官方 Modelica 類型");
-    assert($("thermal-library").querySelectorAll(".library-item").length === 5 &&
-      !doc.getElementById("library"), "介面仍顯示舊元件庫");
+    const categories = {
+      "房間與熱傳":["thermalConductor","mixingVolume"],
+      "熱源與溫度邊界":["fixedTemperature","fixedHeatFlow","prescribedTemperature"],
+      "空調設備":["airFan","heatRecovery","coolingCoil"],
+      "流體邊界":["outside","waterSource","waterSink"],
+      "感測器":["temperatureSensor"],
+      "控制與訊號":["realConstant"],
+      "天氣資料":["weatherReader","weatherBus"],
+      "介質":["medium","waterMedium"]
+    };
+    const buttons = [...$("component-library").querySelectorAll(".library-item")];
+    assert(buttons.length === Object.keys(expected).length &&
+      Object.entries(categories).every(([category, types]) => {
+        const group = doc.querySelector(`[data-category="${category}"]`);
+        return group && [...group.querySelectorAll(".library-item")].map(button => button.title).sort().join("|") ===
+          types.map(type => expected[type]).sort().join("|");
+      }), "元件應依 HVAC 使用情境分類且保留原始 Modelica 類別");
+  });
+
+  test("component symbols use distinct native-inspired colors while retaining local graphics", () => {
+    const cases = [
+      ["fixedTemperature", ".icon-temperature", "rgb(159, 159, 223)"],
+      ["thermalConductor", ".icon-conductor", "rgb(192, 192, 192)"],
+      ["mixingVolume", ".icon-dark", "rgb(27, 27, 27)"],
+      ["airFan", ".icon-fan", "rgb(0, 100, 199)"],
+      ["coolingCoil", ".icon-exchanger", "rgb(95, 95, 95)"],
+      ["weatherReader", ".icon-weather", "rgb(124, 142, 255)"],
+      ["weatherBus", ".icon-bus", "rgb(255, 215, 136)"],
+      ["medium", ".icon-medium-atom", "rgb(120, 120, 120)"],
+      ["waterMedium", ".icon-medium-dark-atom", "rgb(17, 17, 17)"]
+    ];
+    for (const [type, selector, color] of cases) {
+      const svg = app.symbol(type, app.eval(`defaultRotation("${type}")`));
+      $("component-library").append(svg);
+      try {
+        const shape = svg.querySelector(selector);
+        assert(shape && app.getComputedStyle(shape).fill === color &&
+          !svg.querySelector("image"), `${type} 應以本機向量圖顯示可辨識的配色`);
+      } finally { svg.remove(); }
+    }
+  });
+
+  test("air and water medium have different locally drawn molecular symbols", () => {
+    const air = app.symbol("medium"), water = app.symbol("waterMedium");
+    assert(air.querySelector(".icon-medium-background") && air.querySelector(".icon-medium-atom") &&
+      !air.querySelector(".icon-medium-bond") && water.querySelector(".icon-medium-bond") &&
+      water.querySelector(".icon-medium-dark-atom"), "空氣與水介質應能透過圖示辨識");
+    assert(app.eval('portNames({type:"medium"}).length + portNames({type:"waterMedium"}).length') === 0,
+      "介質圖示仍應表示非物理端口的 package");
+  });
+
+  test("component previews show official information without changing the model until confirmed", () => {
+    const original = app.eval("JSON.stringify(model)");
+    try {
+      for (const button of $("component-library").querySelectorAll(".library-item")) {
+        button.click();
+        assert($("component-dialog").open && app.eval("JSON.stringify(model)") === original &&
+          $("component-class").textContent === button.title &&
+          $("component-description").textContent.length > 0 &&
+          $("component-thumbnail").src.startsWith("https://build.openmodelica.org/Documentation/Icons/") &&
+          $("component-doc-link").href === `https://build.openmodelica.org/Documentation/${button.title}.html`,
+          `元件 ${button.title} 的預覽資訊不正確`);
+        $("close-component").click();
+      }
+      const button = doc.querySelector('[title="Modelica.Thermal.HeatTransfer.Sources.FixedTemperature"]');
+      button.click();
+      $("component-thumbnail").dispatchEvent(new app.Event("error"));
+      assert(!$("component-image-error").hidden && $("component-thumbnail").hidden,
+        "圖示載入失敗應顯示提示");
+      $("close-component").click();
+      button.click();
+      assert($("component-image-error").hidden && !$("component-thumbnail").hidden,
+        "再次預覽應清除先前的圖片錯誤");
+      $("add-preview-component").click();
+      assert(!$("component-dialog").open && app.eval("model.components.length") === JSON.parse(original).components.length + 1,
+        "確認後應新增元件並關閉預覽");
+    } finally { $("component-dialog").close(); app.loadSystem1(); }
+  });
+
+  test("dragging a library item adds directly without opening a preview", () => {
+    const button = doc.querySelector('[title="Modelica.Thermal.HeatTransfer.Sources.FixedTemperature"]');
+    const transfer = new app.DataTransfer(), before = app.eval("model.components.length");
+    try {
+      button.dispatchEvent(new app.DragEvent("dragstart", {bubbles:true, dataTransfer:transfer}));
+      $("canvas").dispatchEvent(new app.DragEvent("drop", {bubbles:true, dataTransfer:transfer, clientX:300, clientY:300}));
+      assert(!$("component-dialog").open && app.eval("model.components.length") === before + 1,
+        "拖曳應直接新增，不開啟預覽");
+    } finally { app.loadSystem1(); }
+  });
+
+  test("room air ports and the sensor are editable and preserve connections", () => {
+    try {
+      app.eval('selected = "vol"; renderProperties()');
+      let select = $("properties").querySelector('select[aria-label="空氣流體端口數"]');
+      select.value = "2";
+      select.dispatchEvent(new app.Event("change", {bubbles:true}));
+      app.eval('addComponent("temperatureSensor", 960, 240)');
+      const sensor = app.eval('model.components.find(item => item.type === "temperatureSensor").id');
+      const room = app.eval('model.components.find(item => item.id === "vol")');
+      const router = app.eval("WireRouter");
+      const first = router.port(room, "fluid1"), second = router.port(room, "fluid2");
+      assert(first.x !== second.x && first.y === second.y &&
+        $("code").textContent.includes("nPorts=2,") &&
+        doc.querySelector('[aria-label="連接 vol.ports[1]"]') &&
+        doc.querySelector(`[aria-label="連接 ${sensor}.T"]`), "端口應有各自位置與名稱");
+      app.connect({id:"vol",port:"fluid1"});
+      app.connect({id:sensor,port:"p"});
+      assert($("code").textContent.includes(`connect(vol.ports[1], ${sensor}.port_a);`),
+        "空氣流體端口應能相連");
+      app.eval('selected = "vol"; renderProperties()');
+      select = $("properties").querySelector('select[aria-label="空氣流體端口數"]');
+      select.value = "0";
+      select.dispatchEvent(new app.Event("change", {bubbles:true}));
+      assert(select.value === "2" && room.nPorts === 2 &&
+        $("message").textContent.includes("請先移除"), "不可移除仍有連線的端口");
+      select.focus();
+      select.dispatchEvent(new app.KeyboardEvent("keydown", {key:"Delete", bubbles:true, cancelable:true}));
+      assert(app.eval('model.components.some(item => item.id === "vol")'),
+        "操作端口數選單時不可刪除元件");
+    } finally { app.loadSystem1(); }
+  });
+
+  test("JSON import preserves room air ports and sensor connections", async () => {
+    try {
+      app.eval(`model.components.find(item => item.id === "vol").nPorts = 2;
+        addComponent("temperatureSensor",960,240);
+        connect({id:"vol",port:"fluid1"}); connect({id:"temperatureSensor1",port:"p"});`);
+      const expected = app.eval("structuredClone(model)");
+      const transfer = new app.DataTransfer();
+      transfer.items.add(new app.File([JSON.stringify(expected)], "air-model.json", {type:"application/json"}));
+      app.loadSystem1();
+      $("message").textContent = "";
+      $("load").files = transfer.files;
+      $("load").dispatchEvent(new app.Event("change", {bubbles:true}));
+      for (let i = 0; i < 100 && !$("message").textContent.includes("模型已匯入"); i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      assert($("message").textContent.includes("模型已匯入") &&
+        app.eval('model.components.find(item => item.id === "vol").nPorts') === 2 &&
+        app.eval('model.components.some(item => item.type === "temperatureSensor")') &&
+        $("code").textContent.includes("connect(vol.ports[1], temperatureSensor1.port_a);"),
+        "匯入應保留空氣端口、感測器及其連線");
+    } finally { app.loadSystem1(); }
+  });
+
+  test("control-signal connectors reject heat ports without changing the model", () => {
+    try {
+      app.eval(`addComponent("prescribedTemperature", 720, 240);
+        addComponent("realConstant", 960, 240)`);
+      const target = app.eval('model.components.find(item => item.type === "prescribedTemperature").id');
+      const source = app.eval('model.components.find(item => item.type === "realConstant").id');
+      app.connect({id: source, port: "p"});
+      app.connect({id: target, port: "p"});
+      assert(!app.eval(`model.wires.some(wire => wire.from.id === "${source}")`),
+        "控制輸出不得連至熱接點");
+      app.connect({id: source, port: "p"});
+      app.connect({id: target, port: "n"});
+      assert($("code").textContent.includes(`connect(${source}.y, ${target}.T);`),
+        "常數輸出與指定溫度輸入應可連接並產生正確程式碼");
+    } finally { app.loadSystem1(); }
+  });
+
+  test("System1 previews its official diagram and translated information before replacing the model", () => {
+    assert($("sample").closest("#example-library") &&
+      $("sample").parentElement.querySelector("summary").textContent === "SpaceCooling" &&
+      $("example-library").querySelector("summary").textContent === "範例" &&
+      !doc.querySelector(".top-actions #sample"), "範例應位於左側的範例 → SpaceCooling → System1");
+    const confirm = app.confirm, before = app.eval("JSON.stringify(model)");
+    try {
+      app.confirm = () => false;
+      $("sample").click();
+      assert($("example-dialog").open && app.eval("JSON.stringify(model)") === before,
+        "點選範例應先預覽，不可立即覆蓋模型");
+      assert($("example-thumbnail").src === "https://build.openmodelica.org/Documentation/Icons/a6c73c60.svg" &&
+        $("example-dialog").textContent.includes("熱容量提高為原本的三倍") &&
+        $("example-dialog").querySelector('a[href$="Buildings.Examples.Tutorial.SpaceCooling.System1.html"]'),
+        "預覽應包含官方模型縮圖、繁中資訊及來源連結");
+      $("close-example").dispatchEvent(new app.KeyboardEvent("keydown", {key:"Delete", bubbles:true}));
+      $("load-example").click();
+      assert($("example-dialog").open && app.eval("JSON.stringify(model)") === before,
+        "取消取代確認應保留預覽及原模型");
+      $("close-example").click();
+      assert(!$("example-dialog").open && app.eval("JSON.stringify(model)") === before,
+        "關閉預覽不可修改模型");
+      $("sample").click();
+      app.confirm = () => true;
+      $("load-example").click();
+      assert(!$("example-dialog").open && app.eval("model.stopTime") === 10800 &&
+        $("code").textContent.includes("SpaceCoolingSystem1"),
+        "確認載入後應關閉預覽並同步完整模型與程式碼");
+    } finally { app.confirm = confirm; $("example-dialog").close(); }
+  });
+
+  test("deleting example components immediately regenerates the remaining model", () => {
+    try {
+      for (const id of ["preHea", "TOut", "theCon", "vol"]) {
+        app.loadSystem1();
+        app.eval(`selected = "${id}"; removeSelected()`);
+        const code = $("code").textContent;
+        assert(code.startsWith("model ") && code.includes("\nequation\n") &&
+          code === app.eval("CircuitEngine.generate(model)") &&
+          !new RegExp(`\\b${id}[.(]`).test(code), `刪除 ${id} 後應立即移除宣告與相關接線`);
+        if (id === "preHea")
+          assert(!code.includes("QRooInt_flow"), "刪除熱源不可留下其模型參數");
+      }
+      for (const id of ["MediumA", "TOut", "theCon", "preHea"]) {
+        app.eval(`selected = "${id}"; removeSelected()`);
+      }
+      assert(app.eval("model.components.length") === 0 &&
+        $("code").textContent === "model CircuitPrototype\nequation\nend CircuitPrototype;\n",
+        "刪至空白畫布仍應產生相符的模型程式碼");
+    } finally { app.loadSystem1(); }
+  });
+
+  test("System2 previews and loads an editable complete model", () => {
+    const before = app.eval("JSON.stringify(model)");
+    const confirm = app.confirm;
+    $("sample-system2").click();
+    try {
+      assert($("system2-dialog").open &&
+        $("system2-thumbnail").src === "https://build.openmodelica.org/Documentation/Icons/606d522b.svg" &&
+        $("system2-dialog").textContent.includes("載入此範例") &&
+        $("system2-dialog").querySelector('a[href$="Buildings.Examples.Tutorial.SpaceCooling.System2.html"]'),
+        "System2 應顯示官方圖、來源及載入按鈕");
+      $("close-system2").dispatchEvent(new app.KeyboardEvent("keydown", {key:"Delete", bubbles:true}));
+      assert(app.eval("JSON.stringify(model)") === before, "預覽不得變更模型");
+      app.confirm = () => false;
+      $("load-system2").click();
+      assert($("system2-dialog").open && app.eval("JSON.stringify(model)") === before,
+        "取消載入應保留原模型");
+      app.confirm = () => true;
+      $("load-system2").click();
+      const sample = app.eval("structuredClone(model)");
+      const wireRouter = app.eval("WireRouter"), engine = app.eval("CircuitEngine");
+      const router = wireRouter.create(sample.components, sample.wires);
+      const routes = sample.wires.map((_, i) => router.route(i));
+      const code = engine.generate(sample, true);
+      assert(!$("system2-dialog").open && sample.components.length === 18 &&
+        sample.wires.length === 18 && sample.stopTime === 10800 &&
+        routes.every(Boolean) && !wireRouter.crossings(sample.wires, routes).ambiguous,
+        "載入的 System2 應具備完整且清楚的連線布局");
+      assert(code.includes("model SpaceCoolingSystem2") &&
+        code.includes("connect(out.weaBus, weaDat.weaBus);") &&
+        code.includes("connect(souWat.ports[1], cooCoi.port_a1);") &&
+        code.includes("connect(cooCoi.port_b2, senTemSupAir.port_a);") &&
+        $("code").textContent === code, "System2 接線或即時程式碼不正確");
+      const noWeather = structuredClone(sample);
+      noWeather.components = noWeather.components.filter(part => part.id !== "weaDat");
+      noWeather.wires = noWeather.wires.filter(wire =>
+        wire.from.id !== "weaDat" && wire.to.id !== "weaDat").map(wire => {
+          delete wire.branch; return wire;
+        });
+      let missingWeather = false;
+      try { engine.generate(noWeather, true); }
+      catch (error) { missingWeather = error.message.includes("weaBus.p"); }
+      assert(missingWeather, "模擬前應拒絕缺少天氣來源的總線");
+      app.eval('selected = "MediumW"; removeSelected()');
+      assert(app.eval('model.components.some(item => item.id === "MediumW")'),
+        "水介質使用中不得刪除");
+      app.eval('selected = "cooCoi"; removeSelected()');
+      assert(!$("code").textContent.includes("cooCoi.") &&
+        $("code").textContent === app.eval("CircuitEngine.generate(model)"),
+        "刪除 System2 元件後應即時更新程式碼");
+    } finally { app.confirm = confirm; $("system2-dialog").close(); app.loadSystem1(); }
+  });
+
+  test("System2 JSON round-trip and Modelica export preserve the edited model", async () => {
+    const createUrl = app.URL.createObjectURL, revokeUrl = app.URL.revokeObjectURL;
+    const click = app.HTMLAnchorElement.prototype.click, downloads = [], blobs = [];
+    try {
+      app.loadSystem2();
+      app.eval('model.components.find(item => item.id === "mWat_flow").value = 0.3; invalidate()');
+      const expected = app.eval("structuredClone(model)");
+      app.URL.createObjectURL = blob => { blobs.push(blob); return "blob:test"; };
+      app.URL.revokeObjectURL = () => {};
+      app.HTMLAnchorElement.prototype.click = function() { downloads.push(this.download); };
+      $("export-model").click(); $("export-format").value = "mo"; $("confirm-export").click();
+      assert(downloads[0] === "SpaceCoolingSystem2.mo" &&
+        (await blobs[0].text()).includes("mWat_flow(k=0.3)"),
+        "System2 MO 匯出應包含修改後的值及正確檔名");
+      const transfer = new app.DataTransfer();
+      transfer.items.add(new app.File([JSON.stringify(expected)], "system2.json", {type:"application/json"}));
+      app.loadSystem1(); $("message").textContent = "";
+      $("load").files = transfer.files;
+      $("load").dispatchEvent(new app.Event("change", {bubbles:true}));
+      for (let i = 0; i < 100 && !$("message").textContent.includes("模型已匯入"); i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      assert($("message").textContent.includes("模型已匯入") &&
+        JSON.stringify(app.eval("model")) === JSON.stringify(expected),
+        "System2 JSON 匯入必須保留元件、參數、接線與手動路徑");
+    } finally {
+      $("export-dialog").close();
+      app.URL.createObjectURL = createUrl; app.URL.revokeObjectURL = revokeUrl;
+      app.HTMLAnchorElement.prototype.click = click; app.loadSystem1();
+    }
+  });
+
+  test("one export dialog offers Modelica code and editable JSON", async () => {
+    const createUrl = app.URL.createObjectURL, revokeUrl = app.URL.revokeObjectURL;
+    const click = app.HTMLAnchorElement.prototype.click, downloads = [], blobs = [];
+    try {
+      app.URL.createObjectURL = blob => { blobs.push(blob); return "blob:test"; };
+      app.URL.revokeObjectURL = () => {};
+      app.HTMLAnchorElement.prototype.click = function() { downloads.push(this.download); };
+      $("export-model").click();
+      assert($("export-dialog").open && !$("save") && !$("export-mo"),
+        "頂端應只提供單一匯出入口");
+      $("cancel-export").click();
+      assert(!$("export-dialog").open && downloads.length === 0, "取消不可下載");
+      $("export-model").click();
+      $("export-format").value = "mo";
+      $("confirm-export").click();
+      assert(downloads[0] === "SpaceCoolingSystem1.mo" &&
+        await blobs[0].text() === app.eval("CircuitEngine.generate(model)") && !$("export-dialog").open,
+        "MO 匯出應使用模型名稱與當前產生碼");
+      $("export-model").click();
+      $("export-format").value = "json";
+      $("confirm-export").click();
+      assert(downloads[1] === "circuit.json" &&
+        JSON.stringify(JSON.parse(await blobs[1].text())) === app.eval("JSON.stringify(model)"),
+        "JSON 匯出必須保留完整可編輯模型");
+      app.eval('model.components.find(item => item.type === "thermalConductor").value = 0');
+      $("export-model").click();
+      $("export-format").value = "mo";
+      $("confirm-export").click();
+      assert(downloads.length === 2 && $("export-dialog").open && !$("export-error").hidden &&
+        $("export-error").textContent.includes("匯出模型失敗"),
+        "產生碼失敗時應顯示錯誤而非下載錯誤文字");
+    } finally {
+      $("export-dialog").close();
+      app.URL.createObjectURL = createUrl; app.URL.revokeObjectURL = revokeUrl;
+      app.HTMLAnchorElement.prototype.click = click; app.loadSystem1();
+    }
+  });
+
+  test("code follows valid parameter input and connection edits immediately without losing focus", () => {
+    app.eval('selected = "TOut"; renderProperties()');
+    let input = $("properties").querySelector('input[type="number"]');
+    input.focus(); input.value = "308.15";
+    input.dispatchEvent(new app.Event("input", {bubbles:true}));
+    assert($("code").textContent.includes("TOut(T=308.15)") && doc.activeElement === input &&
+      $("properties").contains(input), "輸入有效參數時應立即同步，不可重建輸入欄位或失去焦點");
+    input.value = "-1"; input.dispatchEvent(new app.Event("input", {bubbles:true}));
+    assert(input.getAttribute("aria-invalid") === "true" &&
+      $("code").textContent.includes("TOut(T=308.15)"), "無效輸入應明確標示並保留有效模型");
+    input.dispatchEvent(new app.Event("change", {bubbles:true}));
+    app.eval('selected = "MediumA"; renderProperties()');
+    input = $("properties").querySelectorAll('input[type="number"]')[2];
+    input.value = "0.02"; input.dispatchEvent(new app.Event("input", {bubbles:true}));
+    assert($("code").textContent.includes("X_default={0.02, 0.98}"), "Medium 屬性未即時更新");
+    app.eval("model.wires.pop(); render(); invalidate()");
+    assert(!$("code").textContent.includes("connect(preHea.port, vol.heatPort)"), "移除連線未即時更新");
+    $("tab-code-view").click();
+    assert($("code").textContent === app.eval("CircuitEngine.generate(model)") &&
+      $("code").getBoundingClientRect().height > 0, "程式碼視圖必須顯示目前模型的完整生成碼");
+    $("tab-model-view").click();
+    app.loadSystem1();
+  });
+
+  test("layered layout follows multi-stage connections and preserves model equations", () => {
+    const model = app.eval("structuredClone(model)");
+    model.components.push({id:"middle",type:"thermalConductor",value:20,rotation:270,x:0,y:0});
+    model.components.forEach(part => { part.x = 0; part.y = 0; });
+    model.wires = [
+      {from:{id:"TOut",port:"p"},to:{id:"theCon",port:"p"}},
+      {from:{id:"theCon",port:"n"},to:{id:"middle",port:"p"}},
+      {from:{id:"middle",port:"n"},to:{id:"vol",port:"p"}},
+      {from:{id:"preHea",port:"p"},to:{id:"vol",port:"p"}}
+    ];
+    const layout = app.eval(`CircuitLayout.optimize(${JSON.stringify(model.components)},${JSON.stringify(model.wires)})`);
+    assert(layout, "重疊的多層網路應能完成自動布局與繞線");
+    const positions = new Map(layout.components.map(part => [part.id, part]));
+    assert(["TOut", "theCon", "middle"].every((id, i) =>
+      positions.get(id).x < positions.get(["theCon", "middle", "vol"][i]).x),
+      "應依連線分層，而非依元件名稱或隨機排列");
+    for (const [i, a] of layout.components.entries()) for (const b of layout.components.slice(0, i))
+      assert(Math.abs(a.x - b.x) >= 120 || Math.abs(a.y - b.y) >= 72, "布局不可重疊元件");
+    const generate = app.eval("CircuitEngine.generate");
+    assert(generate({...model,...layout}, true) === generate(model, true), "布局不可改變模型方程式");
+    const cyclic = ["a","b","c"].map(id => ({id,type:"thermalConductor",value:10,x:0,y:0}));
+    const loop = cyclic.map((part, i) => ({from:{id:part.id,port:"n"},to:{id:cyclic[(i+1)%3].id,port:"p"}}));
+    const arranged = app.eval(`CircuitLayout.arrange(${JSON.stringify(cyclic)},${JSON.stringify(loop)})`);
+    assert(new Set(arranged.map(part => `${part.x},${part.y}`)).size === 3 &&
+      arranged.every(part => Number.isFinite(part.x) && Number.isFinite(part.y)),
+      "回授迴路必須能有限且不重疊地排列");
+  });
+
+  test("Ctrl+Shift+A arranges only the model view, not property inputs or dialogs", () => {
+    const optimize = app.optimizeLayout;
+    let calls = 0;
+    app.optimizeLayout = () => calls++;
+    const key = () => doc.dispatchEvent(new app.KeyboardEvent("keydown", {
+      key:"A",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true
+    }));
+    try {
+      key();
+      assert(calls === 1, "模型視圖應支援 Ctrl+Shift+A");
+      app.eval('selected = "TOut"; renderProperties()');
+      $("properties").querySelector("input").focus();
+      key();
+      assert(calls === 1, "輸入欄位不可攔截快捷鍵");
+      app.loadSystem1();
+      $("modules-dialog").showModal();
+      key();
+      assert(calls === 1, "對話框開啟時不可整理背景模型");
+      $("modules-dialog").close();
+      $("tab-code-view").click();
+      key();
+      assert(calls === 1, "程式碼視圖不可觸發布局");
+    } finally {
+      app.optimizeLayout = optimize;
+      $("modules-dialog").close();
+      $("tab-model-view").click();
+      app.loadSystem1();
+    }
   });
 
   test("component ports follow their Modelica heat-port orientations", () => {
@@ -32,21 +474,23 @@ document.getElementById("app").addEventListener("load", async event => {
       ["mixingVolume", "混合容積", 1, 270, -1],
       ["fixedHeatFlow", "固定熱流", 1, 90, 1]
     ];
-    for (const [type, name, count, rotation, direction] of expected) {
-      app.eval('model = {diagramVersion:2, components:[], wires:[], stopTime:1}; render()');
-      const button = [...$("thermal-library").querySelectorAll("button")]
-        .find(item => item.textContent.includes(name));
-      assert(button, `元件庫缺少${name}`);
-      button.click();
-      const part = app.eval("model.components").find(item => item.type === type);
-      const node = doc.querySelector(`.node[aria-label="${name} ${part.id}"]`);
-      assert(part && part.rotation === rotation && node.querySelectorAll(".port").length === count,
-        `${name}的端點方向或數量錯誤`);
-      assert(app.eval(`WireRouter.port(model.components.find(p => p.type === "${type}"), "p").dx`) === direction,
-        `${name}的熱端口方向不符合 Modelica 圖示`);
-      assert(node.querySelector(".symbol path"), `${name}缺少元件圖示`);
-    }
-    app.loadSystem1();
+    try {
+      for (const [type, name, count, rotation, direction] of expected) {
+        app.eval('model = {diagramVersion:2, components:[], wires:[], stopTime:1}; render()');
+        const button = [...$("component-library").querySelectorAll("button")]
+          .find(item => item.textContent.includes(name));
+        assert(button, `元件庫缺少${name}`);
+        button.click();
+        $("add-preview-component").click();
+        const part = app.eval("model.components").find(item => item.type === type);
+        const node = part && doc.querySelector(`.node[aria-label="${name} ${part.id}"]`);
+        assert(part && part.rotation === rotation && node && node.querySelectorAll(".port").length === count,
+          `${name}的端點方向或數量錯誤`);
+        assert(app.eval(`WireRouter.port(model.components.find(p => p.type === "${type}"), "p").dx`) === direction,
+          `${name}的熱端口方向不符合 Modelica 圖示`);
+        assert(node.querySelector(".symbol path"), `${name}缺少元件圖示`);
+      }
+    } finally { $("component-dialog").close(); app.loadSystem1(); }
   });
 
   test("Medium is a nonphysical package node bound to the room", () => {
@@ -55,7 +499,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(medium && medium.id === "MediumA" && medium.pDefault === 101325 &&
       medium.tDefault === 293.15 && medium.xWater === 0.01,
       "範例缺少 Buildings.Media.Air 的空氣性質");
-    assert(app.eval('portNames("medium").length') === 0 && node &&
+    assert(app.eval('portNames({type:"medium"}).length') === 0 && node &&
       node.querySelectorAll(".port").length === 0 && doc.querySelector(".medium-link"),
       "Medium package 不應偽裝成熱端口元件");
     const code = app.eval("CircuitEngine.generate(model, true)");
@@ -158,24 +602,27 @@ document.getElementById("app").addEventListener("load", async event => {
 
   test("symbols stay aligned with the component port geometry", () => {
     const node = doc.querySelector('.node[aria-label="固定溫度 TOut"]');
-    const nodeRect = node.getBoundingClientRect();
-    const glyphRect = node.querySelector(".symbol g").getBoundingClientRect();
-    const portRect = node.querySelector(".port").getBoundingClientRect();
     const port = app.eval('WireRouter.port(model.components.find(part => part.id === "TOut"), "p")');
     const modelPart = app.eval('model.components.find(part => part.id === "TOut")');
-    const expectedX = nodeRect.left + (port.x - modelPart.x) / 120 * nodeRect.width;
-    const expectedY = nodeRect.top + (port.y - modelPart.y) / 72 * nodeRect.height;
-    assert(glyphRect.left - nodeRect.left < nodeRect.width * 0.35 &&
-      glyphRect.top - nodeRect.top < nodeRect.height * 0.35,
-      "圖示被平移到元件框外");
-    assert(Math.abs(portRect.left + portRect.width / 2 -
-      expectedX) < 1 &&
-      Math.abs(portRect.top + portRect.height / 2 -
-      expectedY) < 1,
-      "畫布接點與繞線端點不一致");
+    const scale = app.eval("view.scale");
+    try {
+      for (const zoom of [0.5, 1, 2, 4]) {
+        app.eval(`view.scale = ${zoom}; updateView()`);
+        const nodeRect = node.getBoundingClientRect();
+        const glyphRect = node.querySelector(".symbol g").getBoundingClientRect();
+        const portRect = node.querySelector(".port").getBoundingClientRect();
+        const expectedX = nodeRect.left + (port.x - modelPart.x) / 120 * nodeRect.width;
+        const expectedY = nodeRect.top + (port.y - modelPart.y) / 72 * nodeRect.height;
+        assert(glyphRect.left - nodeRect.left < nodeRect.width * 0.35 &&
+          glyphRect.top - nodeRect.top < nodeRect.height * 0.35, "圖示被平移到元件框外");
+        assert(Math.abs(portRect.left + portRect.width / 2 - expectedX) < 1 &&
+          Math.abs(portRect.top + portRect.height / 2 - expectedY) < 1,
+          `${zoom} 倍畫布接點與繞線端點不一致`);
+      }
+    } finally { app.eval(`view.scale = ${scale}; updateView()`); }
   });
 
-  test("default model generates the SpaceCooling System1 topology", () => {
+  test("loaded System1 model generates the SpaceCooling topology", () => {
     const model = app.eval("model"), router = WireRouter.create(model.components, model.wires);
     const code = app.eval("CircuitEngine.generate(model, true)");
     assert(model.components.map(part => part.id).join("|") === "MediumA|TOut|theCon|vol|preHea" &&
@@ -223,10 +670,12 @@ document.getElementById("app").addEventListener("load", async event => {
     const transfer = new app.DataTransfer();
     transfer.items.add(new app.File([JSON.stringify(legacyModel)], "room-model.json", {type:"application/json"}));
     $("load").files = transfer.files;
+    $("message").textContent = "";
     $("load").dispatchEvent(new app.Event("change", {bubbles:true}));
-    for (let i = 0; i < 100 && !app.eval('model.components.some(part => part.type === "medium")'); i++)
+    for (let i = 0; i < 100 && $("message").textContent !== "模型已匯入。"; i++)
       await new Promise(resolve => setTimeout(resolve, 20));
-    assert(app.eval('model.components.some(part => part.id === "MediumA" && part.type === "medium")'),
+    assert($("message").textContent === "模型已匯入。" &&
+      app.eval('model.components.some(part => part.id === "MediumA" && part.type === "medium")'),
       "舊房間模型匯入後未建立 Medium package");
   });
 
@@ -272,6 +721,35 @@ document.getElementById("app").addEventListener("load", async event => {
       "Escape 應關閉設定並將焦點還原至設定按鈕");
   });
 
+  test("module manager requires opt-in and displays download failures without changing the model", async () => {
+    const before = app.eval("JSON.stringify(model)");
+    const engine = app.eval("CircuitEngine");
+    const install = engine.installModules;
+    let downloads = 0;
+    engine.installModules = async () => { downloads++; };
+    try {
+      $("manage-modules").click();
+      assert($("modules-dialog").open, "運算模組應以對話框開啟");
+      $("close-modules").dispatchEvent(new app.KeyboardEvent("keydown", {key:"Delete", bubbles:true}));
+      for (let i = 0; i < 100 && $("modules-status").textContent.includes("正在讀取"); i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      assert(downloads === 0 && app.eval("JSON.stringify(model)") === before,
+        "開啟模組管理不應自動下載或修改畫布");
+      assert($("modules-status").textContent.includes("MB"), "應顯示已用容量與安裝狀態");
+      engine.installModules = async () => { throw new Error("測試儲存空間不足"); };
+      await app.manageModules(true);
+      assert(!$("modules-error").hidden && $("modules-error").textContent.includes("測試儲存空間不足") &&
+        !$("simulate").disabled && app.eval("JSON.stringify(model)") === before,
+        "下載錯誤應在對話框內明確顯示，還原按鈕並保留模型");
+      $("close-modules").click();
+      assert(!$("modules-dialog").open, "關閉按鈕應收合對話框");
+    } finally {
+      engine.installModules = install;
+      $("modules-error").hidden = true;
+      $("modules-dialog").close();
+    }
+  });
+
   test("mobile viewport stacks the work areas without horizontal overflow", () => {
     const frame = app.frameElement;
     const previousWidth = frame.style.width;
@@ -287,6 +765,7 @@ document.getElementById("app").addEventListener("load", async event => {
       for (const width of [390, 320]) {
         frame.style.width = `${width}px`;
         frame.getBoundingClientRect();
+        $("component-library").querySelectorAll("details").forEach(group => { group.open = true; });
         const view = {
           width: app.innerWidth,
           scrollWidth: doc.documentElement.scrollWidth,
@@ -297,18 +776,48 @@ document.getElementById("app").addEventListener("load", async event => {
           workspace: rect(doc.querySelector(".workspace")),
           inspector: rect($("inspector-panel"))
         };
+        const component = doc.querySelector('[title="Buildings.Controls.OBC.CDL.Reals.Sources.Constant"]');
+        component.click();
+        const componentDialog = rect($("component-dialog"));
+        view.componentFits = componentDialog.left >= 0 && componentDialog.right <= app.innerWidth &&
+          $("component-dialog").scrollWidth <= $("component-dialog").clientWidth &&
+          doc.documentElement.scrollWidth <= app.innerWidth;
+        $("close-component").click();
         const menu = $("simulation-settings-menu");
         menu.open = true;
         const settings = rect($("simulation-settings-panel"));
         view.settingsFit = settings.left >= 0 && settings.right <= app.innerWidth;
         menu.open = false;
+        $("modules-dialog").showModal();
+        const modules = rect($("modules-dialog"));
+        view.modulesFit = modules.left >= 0 && modules.right <= app.innerWidth;
+        $("modules-dialog").close();
+        $("export-dialog").showModal();
+        const exportDialog = rect($("export-dialog"));
+        view.exportFits = exportDialog.left >= 0 && exportDialog.right <= app.innerWidth &&
+          $("export-dialog").scrollWidth <= $("export-dialog").clientWidth;
+        $("export-dialog").close();
+        $("example-dialog").showModal();
+        const example = rect($("example-dialog"));
+        view.exampleFits = example.left >= 0 && example.right <= app.innerWidth &&
+          $("example-dialog").scrollWidth <= $("example-dialog").clientWidth;
+        $("example-dialog").close();
+        $("simulation-dialog").showModal();
+        const simulation = rect($("simulation-dialog"));
+        view.simulationFits = simulation.left >= 0 && simulation.right <= app.innerWidth;
+        $("simulation-dialog").close();
         $("tab-plotting").click();
         view.resultScrollWidth = doc.documentElement.scrollWidth;
         view.plottingVisible = !$("plotting").hidden;
         $("tab-modeling").click();
+        assert(view.exampleFits && view.componentFits, "元件與範例預覽在行動裝置不可水平溢出");
         mobile.push(view);
       }
     } finally {
+      $("component-dialog").close();
+      $("component-library").querySelectorAll("details").forEach(group => {
+        group.open = !group.parentElement.closest("details");
+      });
       frame.style.width = previousWidth;
       frame.getBoundingClientRect();
     }
@@ -317,7 +826,7 @@ document.getElementById("app").addEventListener("load", async event => {
       view.rightHandle === "none" &&
       view.sidebar.bottom <= view.workspace.top + 1 &&
       view.workspace.bottom <= view.inspector.top + 1 &&
-      view.settingsFit && view.resultScrollWidth <= view.width &&
+      view.settingsFit && view.modulesFit && view.exportFits && view.simulationFits && view.resultScrollWidth <= view.width &&
       view.plottingVisible),
       `手機版應垂直排列工作區、隱藏桌面分隔線且不產生水平溢出：${JSON.stringify(mobile)}`);
   });

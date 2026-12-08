@@ -1,4 +1,5 @@
 import {createResourceCache} from "../vendor/resource-cache.js";
+import {createModuleStore, runtimeFiles, withModuleLock} from "../vendor/simulation-modules.js";
 
 const output = document.getElementById("results");
 const databaseName = `modelica-studio-cache-test-${Date.now()}-${Math.random()}`;
@@ -14,10 +15,40 @@ try {
   await cache.put(url, new Uint8Array([3, 5]));
   const replaced = await cache.get(url);
   assert(replaced && Array.from(replaced).join(",") === "3,5", "快取更新未取代舊資源");
-  output.textContent = "PASS cache miss, byte persistence, and replacement";
+  output.textContent = "PASS cache miss, byte persistence, and replacement\n";
+  const modules = createModuleStore(cache);
+  assert(!(await modules.status()).ready, "未安裝不應標示就緒");
+  await modules.begin();
+  for (const runtime of runtimeFiles) await cache.put(runtime, new Uint8Array([1, 2, 3]));
+  assert(!(await modules.status()).ready, "僅下載引擎不應標示已安裝");
+  await modules.complete();
+  assert((await modules.status()).ready, "完整安裝紀錄應標示就緒");
+  const reopened = createModuleStore(createResourceCache(databaseName));
+  assert((await reopened.status()).ready, "重新建立儲存服務後應保留安裝紀錄");
+  await reopened.storage.close();
+  output.textContent += "PASS installation requires completion and survives reopening\n";
+  await cache.remove(runtimeFiles[0]);
+  assert(!(await modules.status()).ready, "遺失引擎不應標示就緒");
+  await cache.put(runtimeFiles[0], new Uint8Array([1]));
+  assert(!(await modules.status()).ready, "檔案大小變更應要求重新安裝");
+  await modules.begin();
+  assert(!(await modules.status()).ready, "重新下載中不應使用舊的安裝紀錄");
+  output.textContent += "PASS missing, changed and interrupted modules are not ready\n";
+  await modules.clear();
+  const cleared = await modules.status();
+  assert(!cleared.ready && cleared.bytes === 0 && await cache.get(url) === null,
+    "清除應釋出所有模組與安裝紀錄");
+  output.textContent += "PASS clearing removes all bytes and installation status\n";
+  await withModuleLock(async () => {
+    let blocked = false;
+    try { await withModuleLock(() => { throw new Error("不應進入第二個操作"); }); }
+    catch (error) { blocked = error.message.includes("其他分頁"); }
+    assert(blocked, "同時操作應拒絕，避免清除下載中的檔案");
+  });
+  output.textContent += "PASS concurrent module operations are rejected";
   output.dataset.failures = "0";
 } catch (error) {
-  output.textContent = `FAIL ${error.message}`;
+  output.textContent += `\nFAIL ${error.message}`;
   output.dataset.failures = "1";
 } finally {
   await cache.close();

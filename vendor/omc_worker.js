@@ -46,22 +46,14 @@ import { installWasmBlobs } from "./wasm-blobs.js";
 import { installFmuAot } from "./fmu-aot.js";
 import { describeError } from "./wasm-stack.js";
 import { createResourceCache } from "./resource-cache.js";
+import { runtimeFiles } from "./simulation-modules.js";
 
 // Self-ID so a page console shows which omc_worker.js loaded (cache diagnosis).
 console.log("omc_worker.js loaded (WASI file surface)");
 
 const resourceCache = createResourceCache();
-let resourceCacheDisabled = false;
-
-function reportCacheFailure(error) {
-  if (resourceCacheDisabled) return;
-  resourceCacheDisabled = true;
-  self.postMessage({
-    kind: "cache",
-    state: "warning",
-    message: error instanceof Error ? error.message : String(error)
-  });
-}
+let allowDownloads = false;
+let ready;
 
 // Cooperative cancel + live progress (OMEdit-wasm): a long omc call (simulate,
 // installPackage, …) blocks here, so the main thread shares a SharedArrayBuffer
@@ -74,8 +66,14 @@ function reportCacheFailure(error) {
 let controlView = null;
 // Set once the page hands over a port to the FMU native-platform compiler.
 let fmuAot = false;
+let lastProgress = {permille: -2, phase: -1};
 globalThis.__omcPollCancel = () => (controlView ? Atomics.load(controlView, 0) : 0);
 globalThis.__omcReportProgress = (permille, phase) => {
+  if (phase !== lastProgress.phase || permille === -1 && lastProgress.permille !== -1 ||
+      Math.abs(permille - lastProgress.permille) >= 10 || permille === 1000) {
+    self.postMessage({kind: "simulationProgress", permille, phase});
+    lastProgress = {permille, phase};
+  }
   // Guard length so an older 4-byte (cancel-only) buffer doesn't throw.
   if (controlView && controlView.length >= 3) {
     Atomics.store(controlView, 1, permille);
@@ -108,10 +106,21 @@ function wasiReadFile(path) {
 
 // Instantiate the omc wasm module once. omc_set_env mirrors the old host page:
 // builtins resolve by basename, so OPENMODELICAHOME only needs to be non-empty.
-const ready = (async () => {
-  await init();
+async function initializeRuntime() {
+  self.postMessage({kind: "status", message: "從裝置讀取 OpenModelica 引擎…"});
+  const wasm = await resourceCache.get(runtimeFiles[0]);
+  if (!wasm) throw new Error("尚未下載 OpenModelica 引擎，請先下載運算模組。");
+  self.postMessage({kind: "status", message: "初始化 OpenModelica WebAssembly 引擎…"});
+  await init({module_or_path: wasm});
+  const blobs = new Map();
+  for (const url of runtimeFiles.slice(1)) {
+    const bytes = await resourceCache.get(url);
+    if (!bytes) throw new Error("運算模組不完整，請重新下載。");
+    blobs.set(url.split("/").pop(), bytes);
+  }
+  installWasmBlobs(blobs);
   omc_set_env("OPENMODELICAHOME", "/usr");
-})();
+}
 
 const trim = (s) => (s ?? "").trim();
 const unquote = (s) => s.replace(/^"+|"+$/g, "");
@@ -123,7 +132,7 @@ const cleanError = (s) => trim(unquote(trim(s)));
 // Stream one URL into a Uint8Array, posting {progress} as bytes arrive. `total`
 // is 0 when the server sends no Content-Length (indeterminate bar).
 async function fetchWithProgress(url, label) {
-  const resp = await fetch(url);
+  const resp = await fetch(url, {cache: "no-store"});
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const total = Number(resp.headers.get("content-length")) || 0;
   const reader = resp.body.getReader();
@@ -146,42 +155,33 @@ async function fetchWithProgress(url, label) {
   return out;
 }
 
-// Fetch one pending file into the VFS, trying its mirrors in order. A file that
-// no mirror serves is left absent: the command's re-run then reports the real
-// download failure to the user.
+// Simulation reads installed files only; explicit installation may try mirrors.
 async function fetchToVfs(urls, filename) {
   const label = filename.split("/").pop() || filename;
   for (const url of urls) {
-    if (!resourceCacheDisabled) {
-      try {
-        const cached = await resourceCache.get(url);
-        if (cached) {
-          self.postMessage({kind: "cache", state: "hit", file: label});
-          wasi_write_file(filename, cached);
-          return;
-        }
-      } catch (error) {
-        reportCacheFailure(error);
-      }
+    const cached = await resourceCache.get(url);
+    if (cached) {
+      self.postMessage({kind: "cache", state: "hit", file: label});
+      wasi_write_file(filename, cached);
+      return;
     }
+  }
+  if (!allowDownloads) throw new Error(`本機運算模組缺少 ${label}，請重新下載運算模組；模擬不會自動下載。`);
+  const errors = [];
+  for (const url of urls) {
     let bytes;
     try {
       bytes = await fetchWithProgress(url, label);
     } catch (error) {
-      // try the next mirror
+      errors.push(`${url}: ${String(error)}`);
       continue;
     }
     wasi_write_file(filename, bytes);
-    if (!resourceCacheDisabled) {
-      try {
-        await resourceCache.put(url, bytes);
-        self.postMessage({kind: "cache", state: "stored", file: label});
-      } catch (error) {
-        reportCacheFailure(error);
-      }
-    }
+    await resourceCache.put(url, bytes);
+    self.postMessage({kind: "cache", state: "stored", file: label});
     return;
   }
+  throw new Error(`${label} 下載失敗：${errors.join("; ")}`);
 }
 
 // Run `src`, then satisfy any downloads it requested and run it again, until it
@@ -222,6 +222,7 @@ async function abiWithDownloads(request) {
 }
 
 async function doInit(installMsl) {
+  self.postMessage({kind: "status", message: "建立 OpenModelica 工作階段…"});
   if (!omc_init()) {
     return { kind: "ready", ok: false, error: "omc_init() failed" };
   }
@@ -235,7 +236,6 @@ async function doInit(installMsl) {
   }
   // The bundle's side modules (feature-detected).
   if (typeof OmcModule.omc_enable_wasm_blobs === "function") {
-    installWasmBlobs();
     OmcModule.omc_enable_wasm_blobs();
   }
   if (fmuAot && typeof OmcModule.omc_enable_fmu_aot === "function") {
@@ -248,7 +248,8 @@ async function doInit(installMsl) {
   // installPackage(Modelica) itself as an ordinary command after it is visible.
   let message = "";
   if (installMsl) {
-    await evalWithDownloads("installPackage(Modelica)");
+    self.postMessage({kind: "status", message: "解壓與準備 Modelica 函式庫（首次載入可能需要數分鐘）…"});
+    await evalWithDownloads('installPackage(Modelica, "4.1.0")');
     message = cleanError(omc_eval("getErrorString()"));
   }
   const version = unquote(trim(omc_eval("getVersion()")));
@@ -304,9 +305,17 @@ self.onmessage = async (e) => {
     fmuAot = true;
     return;
   }
-  await ready;
   try {
-    if (msg.cmd === "init") {
+    if (msg.cmd === "init" && !ready) {
+      allowDownloads = msg.allowDownloads === true;
+      ready = initializeRuntime();
+    }
+    await ready;
+    if (msg.cmd === "reuse") {
+      allowDownloads = false;
+      self.postMessage({kind: "reused", ok: true});
+    } else if (msg.cmd === "init") {
+      self.postMessage({kind: "runtimeReady"});
       self.postMessage(await doInit(msg.installMsl !== false));
     } else if (msg.cmd === "eval") {
       const { msg: reply, transfer } = await doEval(msg.src, msg.keepErrors);

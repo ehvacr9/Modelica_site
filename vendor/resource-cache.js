@@ -20,6 +20,43 @@ export function createResourceCache(databaseName = "modelica-studio-openmodelica
   }
 
   return {
+    async entries() {
+      const database = await openDatabase();
+      return new Promise((resolve, reject) => {
+        const transaction = database.transaction(STORE_NAME, "readonly");
+        const entries = [];
+        const request = transaction.objectStore(STORE_NAME).openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          entries.push({url: cursor.key, size: cursor.value.bytes.byteLength});
+          cursor.continue();
+        };
+        transaction.oncomplete = () => resolve(entries);
+        transaction.onerror = () => reject(transaction.error || new Error("無法讀取運算模組清單。"));
+        transaction.onabort = () => reject(transaction.error || new Error("運算模組清單讀取已中止。"));
+      });
+    },
+    async remove(url) {
+      const database = await openDatabase();
+      return new Promise((resolve, reject) => {
+        const transaction = database.transaction(STORE_NAME, "readwrite");
+        transaction.objectStore(STORE_NAME).delete(url);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("無法移除運算模組紀錄。"));
+        transaction.onabort = () => reject(transaction.error || new Error("移除運算模組紀錄已中止。"));
+      });
+    },
+    async clear() {
+      const database = await openDatabase();
+      return new Promise((resolve, reject) => {
+        const transaction = database.transaction(STORE_NAME, "readwrite");
+        transaction.objectStore(STORE_NAME).clear();
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("無法清除運算模組。"));
+        transaction.onabort = () => reject(transaction.error || new Error("清除運算模組已中止。"));
+      });
+    },
     async get(url) {
       const database = await openDatabase();
       return new Promise((resolve, reject) => {

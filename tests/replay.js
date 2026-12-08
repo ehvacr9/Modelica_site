@@ -1,7 +1,7 @@
 "use strict";
 
 const output = document.getElementById("results");
-document.getElementById("app").addEventListener("load", event => {
+document.getElementById("app").addEventListener("load", async event => {
   const app = event.target.contentWindow, doc = app.document;
   const $ = id => doc.getElementById(id);
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -41,6 +41,7 @@ document.getElementById("app").addEventListener("load", event => {
     for (const id of ["replay-play", "replay-pause", "replay-speed", "replay-progress"]) assert($(id).disabled, `${id} 應停用`);
     $("tab-modeling").click();
     assert(!$("model-settings").hidden && $("result-sidebar").hidden, "建模設定或側欄未恢復");
+    app.loadSystem1();
   });
   test("playing, speed, pause and seeking preserve final values", () => {
     app.showResults({names: ["time", "vol.T", "x", "preHea.port.Q_flow", "der(vol.T)",
@@ -71,6 +72,41 @@ document.getElementById("app").addEventListener("load", event => {
       !$("plot-label").textContent.includes("x"), "再次點選未移除曲線");
     assert($("workspace-variables").textContent === finalValues, "工作區最終值不應變動");
   });
+  test("curve checkboxes, select-all and custom colors stay synchronized across toggles and replay", () => {
+    app.showResults({names:["time","vol.T","theCon.Q_flow"],timeIndex:0,
+      columns:[[0,1],[293.15,290],[1,2]]});
+    $("tab-plotting").click();
+    const all = $("select-all-variables"), rows = [...$("workspace-variables").rows];
+    const checks = rows.map(row => row.querySelector(".workspace-check"));
+    const color = rows[1].querySelector(".workspace-color");
+    assert(checks.length === 3 && checks[1].checked && all.indeterminate && !all.checked,
+      "初始曲線勾選與表頭部分選取狀態不一致");
+    color.value = "#123456"; color.dispatchEvent(new app.Event("input", {bubbles:true}));
+    assert($("plot").querySelector("polyline").getAttribute("stroke") === "#123456" &&
+      $("plot").querySelector("circle").getAttribute("fill") === "#123456" &&
+      $("plot-label").querySelector(".plot-series-swatch").style.backgroundColor === "rgb(18, 52, 86)",
+      "改色應同步更新曲線、標記與圖例");
+    checks[1].click();
+    assert(!$("plot-empty").hidden && !all.indeterminate, "取消最後一條曲線後應清空繪圖與部分勾選");
+    rows[1].querySelector(".workspace-variable").click();
+    assert(checks[1].checked && $("plot").querySelector("polyline").getAttribute("stroke") === "#123456",
+      "名稱切換應同步勾選並保留顏色");
+    all.click();
+    assert(all.checked && !all.indeterminate && checks.every(box => box.checked) &&
+      $("plot").querySelectorAll("polyline").length === 3, "全選未顯示所有曲線");
+    input("replay-progress", "5000");
+    assert([...$("plot").querySelectorAll("polyline")].some(line => line.getAttribute("stroke") === "#123456"),
+      "播放進度改變不可重設顏色");
+    checks[2].click();
+    assert(!all.checked && all.indeterminate, "單獨取消變數應更新全選狀態");
+    all.click(); all.click();
+    assert(!all.checked && !all.indeterminate && checks.every(box => !box.checked) &&
+      !$("plot-empty").hidden, "取消全選未清空曲線與勾選");
+    app.invalidate();
+    assert(all.disabled && !all.indeterminate && $("workspace-variables").rows.length === 0,
+      "清除結果應停用全選並移除舊變數");
+  });
+
   test("Y-axis shows only numeric ticks and units are listed in the workspace", () => {
     app.showResults({names: ["time", "unknown"], timeIndex: 0, columns: [[0, 1], [0, 0]]});
     assert(!$("plot-y-title"), "繪圖區不應顯示 Y 軸單位標題");
@@ -158,9 +194,65 @@ document.getElementById("app").addEventListener("load", event => {
     separator.dispatchEvent(new app.PointerEvent("pointerup", {bubbles:true, pointerId:8, clientX:-10000}));
     const nameRect = nameColumn.getBoundingClientRect();
     const valueRect = valueColumn.getBoundingClientRect();
-    assert(valueRect.left < valueLeft && Math.abs(nameRect.width - 56) < 1 &&
+    assert(valueRect.left < valueLeft && Math.abs(nameRect.width - 96) < 1 &&
       valueRect.left >= nameRect.right - 1, "數值欄未隨分隔線左移，或覆蓋名稱欄");
+    const swatch = $("workspace-variables").querySelector(".workspace-color").getBoundingClientRect();
+    assert(swatch.right <= nameRect.right, "顏色方塊不可超出名稱欄");
     assert(app.getComputedStyle(valueCell).textAlign === "left", "數值欄應靠左對齊");
+  });
+  test("workspace height resizes by pointer, keyboard and touch without changing results", () => {
+    const names = ["time", ...Array.from({length:50}, (_, i) => `x${i}`)];
+    app.showResults({names, timeIndex:0, columns:names.map((_, i) => [0, i + 1])});
+    $("tab-plotting").click();
+    const handle = $("workspace-height-resizer"), wrap = $("workspace-table-wrap");
+    const frame = app.frameElement, previousWidth = frame.style.width;
+    const before = $("workspace-variables").textContent;
+    const selected = doc.querySelector(".workspace-check:checked");
+    const capture = handle.setPointerCapture, hasCapture = handle.hasPointerCapture;
+    const key = name => handle.dispatchEvent(new app.KeyboardEvent("keydown", {key:name, bubbles:true, cancelable:true}));
+    const drag = (id, from, to, pointerType) => {
+      handle.dispatchEvent(new app.PointerEvent("pointerdown", {bubbles:true, pointerId:id, pointerType, button:0, clientY:from}));
+      handle.dispatchEvent(new app.PointerEvent("pointermove", {bubbles:true, pointerId:id, pointerType, clientY:to}));
+      handle.dispatchEvent(new app.PointerEvent("pointerup", {bubbles:true, pointerId:id, pointerType, clientY:to}));
+    };
+    const visibleRows = () => {
+      const bounds = wrap.getBoundingClientRect();
+      const headerBottom = wrap.querySelector("thead").getBoundingClientRect().bottom;
+      return [...$("workspace-variables").rows].filter(row => {
+        const rect = row.getBoundingClientRect();
+        return rect.top >= headerBottom && rect.bottom <= bounds.bottom;
+      }).length;
+    };
+    try {
+      frame.style.width = "1000px";
+      handle.setPointerCapture = () => {};
+      handle.hasPointerCapture = () => false;
+      assert(Math.abs(wrap.getBoundingClientRect().height - 240) < 1 && wrap.scrollHeight > wrap.clientHeight,
+        "初始清單應限制高度並可捲動");
+      const initialRows = visibleRows();
+      drag(20, 100, 220, "mouse");
+      assert(Math.abs(wrap.getBoundingClientRect().height - 360) < 1 &&
+        handle.getAttribute("aria-valuenow") === "360" && visibleRows() > initialRows, "向下拖曳應顯示更多變數");
+      key("ArrowUp");
+      assert(Math.abs(wrap.getBoundingClientRect().height - 340) < 1, "方向鍵應調整高度");
+      key("Home");
+      assert(handle.getAttribute("aria-valuenow") === "120", "高度不可小於下限");
+      key("End");
+      assert(handle.getAttribute("aria-valuenow") === "1200", "高度不可超過上限");
+      app.resizeWorkspaceHeight(240);
+      frame.style.width = "320px";
+      drag(21, 100, 180, "touch");
+      assert(Math.abs(wrap.getBoundingClientRect().height - 320) < 1 &&
+        doc.documentElement.scrollWidth <= app.innerWidth, "手機上應可拖曳且不產生水平溢出");
+      assert($("workspace-variables").textContent === before && selected.checked &&
+        $("plot").querySelectorAll("polyline").length === 1,
+        "調整高度不可變更變數或曲線選取");
+    } finally {
+      frame.style.width = previousWidth;
+      handle.setPointerCapture = capture;
+      handle.hasPointerCapture = hasCapture;
+      app.resizeWorkspaceHeight(240);
+    }
   });
   test("last plotted curve can be hidden and restored", () => {
     app.showResults({names: ["time", "x"], timeIndex: 0, columns: [[0, 1], [1, 2]]});
@@ -173,9 +265,133 @@ document.getElementById("app").addEventListener("load", event => {
       "再次點選後未恢復曲線");
   });
 
+  test("workspace sorts names, raw numeric values and units without changing curve state", () => {
+    app.showResults({names:["time","vol.T","theCon.Q_flow","unknown","z"],
+      timeIndex:0, columns:[[0,10],[0,2.00000004],[0,-1],[0,2.00000003],[0,2]]});
+    $("tab-plotting").click();
+    const body = $("workspace-variables"), all = $("select-all-variables");
+    const order = () => [...body.rows].map(row => Number(row.dataset.variableRow)).join(",");
+    const sort = field => doc.querySelector(`.workspace-sort[data-sort="${field}"]`);
+    const row = body.querySelector('[data-variable-row="1"]');
+    const color = row.querySelector(".workspace-color");
+    color.value = "#123456"; color.dispatchEvent(new app.Event("input", {bubbles:true}));
+    input("replay-progress", "5000");
+    sort("value").click();
+    assert(order() === "2,4,3,1,0" && sort("value").closest("th").getAttribute("aria-sort") === "ascending",
+      "數值升冪應比較原始數值，而非格式化字串");
+    sort("value").click();
+    assert(order() === "0,1,3,4,2" && sort("value").closest("th").getAttribute("aria-sort") === "descending",
+      "數值降冪不正確");
+    sort("name").click();
+    assert(order() === "2,0,3,1,4" && sort("name").textContent.includes("▲"), "名稱升冪不正確");
+    sort("name").click();
+    assert(order() === "4,1,3,0,2" && sort("name").textContent.includes("▼"), "名稱降冪不正確");
+    sort("unit").click();
+    assert(order() === "1,0,2,3,4", "單位升冪或未知單位排序不正確");
+    sort("unit").click();
+    assert(order() === "2,0,1,3,4", "單位降冪應仍將未知單位置於最後");
+    assert(row.querySelector(".workspace-check").checked && color.value === "#123456" &&
+      all.indeterminate && $("replay-progress").value === "5000" &&
+      $("plot").querySelector("polyline").getAttribute("stroke") === "#123456",
+      "排序不可改變曲線選取、顏色或重播時間");
+    all.click();
+    assert([...body.querySelectorAll(".workspace-check")].every(box => box.checked),
+      "排序後全選應仍有效");
+    app.invalidate();
+    assert([...doc.querySelectorAll(".workspace-sort")].every(button => button.disabled),
+      "清除結果後排序按鈕應停用");
+    app.eval("variableSort = null");
+  });
+
+  const waitForSimulation = async () => {
+    for (let i = 0; i < 100 && $("simulate").disabled; i++)
+      await new Promise(resolve => setTimeout(resolve, 10));
+    assert(!$("simulate").disabled, "模擬操作未結束");
+  };
+  test("simulation locks the editor, reports progress and opens results on completion", async () => {
+    const engine = app.eval("CircuitEngine"), simulate = engine.simulate;
+    const now = app.performance.now, setInterval = app.setInterval, clearInterval = app.clearInterval;
+    let finish, tick, elapsed = 10000, intervalCleared = false;
+    app.performance.now = () => elapsed;
+    app.setInterval = fn => { tick = fn; return 1234567; };
+    app.clearInterval = id => {
+      if (id === 1234567) intervalCleared = true;
+      else clearInterval.call(app, id);
+    };
+    engine.simulate = (model, status) => new Promise(resolve => {
+      status("求解模擬", 32.5);
+      finish = resolve;
+    });
+    try {
+      $("simulate").click();
+      const before = app.eval("JSON.stringify(model)");
+      assert($("simulation-dialog").open && doc.querySelector("main").inert &&
+        doc.querySelector(".topbar").inert && doc.body.classList.contains("simulation-running"),
+        "模擬中應以半透明遮罩鎖定編輯區");
+      doc.dispatchEvent(new app.KeyboardEvent("keydown", {key:"Delete", bubbles:true}));
+      assert(app.eval("JSON.stringify(model)") === before, "模擬中不可透過快捷鍵刪除元件");
+      assert($("simulation-progress").value === 32.5 &&
+        $("simulation-progress-detail").textContent.includes("目前階段"), "應呈現引擎階段進度");
+      assert($("simulation-elapsed").textContent === "已耗時 0 秒", "每次模擬應重設耗時");
+      elapsed += 12500;
+      tick();
+      assert($("simulation-elapsed").textContent === "已耗時 12 秒", "應顯示真實耗時而非推估進度");
+      finish({names:["time", "vol.T"], timeIndex:0, columns:[[0,1],[293.15,290]]});
+      await waitForSimulation();
+      assert(!$("simulation-dialog").open && !doc.querySelector("main").inert &&
+        !doc.querySelector(".topbar").inert && !$("plotting").hidden &&
+        $("tab-plotting").getAttribute("aria-selected") === "true" &&
+        $("result-state").textContent === "模擬完成", "成功後應解鎖並跳至結果頁");
+      assert(intervalCleared, "完成後應清除耗時計時器");
+    } finally {
+      engine.simulate = simulate;
+      app.performance.now = now;
+      app.setInterval = setInterval;
+      app.clearInterval = clearInterval;
+    }
+  });
+  test("cancel button and Escape interrupt without showing stale results", async () => {
+    const engine = app.eval("CircuitEngine"), simulate = engine.simulate;
+    let signal;
+    engine.simulate = (model, status, options) => {
+      signal = options.signal;
+      return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () =>
+          reject(new app.DOMException("模擬已中斷。", "AbortError")), {once:true});
+      });
+    };
+    try {
+      for (const escape of [false, true]) {
+        $("simulate").click();
+        assert($("simulation-elapsed").textContent === "已耗時 0 秒", "重試時耗時應從零開始");
+        assert(!$("simulation-progress").hasAttribute("value"),
+          "無引擎進度時應使用不定進度條，不可顯示假百分比");
+        if (escape) $("simulation-dialog").dispatchEvent(new app.Event("cancel", {cancelable:true}));
+        else $("cancel-simulation").click();
+        await waitForSimulation();
+        assert(signal.aborted && !$("simulation-dialog").open && !doc.querySelector("main").inert &&
+          $("result-state").textContent === "已中斷" && !$("modeling").hidden &&
+          $("workspace-count").textContent === "0" &&
+          !$("compiler-status").classList.contains("error"), "中斷應釋放畫布且不顯示舊結果或失敗提示");
+      }
+    } finally { engine.simulate = simulate; }
+  });
+  test("simulation failure unlocks the editor and stays on modeling", async () => {
+    const engine = app.eval("CircuitEngine"), simulate = engine.simulate;
+    engine.simulate = async () => { throw new Error("測試編譯失敗"); };
+    try {
+      $("simulate").click();
+      await waitForSimulation();
+      assert(!$("simulation-dialog").open && !doc.querySelector("main").inert &&
+        !doc.querySelector(".topbar").inert && !$("modeling").hidden &&
+        $("message").textContent === "測試編譯失敗" && $("result-state").textContent === "模擬失敗",
+        "失敗後應解鎖畫布、顯示錯誤且保留建模頁");
+    } finally { engine.simulate = simulate; }
+  });
+
   let failures = 0;
   for (const [name, run] of tests) {
-    try { run(); output.textContent += `PASS ${name}\n`; }
+    try { await run(); output.textContent += `PASS ${name}\n`; }
     catch (error) { failures++; output.textContent += `FAIL ${name}: ${error.message}\n`; }
   }
   output.dataset.failures = String(failures);

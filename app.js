@@ -1,31 +1,85 @@
 "use strict";
 
+const system2AirFlow = 1.3 * 3000 / 1006 / 6;
+const system2CoilLoad = system2AirFlow * (291.15 - 298.35 - 2) * 1006 +
+  system2AirFlow * (0.012 - 0.0135) * 2458.3e3;
+const system2WaterFlow = -system2CoilLoad / 4 / 4200;
 const definitions = {
   fixedTemperature: {name: "固定溫度", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.FixedTemperature",
-    parameter: "溫度 T", unit: "K", value: 263.15},
+    parameter: "溫度 T", unit: "K", value: 263.15, category:"熱源與溫度邊界"},
   thermalConductor: {name: "熱導體", modelicaClass: "Modelica.Thermal.HeatTransfer.Components.ThermalConductor",
-    parameter: "熱導度 G", unit: "W/K", value: 10000 / 30},
+    parameter: "熱導度 G", unit: "W/K", value: 10000 / 30, category:"房間與熱傳"},
   mixingVolume: {name: "混合容積", modelicaClass: "Buildings.Fluid.MixingVolumes.MixingVolume",
-    parameter: "房間體積 V", unit: "m³", value: 180},
+    parameter: "房間體積 V", unit: "m³", value: 180, category:"房間與熱傳"},
   fixedHeatFlow: {name: "固定熱流", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow",
-    parameter: "熱流率 Q_flow", unit: "W", value: 1000},
-  medium: {name: "空氣介質", modelicaClass: "Buildings.Media.Air"}
+    parameter: "熱流率 Q_flow", unit: "W", value: 1000, category:"熱源與溫度邊界"},
+  prescribedTemperature: {name: "指定溫度", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.PrescribedTemperature", category:"熱源與溫度邊界"},
+  realConstant: {name: "實數常數", modelicaClass: "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+    parameter: "常數 k", unit: "1", value: 303.15, category:"控制與訊號"},
+  temperatureSensor: {name: "空氣溫度感測器", modelicaClass: "Buildings.Fluid.Sensors.TemperatureTwoPort",
+    parameter: "額定質量流率 m_flow_nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "感測器"},
+  airFan: {name: "定流量風機", modelicaClass: "Buildings.Fluid.Movers.FlowControlled_m_flow",
+    parameter: "額定空氣流率", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備"},
+  heatRecovery: {name: "熱回收器", modelicaClass: "Buildings.Fluid.HeatExchangers.ConstantEffectiveness",
+    parameter: "額定空氣流率", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備",
+    extra: [{field:"effectiveness", label:"熱回收效率", unit:"1", value:0.8, min:0, max:1}]},
+  coolingCoil: {name: "濕式冷卻盤管", modelicaClass: "Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU",
+    parameter: "額定空氣流率", unit: "kg/s", value: system2AirFlow, media: ["air", "water"], category: "空調設備",
+    extra: [
+      {field:"waterFlow", label:"額定水流率", unit:"kg/s", value:system2WaterFlow, min:1e-12, max:1e12},
+      {field:"coolingCapacity", label:"額定冷卻負荷", unit:"W", value:system2CoilLoad, min:-1e12, max:-1e-12},
+      {field:"waterTemperature", label:"設計進水溫度", unit:"K", value:285.15, min:1e-12, max:1e4},
+      {field:"airTemperature", label:"設計進氣溫度", unit:"K", value:298.35, min:1e-12, max:1e4},
+      {field:"airHumidity", label:"設計進氣濕度比", unit:"kg/kg", value:0.0135, min:0, max:1}
+    ]},
+  outside: {name: "室外空氣邊界", modelicaClass: "Buildings.Fluid.Sources.Outside", media:["air"], category:"流體邊界"},
+  waterSource: {name: "水流量源", modelicaClass: "Buildings.Fluid.Sources.MassFlowSource_T",
+    parameter:"供水溫度", unit:"K", value:285.15, media:["water"], category:"流體邊界"},
+  waterSink: {name: "水壓力邊界", modelicaClass: "Buildings.Fluid.Sources.Boundary_pT", media:["water"], category:"流體邊界"},
+  weatherReader: {name: "天氣資料讀取器", modelicaClass: "Buildings.BoundaryConditions.WeatherData.ReaderTMY3",
+    parameter:"室外乾球溫度", unit:"K", value:303.15, category:"天氣資料"},
+  weatherBus: {name: "天氣資料總線", modelicaClass: "Buildings.BoundaryConditions.WeatherData.Bus", category:"天氣資料"},
+  medium: {name: "空氣介質", modelicaClass: "Buildings.Media.Air", category:"介質"},
+  waterMedium: {name:"水介質", modelicaClass:"Buildings.Media.Water", category:"介質"}
 };
-const portNames = type => type === "thermalConductor" ? ["p", "n"] : type === "medium" ? [] : ["p"];
-const defaultRotation = type => type === "medium" ? 0 :
-  ["fixedTemperature", "fixedHeatFlow"].includes(type) ? 90 : 270;
+const componentInfo = {
+  fixedTemperature: ["782759bf", "在熱端口提供固定的溫度邊界，溫度以 K 設定。"],
+  thermalConductor: ["551e3fa9", "以固定熱導度表示兩端的熱傳，不儲存熱量。"],
+  mixingVolume: ["bee7598c", "表示均勻混合的流體容積，可透過熱端口與外界交換熱量。"],
+  fixedHeatFlow: ["a620f6d3", "以固定熱流率向連接的熱網路輸入或抽取熱量。"],
+  prescribedTemperature: ["f027ca02", "以實數輸入訊號指定熱端口的溫度邊界。"],
+  realConstant: ["14bd2e09", "持續輸出設定的實數常數，可作為控制訊號。"],
+  temperatureSensor: ["898e1f10", "量測流經兩個端口的介質溫度，並輸出溫度訊號。"],
+  airFan: ["f2d6bc63", "依輸入訊號控制質量流率的風機或幫浦模型。"],
+  heatRecovery: ["18262f99", "以固定效率描述兩股流體之間的熱交換。"],
+  coolingCoil: ["31eca42b", "模擬水與空氣間的冷卻及可能發生的水分凝結。"],
+  outside: ["21f26e90", "依天氣資料提供室外空氣的流體邊界條件。"],
+  waterSource: ["147eb416", "以指定溫度和輸入質量流率提供流體。"],
+  waterSink: ["415f5662", "提供指定壓力與溫度的流體邊界。"],
+  weatherReader: ["191e367a", "讀取 TMY3 天氣資料並輸出至天氣總線。"],
+  weatherBus: ["f3565832", "用於傳遞乾球溫度等天氣資料的可擴展總線。"],
+  medium: ["2013bf08", "用於建築流體模型的濕空氣介質設定。"],
+  waterMedium: ["a75c0e04", "以固定密度與熱容量表示液態水的介質設定。"]
+};
+const portNames = part => CircuitEngine.ports(part);
+const defaultRotation = type => ["medium", "waterMedium"].includes(type) ? 0 :
+  ["fixedTemperature", "fixedHeatFlow", "prescribedTemperature", "realConstant", "waterSource", "waterSink", "weatherReader", "weatherBus"].includes(type) ? 90 : 270;
 const $ = id => document.getElementById(id);
 let model = {diagramVersion: 2, components: [], wires: [], stopTime: 1};
 let selected = null;
 let pending = null;
 let revision = 0;
-let codeTimer;
 let noticeTimer;
 let simulationResult = null;
 let selectedVariables = new Set();
+let variableSort = null;
+const curvePalette = ["#607bf3", "#e36a4a", "#27977c", "#a05cc5", "#c48a22", "#397da8"];
+const variableColors = new Map();
 let replayTime = 0;
 let replayFrame = null;
 let replayLastFrame = null;
+let moduleOperation = false;
+let simulationController = null;
 const positionLimit = 1000000;
 const view = {x: 0, y: 0, scale: 1};
 
@@ -38,36 +92,38 @@ function notify(text, error = false) {
   noticeTimer = setTimeout(() => { box.hidden = true; }, error ? 15000 : 4000);
 }
 
-async function post(path, body) {
+async function post(path, body, options) {
   if (path === "/api/model") return {code: CircuitEngine.generate(body)};
-  if (path === "/api/simulate") return CircuitEngine.simulate(body, text => {
+  if (path === "/api/simulate") return CircuitEngine.simulate(body, (text, percent) => {
     $("compiler-status").textContent = text;
-  });
+    updateSimulationProgress(text, percent);
+  }, options);
   throw new Error("不支援的操作。");
+}
+
+function updateCode() {
+  try { $("code").textContent = CircuitEngine.generate(model); }
+  catch (error) { $("code").textContent = `無法產生程式碼：${error.message}`; }
 }
 
 function invalidate() {
   revision++;
   clearResults();
   $("result-state").textContent = "尚未執行";
-  $("compiler-status").textContent = "模擬時載入 OpenModelica";
+  $("compiler-status").textContent = "模擬使用已下載資源包";
   $("compiler-status").classList.remove("error");
-  clearTimeout(codeTimer);
-  const current = revision;
-  codeTimer = setTimeout(async () => {
-    try {
-      const result = await post("/api/model", model);
-      if (current === revision) $("code").textContent = result.code;
-    } catch (error) {
-      if (current === revision) $("code").textContent = `無法產生程式碼：${error.message}`;
-    }
-  }, 100);
+  updateCode();
 }
 
 function clearResults() {
   pauseReplay();
   simulationResult = null;
   selectedVariables = new Set();
+  variableColors.clear();
+  $("select-all-variables").checked = false;
+  $("select-all-variables").indeterminate = false;
+  $("select-all-variables").disabled = true;
+  document.querySelectorAll(".workspace-sort").forEach(button => { button.disabled = true; });
   replayTime = 0;
   updateReplayControls();
   $("plot-empty").hidden = false;
@@ -91,7 +147,10 @@ function activateTab(tabId, choices) {
     $("result-sidebar").hidden = tabId !== "tab-plotting";
     if (tabId !== "tab-plotting") pauseReplay();
   }
-  if (choices === viewTabs) $("canvas-navigation").hidden = tabId !== "tab-model-view";
+  if (choices === viewTabs) {
+    $("canvas-navigation").hidden = tabId !== "tab-model-view";
+    if (tabId === "tab-code-view") updateCode();
+  }
 }
 
 const primaryTabs = [["tab-modeling", "modeling"], ["tab-plotting", "plotting"]];
@@ -173,30 +232,89 @@ function symbol(type, rotation = 0) {
   group.setAttribute("transform", `translate(60 36) rotate(${symbolRotation}) translate(-60 -36)`);
   const shapes = {
     fixedTemperature: [
-      {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-body"},
-      {d: "M 24 4 L 88 68 M 24 22 L 70 68 M 24 40 L 52 68 M 42 4 L 96 58 M 60 4 L 96 40 M 78 4 L 96 22", className: "icon-hatch"},
+      {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-temperature"},
       {d: "M 42 46 V 59 M 42 52 L 51 46 M 42 52 L 51 59", className: "icon-detail"},
       {d: "M 24 36 H 87 M 82 29 L 91 36 L 82 43 M 91 36 H 120", className: "icon-flow"}
     ],
     thermalConductor: [
-      {d: "M 20 12 H 100 V 60 H 20 Z", className: "icon-body"},
-      {d: "M 20 12 L 68 60 M 32 12 L 80 60 M 44 12 L 92 60 M 60 12 L 100 52 M 80 12 L 100 32", className: "icon-hatch"},
+      {d: "M 20 12 H 100 V 60 H 20 Z", className: "icon-conductor"},
       {d: "M 0 36 H 20 M 20 12 V 60 M 100 12 V 60 M 100 36 H 120", className: "icon-detail"}
     ],
     mixingVolume: [
-      {d: "M 22 10 H 98 V 62 H 22 Z", className: "icon-volume"},
-      {d: "M 26 38 C 34 31 42 45 50 38 S 66 31 74 38 S 90 45 94 38 V 58 H 26 Z", className: "icon-fluid"},
-      {d: "M 26 38 C 34 31 42 45 50 38 S 66 31 74 38 S 90 45 94 38 M 0 36 H 22", className: "icon-detail"}
+      {d: "M 0 36 H 29 M 48 62 V 72 M 72 62 V 72", className: "icon-detail"},
+      {d: "M 29 36 A 31 28 0 1 0 91 36 A 31 28 0 1 0 29 36 Z", className: "icon-dark"},
+      {d: "M 40 39 C 46 33 53 45 60 39 S 74 33 80 39", className: "icon-light-line"}
     ],
     fixedHeatFlow: [
       {d: "M 0 24 H 82 M 0 48 H 82", className: "icon-flow"},
       {d: "M 76 17 L 88 24 L 76 31 Z M 76 41 L 88 48 L 76 55 Z M 94 14 H 108 V 58 H 94 Z", className: "icon-terminal"},
       {d: "M 108 36 H 120", className: "icon-flow"}
     ],
+    prescribedTemperature: [
+      {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-temperature"},
+      {d: "M 0 36 H 24 M 96 36 H 120 M 44 24 V 48 M 44 36 L 56 24 M 44 36 L 56 48", className: "icon-detail"}
+    ],
+    realConstant: [
+      {d: "M 24 8 H 96 V 64 H 24 Z", className: "icon-control"},
+      {d: "M 96 36 H 120 M 38 48 V 20 M 38 48 H 82 M 44 30 H 76", className: "icon-control-line"}
+    ],
+    temperatureSensor: [
+      {d: "M 0 36 H 120", className: "icon-pipe"},
+      {d: "M 60 0 V 14 M 54 14 H 66 V 37 A 9 9 0 1 1 54 37 Z", className: "icon-sensor"},
+      {d: "M 44 20 H 51 M 44 27 H 51", className: "icon-detail"}
+    ],
+    airFan: [
+      {d:"M 0 29 H 120 V 43 H 0 Z",className:"icon-pipe-body"},
+      {d:"M 60 8 V 0",className:"icon-detail"},
+      {d:"M 32 36 A 28 28 0 1 0 88 36 A 28 28 0 1 0 32 36 Z",className:"icon-fan"},
+      {d:"M 50 19 L 76 36 L 50 53 Z",className:"icon-white"}
+    ],
+    heatRecovery: [
+      {d:"M 20 7 H 100 V 65 H 20 Z",className:"icon-exchanger"},
+      {d:"M 0 24 H 120 M 0 48 H 120",className:"icon-light-line"},
+      {d:"M 42 29 L 60 39 L 78 29 M 42 43 L 60 33 L 78 43",className:"icon-light-line"}
+    ],
+    coolingCoil: [
+      {d:"M 20 7 H 100 V 65 H 20 Z",className:"icon-exchanger"},
+      {d:"M 0 24 H 120",className:"icon-cold-line"},
+      {d:"M 0 48 H 120",className:"icon-air-line"},
+      {d:"M 38 12 V 60 M 60 12 V 60 M 82 12 V 60",className:"icon-light-line"}
+    ],
+    outside: [
+      {d:"M 0 36 H 30 M 90 36 H 120 M 60 0 V 9",className:"icon-detail"},
+      {d:"M 30 36 A 30 27 0 1 0 90 36 A 30 27 0 1 0 30 36 Z",className:"icon-dark"},
+      {d:"M 40 36 C 47 28 54 44 61 36 S 74 28 80 36",className:"icon-light-line"}
+    ],
+    waterSource: [
+      {d:"M 0 36 H 30 M 90 36 H 120",className:"icon-control-line"},
+      {d:"M 30 36 A 30 27 0 1 0 90 36 A 30 27 0 1 0 30 36 Z",className:"icon-control"},
+      {d:"M 43 20 L 77 36 L 43 52 Z",className:"icon-blue"}
+    ],
+    waterSink: [
+      {d:"M 90 36 H 120",className:"icon-detail"},
+      {d:"M 30 36 A 30 27 0 1 0 90 36 A 30 27 0 1 0 30 36 Z",className:"icon-dark"},
+      {d:"M 48 24 V 48 M 48 30 H 64 Q 70 30 70 36 Q 70 42 64 42 H 48",className:"icon-light-line"}
+    ],
+    weatherReader: [
+      {d:"M 20 7 H 100 V 65 H 20 Z",className:"icon-weather"},
+      {d:"M 35 23 A 10 10 0 1 0 55 23 A 10 10 0 1 0 35 23 Z",className:"icon-sun"},
+      {d:"M 36 48 Q 27 47 30 38 Q 32 31 42 33 Q 48 22 60 28 Q 68 25 74 33 Q 87 32 88 41 Q 88 48 79 48 Z",className:"icon-cloud"},
+      {d:"M 100 36 H 120",className:"icon-detail"}
+    ],
+    weatherBus: [
+      {d:"M 0 36 H 20 M 100 36 H 120",className:"icon-detail"},
+      {d:"M 20 20 H 100 L 95 52 H 25 Z",className:"icon-bus"},
+      {d:"M 35 29 H 37 M 59 29 H 61 M 83 29 H 85 M 47 42 H 49 M 71 42 H 73",className:"icon-bus-dots"}
+    ],
     medium: [
-      {d: "M 18 24 H 42 L 50 31 H 102 V 58 H 18 Z", className: "icon-package"},
-      {d: "M 18 24 V 17 H 45 L 53 24 H 102", className: "icon-detail"},
-      {d: "M 25 37 H 94 M 25 44 H 78 M 25 51 H 88", className: "icon-package-detail"}
+      {d: "M 32 5 H 88 Q 92 5 92 9 V 63 Q 92 67 88 67 H 32 Q 28 67 28 63 V 9 Q 28 5 32 5 Z", className: "icon-medium-background"},
+      {d: "M 36 20 A 5 5 0 1 0 46 20 A 5 5 0 1 0 36 20 Z M 56 15 A 5 5 0 1 0 66 15 A 5 5 0 1 0 56 15 Z M 76 25 A 5 5 0 1 0 86 25 A 5 5 0 1 0 76 25 Z M 53 34 A 5 5 0 1 0 63 34 A 5 5 0 1 0 53 34 Z M 34 48 A 5 5 0 1 0 44 48 A 5 5 0 1 0 34 48 Z M 55 54 A 5 5 0 1 0 65 54 A 5 5 0 1 0 55 54 Z M 75 49 A 5 5 0 1 0 85 49 A 5 5 0 1 0 75 49 Z", className: "icon-medium-atom"}
+    ],
+    waterMedium: [
+      {d: "M 32 5 H 88 Q 92 5 92 9 V 63 Q 92 67 88 67 H 32 Q 28 67 28 63 V 9 Q 28 5 32 5 Z", className: "icon-medium-background"},
+      {d: "M 55 36 L 75 20 M 55 36 L 75 52", className: "icon-medium-bond"},
+      {d: "M 35 36 A 16 16 0 1 0 67 36 A 16 16 0 1 0 35 36 Z", className: "icon-medium-dark-atom"},
+      {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
     ]
   };
   for (const {d, className} of shapes[type]) {
@@ -225,18 +343,24 @@ function drawWires() {
   });
   const geometry = WireRouter.crossings(model.wires, routes);
   const ns = "http://www.w3.org/2000/svg";
-  const medium = model.components.find(part => part.type === "medium");
-  if (medium) for (const volume of model.components.filter(part => part.type === "mixingVolume")) {
-    const start = {x: medium.x + 60, y: medium.y + 72};
-    const end = {x: volume.x + 60, y: volume.y};
-    const middleY = WireRouter.snap((start.y + end.y) / 2);
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", `M ${start.x} ${start.y} L ${start.x} ${middleY} L ${end.x} ${middleY} L ${end.x} ${end.y}`);
-    path.setAttribute("class", "medium-link");
-    const title = document.createElementNS(ns, "title");
-    title.textContent = "Medium package 設定關聯；不是物理端口連線";
-    path.append(title);
-    svg.append(path);
+  for (const [type, usedBy] of [
+    ["medium", ["mixingVolume", "temperatureSensor", "airFan", "heatRecovery", "coolingCoil", "outside"]],
+    ["waterMedium", ["coolingCoil", "waterSource", "waterSink"]]
+  ]) {
+    const medium = model.components.find(part => part.type === type);
+    if (!medium) continue;
+    for (const fluidPart of model.components.filter(part => usedBy.includes(part.type))) {
+      const start = {x: medium.x + 60, y: medium.y + 72};
+      const end = {x: fluidPart.x + 60, y: fluidPart.y};
+      const middleY = WireRouter.snap((start.y + end.y) / 2);
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", `M ${start.x} ${start.y} L ${start.x} ${middleY} L ${end.x} ${middleY} L ${end.x} ${end.y}`);
+      path.setAttribute("class", "medium-link");
+      const title = document.createElementNS(ns, "title");
+      title.textContent = "Medium package 設定關聯；不是物理端口連線";
+      path.append(title);
+      svg.append(path);
+    }
   }
   function pathData(route, index, firstSegment = 0) {
     let data = `M ${route[0].x} ${route[0].y}`;
@@ -471,8 +595,12 @@ function connect(endpoint) {
     if (a === b) notify("請選擇不同的端點。", true);
     else if (exists) notify("這條連線已存在。", true);
     else {
-      model.wires.push({from: pending, to: endpoint});
-      invalidate();
+      const trial = [...model.wires, {from: pending, to: endpoint}];
+      try {
+        CircuitEngine.generate({...model, wires: trial});
+        model.wires = trial;
+        invalidate();
+      } catch (error) { notify(error.message, true); }
     }
     pending = null;
     $("wire-hint").textContent = "就緒";
@@ -519,6 +647,8 @@ function connectToWire(index, route, point) {
   }
   const wire = {from: pending, to: {...target}, branch: {parent: index, fraction: nearest.fraction}};
   const trial = [...model.wires, wire], router = WireRouter.create(model.components, trial);
+  try { CircuitEngine.generate({...model, wires: trial}); }
+  catch (error) { notify(error.message, true); return; }
   if (!router.route(trial.length - 1)) {
     notify("無法從元件端點繞線至此位置，請移開元件或選擇其他位置。", true); return;
   }
@@ -536,7 +666,7 @@ function moveComponentRoutes(item, originalRoutes, originalWires) {
       const parent = WireRouter.create(model.components, model.wires).route(wire.branch.parent);
       if (oldParent && parent) {
         const oldJunction = WireRouter.pointAt(oldParent, original.branch.fraction);
-        const source = wire.from.id === item.id && portNames(item.type).length === 1 ?
+        const source = wire.from.id === item.id && portNames(item).length === 1 ?
           portPosition(wire.from) : oldJunction;
         const nearest = WireRouter.nearest(parent, source);
         if (nearest) wire.branch.fraction = Math.max(0.000001, Math.min(0.999999, nearest.fraction));
@@ -554,7 +684,7 @@ function moveComponentRoutes(item, originalRoutes, originalWires) {
       if (junction && (candidate.at(-1).x !== junction.x || candidate.at(-1).y !== junction.y))
         candidate = WireRouter.moveEndpoint(candidate, junction, false);
     }
-    if (wire.branch && wire.from.id === item.id && portNames(item.type).length === 1) candidate = null;
+    if (wire.branch && wire.from.id === item.id && portNames(item).length === 1) candidate = null;
     const router = WireRouter.create(model.components, model.wires);
     if (candidate && router.validManual(index, candidate)) {
       wire.route = candidate.map(point => ({...point}));
@@ -584,24 +714,26 @@ function makeNode(item) {
   else value.textContent = def.name;
   if (item.type === "medium")
     value.textContent = `${Number((item.pDefault / 1000).toPrecision(4))} kPa · ${item.tDefault} K`;
-  if (item.type === "medium") node.classList.add("node-medium");
+  if (["medium", "waterMedium"].includes(item.type)) node.classList.add("node-medium");
   details.append(name, value);
   node.append(icon, details);
-  for (const port of portNames(item.type)) {
+  for (const port of portNames(item)) {
     const button = document.createElement("button");
-    button.className = `port ${port}` + (pending && pending.id === item.id && pending.port === port ? " active" : "");
+    button.className = `port ${port} domain-${CircuitEngine.connectorDomain(item.type, port)}` +
+      (pending && pending.id === item.id && pending.port === port ? " active" : "");
     const position = WireRouter.port(item, port);
     button.style.left = `${position.x - item.x}px`;
     button.style.top = `${position.y - item.y}px`;
     const connector = CircuitEngine.connectorName(item.type, port);
-    button.title = `${item.id}.${connector}`;
-    button.setAttribute("aria-label", `連接 ${item.id}.${connector}`);
+    const fullName = connector ? `${item.id}.${connector}` : item.id;
+    button.title = fullName;
+    button.setAttribute("aria-label", `連接 ${fullName}`);
     const label = document.createElement("span");
     const dx = position.x - (item.x + 60), dy = position.y - (item.y + 36);
     label.className = `port-name ${Math.abs(dx) >= Math.abs(dy) ?
       dx < 0 ? "port-name-left" : "port-name-right" :
       dy < 0 ? "port-name-top" : "port-name-bottom"}`;
-    label.textContent = connector;
+    label.textContent = connector || item.id;
     button.append(label);
     button.addEventListener("pointerdown", event => event.stopPropagation());
     button.addEventListener("click", event => { event.stopPropagation(); connect({id: item.id, port}); });
@@ -649,6 +781,34 @@ function makeNode(item) {
   return node;
 }
 
+function bindNumber(input, item, field, valid, message) {
+  const update = event => {
+    const value = Number(input.value);
+    if (input.value.trim() === "" || !Number.isFinite(value) || !valid(value)) {
+      input.setCustomValidity(message);
+      input.setAttribute("aria-invalid", "true");
+      input.title = message;
+      if (event.type === "change") {
+        notify(message, true);
+        input.value = item[field];
+        input.setCustomValidity("");
+        input.removeAttribute("aria-invalid");
+        input.title = "";
+      }
+      return;
+    }
+    input.setCustomValidity("");
+    input.removeAttribute("aria-invalid");
+    input.title = "";
+    if (item[field] === value) return;
+    item[field] = value;
+    render(false);
+    invalidate();
+  };
+  input.addEventListener("input", update);
+  input.addEventListener("change", update);
+}
+
 function renderProperties() {
   const container = $("properties");
   container.replaceChildren();
@@ -672,7 +832,7 @@ function renderProperties() {
   if (item.type === "medium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
-    note.textContent = "此為 Buildings.Media.Air 的 package 設定，不是熱端口元件。MixingVolume 會以 redeclare package 使用它。";
+    note.textContent = "此為 Buildings.Media.Air 的 package 設定，不是熱端口元件。混合容積與空氣溫度感測器會以 redeclare package 使用它。";
     container.append(note);
     for (const [field, title, unit, min, max] of [
       ["pDefault", "預設壓力 p_default", "Pa", 0.000001, 1e8],
@@ -683,19 +843,17 @@ function renderProperties() {
       fieldLabel.textContent = `${title} (${unit})`;
       const input = document.createElement("input");
       input.type = "number"; input.step = "any"; input.value = item[field];
-      input.addEventListener("change", () => {
-        const value = Number(input.value);
-        if (input.value.trim() === "" || !Number.isFinite(value) || value < min || value > max) {
-          notify(`${title} 必須介於 ${min} 與 ${max}。`, true);
-          input.value = item[field];
-          return;
-        }
-        item[field] = value;
-        render();
-        invalidate();
-      });
+      bindNumber(input, item, field, value => value >= min && value <= max,
+        `${title} 必須介於 ${min} 與 ${max}。`);
       container.append(fieldLabel, input);
     }
+    return;
+  }
+  if (item.type === "waterMedium") {
+    const note = document.createElement("p");
+    note.className = "detail medium-description";
+    note.textContent = "此為 Buildings.Media.Water 的 package 設定，不是物理端口。";
+    container.append(note);
     return;
   }
   const rotationLabel = document.createElement("label");
@@ -717,40 +875,73 @@ function renderProperties() {
   if (def.parameter) {
     const valueLabel = document.createElement("label"); valueLabel.textContent = `${def.parameter} (${def.unit})`;
     const input = document.createElement("input"); input.type = "number"; input.step = "any"; input.value = item.value;
-    input.addEventListener("change", () => {
-      if (input.value.trim() === "" || !Number.isFinite(Number(input.value)) ||
-          (["fixedTemperature", "thermalConductor", "mixingVolume"].includes(item.type) &&
-            Number(input.value) <= 0)) {
-        notify("請輸入有效的數值；此元件的參數必須大於零。", true);
-        input.value = item.value;
+    bindNumber(input, item, "value", value => Math.abs(value) <= 1e12 &&
+      (!["fixedTemperature", "thermalConductor", "mixingVolume", "temperatureSensor", "airFan", "heatRecovery", "coolingCoil", "waterSource", "weatherReader"].includes(item.type) || value > 0) &&
+      (!["waterSource", "weatherReader"].includes(item.type) || value <= 1e4),
+    "請輸入絕對值不超過 10¹² 的數值；溫度、熱導度、房間體積與額定流率必須大於零。");
+    container.append(valueLabel, input);
+  }
+  const extra = [...(def.extra || [])];
+  if (item.type === "mixingVolume" && item.mFlow !== undefined)
+    extra.push({field:"mFlow", label:"額定空氣流率", unit:"kg/s", min:1e-12, max:1e12});
+  for (const field of extra) {
+    const label = document.createElement("label");
+    label.textContent = `${field.label} (${field.unit})`;
+    const input = document.createElement("input");
+    input.type = "number"; input.step = "any"; input.value = item[field.field];
+    bindNumber(input, item, field.field, value => value >= field.min && value <= field.max,
+      `${field.label} 必須介於 ${field.min} 與 ${field.max}。`);
+    container.append(label, input);
+  }
+  if (item.type === "mixingVolume") {
+    const label = document.createElement("label");
+    label.textContent = "空氣流體端口數";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", label.textContent);
+    for (const count of [0, 1, 2]) {
+      const option = document.createElement("option");
+      option.value = String(count); option.textContent = String(count); select.append(option);
+    }
+    select.value = String(item.nPorts || 0);
+    select.addEventListener("change", () => {
+      const count = Number(select.value);
+      if (model.wires.some(wire => [wire.from, wire.to].some(end =>
+        end.id === item.id && ((end.port === "fluid1" && count < 1) || (end.port === "fluid2" && count < 2))))) {
+        select.value = String(item.nPorts || 0);
+        notify("請先移除要關閉的空氣端口上的連線。", true);
         return;
       }
-      item.value = Number(input.value);
+      item.nPorts = count;
+      if (pending?.id === item.id && !portNames(item).includes(pending.port)) {
+        pending = null;
+        $("wire-hint").textContent = "就緒";
+      }
       render();
       invalidate();
     });
-    container.append(valueLabel, input);
+    container.append(label, select);
   }
 }
 
-function render() {
+function render(refreshProperties = true) {
   const canvas = $("canvas-world");
   canvas.querySelectorAll(".node").forEach(node => node.remove());
   for (const item of model.components) canvas.append(makeNode(item));
   $("empty").hidden = model.components.length > 0;
   $("count").textContent = `${model.components.length} 個元件 · ${model.wires.length} 條連線`;
   drawWires();
-  renderProperties();
+  if (refreshProperties) renderProperties();
+  updateCode();
 }
 
 function addComponent(type, x, y) {
-  if (type === "medium" && model.components.some(item => item.type === "medium")) {
-    notify("每個模型共用一個 Medium package。", true);
+  if (["medium", "waterMedium"].includes(type) && model.components.some(item => item.type === type)) {
+    notify("每種介質共用一個 Medium package。", true);
     return;
   }
-  const baseId = type === "medium" ? "MediumA" : type;
+  const baseId = type === "medium" ? "MediumA" : type === "waterMedium" ? "MediumW" : type;
   let index = 1;
-  let id = type === "medium" ? baseId : `${type}${index}`;
+  let id = ["medium", "waterMedium"].includes(type) ? baseId : `${type}${index}`;
   while (model.components.some(item => item.id === id)) id = `${baseId}${++index}`;
   if (Math.abs(x) > positionLimit || Math.abs(y) > positionLimit) {
     notify("元件位置超出畫布座標範圍，請先平移或填滿視窗。", true);
@@ -761,6 +952,7 @@ function addComponent(type, x, y) {
     x: Math.max(-limit, Math.min(limit, WireRouter.snap(x))),
     y: Math.max(-limit, Math.min(limit, WireRouter.snap(y)))};
   if (definitions[type].parameter) component.value = definitions[type].value;
+  for (const field of definitions[type].extra || []) component[field.field] = field.value;
   if (type === "medium") {
     component.pDefault = 101325;
     component.tDefault = 293.15;
@@ -768,15 +960,19 @@ function addComponent(type, x, y) {
     const volume = model.components.find(item => item.type === "mixingVolume");
     if (volume) { component.x = volume.x; component.y = volume.y - 120; }
   }
-  if (type === "mixingVolume") {
-    let medium = model.components.find(item => item.type === "medium");
+  const requiredMedia = type === "mixingVolume" ? ["air"] : definitions[type].media || [];
+  for (const mediumKind of requiredMedia) {
+    const mediumType = mediumKind === "air" ? "medium" : "waterMedium";
+    let medium = model.components.find(item => item.type === mediumType);
     if (!medium) {
-      let mediumId = "MediumA", suffix = 1;
-      while (model.components.some(item => item.id === mediumId)) mediumId = `MediumA${++suffix}`;
-      medium = {id: mediumId, type: "medium", rotation: 0, x: component.x, y: component.y - 120,
-        pDefault: 101325, tDefault: 293.15, xWater: 0.01};
+      const mediumBase = mediumKind === "air" ? "MediumA" : "MediumW";
+      let mediumId = mediumBase, suffix = 1;
+      while (model.components.some(item => item.id === mediumId)) mediumId = `${mediumBase}${++suffix}`;
+      medium = {id: mediumId, type: mediumType, rotation: 0,
+        x: component.x + (mediumKind === "water" ? 144 : 0), y: component.y - 120};
+      if (mediumKind === "air") Object.assign(medium, {pDefault:101325, tDefault:293.15, xWater:0.01});
       model.components.push(medium);
-    } else {
+    } else if (type === "mixingVolume" && mediumKind === "air") {
       medium.x = component.x;
       medium.y = component.y - 120;
     }
@@ -852,6 +1048,58 @@ function loadSystem1() {
   installModel(sample);
 }
 
+function system2Model() {
+  const component = (id, type, x, y, extra = {}) => ({
+    id, type, x, y, rotation: defaultRotation(type), ...extra
+  });
+  const wire = (a, ap, b, bp) => ({from:{id:a, port:ap}, to:{id:b, port:bp}});
+  return {
+    diagramVersion: 2,
+    components: [
+      component("MediumA", "medium", 1440, -168, {pDefault:101325, tDefault:293.15, xWater:0.01}),
+      component("MediumW", "waterMedium", 1680, -168),
+      component("weaDat", "weatherReader", 0, 0, {value:303.15}),
+      component("weaBus", "weatherBus", 240, 0, {rotation:270}),
+      component("TOut", "prescribedTemperature", 480, 0),
+      component("theCon", "thermalConductor", 720, 0, {value:10000/30}),
+      component("vol", "mixingVolume", 1440, 0, {value:180, nPorts:2, mFlow:system2AirFlow}),
+      component("preHea", "fixedHeatFlow", 1200, -168, {value:1000, rotation:180}),
+      component("out", "outside", 0, 360, {rotation:90}),
+      component("hex", "heatRecovery", 240, 360, {value:system2AirFlow, effectiveness:0.8}),
+      component("senTemHXOut", "temperatureSensor", 480, 360, {value:system2AirFlow}),
+      component("cooCoi", "coolingCoil", 720, 360, {value:system2AirFlow, waterFlow:system2WaterFlow,
+        coolingCapacity:system2CoilLoad, waterTemperature:285.15, airTemperature:298.35, airHumidity:0.0135}),
+      component("senTemSupAir", "temperatureSensor", 960, 360, {value:system2AirFlow}),
+      component("fan", "airFan", 1200, 360, {value:system2AirFlow}),
+      component("souWat", "waterSource", 480, 720, {value:285.15}),
+      component("sinWat", "waterSink", 960, 720),
+      component("mAir_flow", "realConstant", 1200, 168, {value:system2AirFlow, rotation:180}),
+      component("mWat_flow", "realConstant", 480, 960, {value:system2WaterFlow, rotation:0})
+    ],
+    wires: [
+      wire("weaDat","p","weaBus","p"),
+      {...wire("out","signal","weaDat","p"), branch:{parent:0,fraction:0.5},
+        route:[{x:60,y:432},{x:60,y:456},{x:180,y:456},{x:180,y:36}]},
+      wire("weaBus","n","TOut","n"), wire("TOut","p","theCon","p"),
+      wire("theCon","n","vol","p"),
+      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:0.7}},
+      wire("fan","n","vol","fluid1"), wire("vol","fluid2","hex","fluid1"),
+      wire("out","p","hex","p"), wire("out","n","hex","fluid2"),
+      {...wire("souWat","p","cooCoi","p"),
+        route:[{x:600,y:756},{x:636,y:756},{x:636,y:384},{x:720,y:384}]},
+      wire("cooCoi","n","sinWat","p"),
+      wire("mAir_flow","p","fan","signal"), wire("mWat_flow","p","souWat","n"),
+      wire("hex","n","senTemHXOut","p"), wire("senTemHXOut","n","cooCoi","fluid1"),
+      wire("cooCoi","fluid2","senTemSupAir","p"), wire("senTemSupAir","n","fan","p")
+    ],
+    stopTime: 10800
+  };
+}
+
+function loadSystem2() {
+  installModel(system2Model());
+}
+
 function installModel(sample) {
   const layout = CircuitLayout.optimize(sample.components, sample.wires);
   if (!layout) {
@@ -873,7 +1121,7 @@ function variableQuantity(name) {
   const field = parts.slice(1).join(".");
   let quantity = null;
   if (["T", "port.T", "port_a.T", "port_b.T", "heatPort.T"].includes(field) &&
-      ["fixedTemperature", "mixingVolume", "thermalConductor", "fixedHeatFlow"].includes(component.type))
+      ["fixedTemperature", "mixingVolume", "thermalConductor", "fixedHeatFlow", "temperatureSensor"].includes(component.type))
     quantity = {quantity: "溫度", unit: "K"};
   if (["Q_flow", "port.Q_flow", "port_a.Q_flow", "port_b.Q_flow", "heatPort.Q_flow"].includes(field) &&
       ["fixedTemperature", "mixingVolume", "thermalConductor", "fixedHeatFlow"].includes(component.type))
@@ -917,7 +1165,6 @@ function drawPlot(result) {
     line.setAttribute("y1", String(y)); line.setAttribute("y2", String(y));
     line.setAttribute("stroke", "#eef1f6"); svg.append(line);
   }
-  const colors = ["#607bf3", "#e36a4a", "#27977c", "#a05cc5", "#c48a22", "#397da8"];
   $("plot-label").replaceChildren();
   result.forEach((series, index) => {
     const visible = [];
@@ -932,7 +1179,7 @@ function drawPlot(result) {
         break;
       }
     }
-    const color = colors[index % colors.length];
+    const color = series.color || curvePalette[index % curvePalette.length];
     const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
     line.setAttribute("points", visible.map(([t, v]) => `${(t - minT) / spanT * 590 + 5},${180 - (v - bottomV) / spanV * 170}`).join(" "));
     line.setAttribute("fill", "none"); line.setAttribute("stroke", color); line.setAttribute("stroke-width", "2.5"); line.setAttribute("vector-effect", "non-scaling-stroke"); svg.append(line);
@@ -962,15 +1209,31 @@ function showVariable(index, openPlotting = true) {
   if (!simulationResult) return;
   if (selectedVariables.has(index)) selectedVariables.delete(index);
   else selectedVariables.add(index);
+  syncVariableSelection();
+  drawSelectedVariables();
+  if (openPlotting) activateTab("tab-plotting", primaryTabs);
+}
+
+function syncVariableSelection() {
   document.querySelectorAll(".workspace-variable").forEach(button => {
     const selected = selectedVariables.has(Number(button.dataset.index));
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
     button.title = `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
+    button.parentElement.querySelector(".workspace-check").checked = selected;
   });
-  drawSelectedVariables();
-  if (openPlotting) activateTab("tab-plotting", primaryTabs);
+  const all = $("select-all-variables"), count = simulationResult?.names.length || 0;
+  all.disabled = count === 0;
+  all.checked = count > 0 && selectedVariables.size === count;
+  all.indeterminate = selectedVariables.size > 0 && selectedVariables.size < count;
 }
+
+$("select-all-variables").addEventListener("change", event => {
+  selectedVariables = event.target.checked && simulationResult ?
+    new Set(simulationResult.names.map((_, index) => index)) : new Set();
+  syncVariableSelection();
+  drawSelectedVariables();
+});
 
 function drawSelectedVariables() {
   if (!simulationResult || selectedVariables.size === 0) {
@@ -985,6 +1248,7 @@ function drawSelectedVariables() {
     const values = simulationResult.columns[index];
     return {
       variable: simulationResult.names[index],
+      color: variableColors.get(index),
       min: Math.min(...values),
       max: Math.max(...values),
       points: times.map((time, i) => [time, values[i]])
@@ -1058,17 +1322,41 @@ $("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 function showResults(result) {
   simulationResult = result;
   selectedVariables = new Set();
+  variableColors.clear();
   replayTime = result.columns[result.timeIndex].at(-1);
   updateReplayControls();
   const body = $("workspace-variables");
   body.replaceChildren();
   result.names.forEach((name, index) => {
     const row = document.createElement("tr"), nameCell = document.createElement("td"), valueCell = document.createElement("td");
+    row.dataset.variableRow = String(index);
     const button = document.createElement("button");
     button.type = "button"; button.className = "workspace-variable"; button.dataset.index = String(index);
     button.textContent = name; button.title = `繪製 ${name}`; button.setAttribute("aria-pressed", "false");
     button.addEventListener("click", () => showVariable(index));
-    nameCell.append(button);
+    const controls = document.createElement("div");
+    controls.className = "workspace-name";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox"; checkbox.className = "workspace-check";
+    checkbox.dataset.variableIndex = String(index);
+    checkbox.setAttribute("aria-label", `顯示 ${name} 曲線`);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked !== selectedVariables.has(index)) showVariable(index, false);
+    });
+    const color = document.createElement("input");
+    color.type = "color"; color.className = "workspace-color";
+    color.value = curvePalette[index % curvePalette.length];
+    variableColors.set(index, color.value);
+    color.setAttribute("aria-label", `設定 ${name} 線條顏色`);
+    color.title = `設定 ${name} 線條顏色`;
+    const updateColor = () => {
+      variableColors.set(index, color.value);
+      drawSelectedVariables();
+    };
+    color.addEventListener("input", updateColor);
+    color.addEventListener("change", updateColor);
+    controls.append(checkbox, color, button);
+    nameCell.append(controls);
     const value = result.columns[index].at(-1);
     valueCell.textContent = Number(value.toPrecision(7)).toString();
     valueCell.title = String(value);
@@ -1079,6 +1367,9 @@ function showResults(result) {
   });
   $("workspace-count").textContent = String(result.names.length);
   $("workspace-empty").hidden = true;
+  document.querySelectorAll(".workspace-sort").forEach(button => { button.disabled = false; });
+  sortWorkspace();
+  syncVariableSelection();
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
   const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
@@ -1086,10 +1377,41 @@ function showResults(result) {
   $("result-state").textContent = "模擬完成";
 }
 
+function sortWorkspace() {
+  const body = $("workspace-variables");
+  document.querySelectorAll(".workspace-sort").forEach(button => {
+    const active = variableSort?.field === button.dataset.sort;
+    button.querySelector("span").textContent = active ? (variableSort.direction === 1 ? "▲" : "▼") : "↕";
+    if (active) button.closest("th").setAttribute("aria-sort", variableSort.direction === 1 ? "ascending" : "descending");
+    else button.closest("th").removeAttribute("aria-sort");
+  });
+  if (!simulationResult || !variableSort) return;
+  const {field, direction} = variableSort;
+  const rows = [...body.rows];
+  const collator = new Intl.Collator(undefined, {sensitivity:"base"});
+  rows.sort((a, b) => {
+    const ai = Number(a.dataset.variableRow), bi = Number(b.dataset.variableRow);
+    const av = field === "name" ? simulationResult.names[ai] :
+      field === "unit" ? a.cells[2].textContent : simulationResult.columns[ai].at(-1);
+    const bv = field === "name" ? simulationResult.names[bi] :
+      field === "unit" ? b.cells[2].textContent : simulationResult.columns[bi].at(-1);
+    if (field === "unit" && (av === "—" || bv === "—") && av !== bv) return av === "—" ? 1 : -1;
+    const comparison = field === "value" ? av - bv : collator.compare(av, bv);
+    return comparison * direction || ai - bi;
+  });
+  body.append(...rows);
+}
+
+document.querySelectorAll(".workspace-sort").forEach(button => button.addEventListener("click", () => {
+  const field = button.dataset.sort;
+  variableSort = {field, direction: variableSort?.field === field ? -variableSort.direction : 1};
+  sortWorkspace();
+}));
+
 function resizeWorkspaceColumns(boundary, delta) {
   const columns = [$("workspace-name-column"), $("workspace-value-column"), $("workspace-unit-column")];
   if (!Number.isInteger(boundary) || boundary < 0 || boundary >= columns.length - 1) return;
-  const minimums = [56, 48, 32];
+  const minimums = [96, 48, 32];
   const leftWidth = columns[boundary].getBoundingClientRect().width;
   const rightWidth = columns[boundary + 1].getBoundingClientRect().width;
   if (leftWidth === 0 || rightWidth === 0) return;
@@ -1137,6 +1459,43 @@ function setupWorkspaceColumnResize() {
 }
 
 setupWorkspaceColumnResize();
+
+function resizeWorkspaceHeight(height) {
+  const clamped = Math.max(120, Math.min(1200, height));
+  $("workspace-table-wrap").style.height = `${clamped}px`;
+  $("workspace-height-resizer").setAttribute("aria-valuenow", String(Math.round(clamped)));
+}
+
+const workspaceHeightResizer = $("workspace-height-resizer");
+workspaceHeightResizer.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const pointerId = event.pointerId;
+  const startY = event.clientY, startHeight = $("workspace-table-wrap").getBoundingClientRect().height;
+  workspaceHeightResizer.setPointerCapture(pointerId);
+  const move = moveEvent => {
+    if (moveEvent.pointerId === pointerId) resizeWorkspaceHeight(startHeight + moveEvent.clientY - startY);
+  };
+  const finish = finishEvent => {
+    if (finishEvent.pointerId !== pointerId) return;
+    workspaceHeightResizer.removeEventListener("pointermove", move);
+    workspaceHeightResizer.removeEventListener("pointerup", finish);
+    workspaceHeightResizer.removeEventListener("pointercancel", finish);
+    workspaceHeightResizer.removeEventListener("lostpointercapture", finish);
+    if (workspaceHeightResizer.hasPointerCapture(pointerId)) workspaceHeightResizer.releasePointerCapture(pointerId);
+  };
+  workspaceHeightResizer.addEventListener("pointermove", move);
+  workspaceHeightResizer.addEventListener("pointerup", finish);
+  workspaceHeightResizer.addEventListener("pointercancel", finish);
+  workspaceHeightResizer.addEventListener("lostpointercapture", finish);
+});
+workspaceHeightResizer.addEventListener("keydown", event => {
+  if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const height = $("workspace-table-wrap").getBoundingClientRect().height;
+  resizeWorkspaceHeight(event.key === "Home" ? 120 : event.key === "End" ? 1200 :
+    height + (event.key === "ArrowDown" ? 20 : -20));
+});
 
 function resizeSidebar(delta) {
   const layout = document.querySelector(".layout");
@@ -1258,6 +1617,19 @@ $("toggle-port-names").addEventListener("change", event => {
 });
 $("canvas-world").classList.toggle("show-port-names", $("toggle-port-names").checked);
 
+const libraryGroups = new Map();
+for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "流體邊界", "感測器", "控制與訊號", "天氣資料", "介質"]) {
+  const group = document.createElement("details"), summary = document.createElement("summary");
+  group.className = "library-group";
+  group.dataset.category = category;
+  group.open = category === "房間與熱傳";
+  summary.textContent = category;
+  group.append(summary);
+  $("component-library").append(group);
+  libraryGroups.set(category, group);
+}
+
+let previewComponent = null;
 for (const [type, def] of Object.entries(definitions)) {
   const button = document.createElement("button");
   button.className = "library-item"; button.draggable = true; button.title = def.modelicaClass;
@@ -1268,13 +1640,35 @@ for (const [type, def] of Object.entries(definitions)) {
   text.append(name, className); button.append(icon, text);
   button.addEventListener("dragstart", event => event.dataTransfer.setData("text/plain", type));
   button.addEventListener("click", () => {
-    activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
-    const canvas = $("canvas"), rect = canvas.getBoundingClientRect();
-    const center = canvasPoint(rect.left + canvas.clientWidth / 2, rect.top + canvas.clientHeight / 2);
-    addComponent(type, center.x - 60, center.y - 36);
+    previewComponent = type;
+    const [image, description] = componentInfo[type];
+    $("component-heading").textContent = def.name;
+    $("component-class").textContent = def.modelicaClass;
+    $("component-description").textContent = description;
+    $("component-doc-link").href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
+    const thumbnail = $("component-thumbnail");
+    thumbnail.hidden = false;
+    $("component-image-error").hidden = true;
+    thumbnail.alt = `${def.name} 官方圖示`;
+    thumbnail.src = `https://build.openmodelica.org/Documentation/Icons/${image}.svg`;
+    $("component-dialog").showModal();
   });
-  $("thermal-library").append(button);
+  libraryGroups.get(def.category).append(button);
 }
+$("component-thumbnail").addEventListener("error", () => {
+  $("component-thumbnail").hidden = true;
+  $("component-image-error").hidden = false;
+});
+$("close-component").addEventListener("click", () => $("component-dialog").close());
+$("component-dialog").addEventListener("keydown", event => event.stopPropagation());
+$("add-preview-component").addEventListener("click", () => {
+  const type = previewComponent;
+  $("component-dialog").close();
+  activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
+  const canvas = $("canvas"), rect = canvas.getBoundingClientRect();
+  const center = canvasPoint(rect.left + canvas.clientWidth / 2, rect.top + canvas.clientHeight / 2);
+  addComponent(type, center.x - 60, center.y - 36);
+});
 $("canvas").addEventListener("dragover", event => event.preventDefault());
 $("canvas").addEventListener("drop", event => {
   event.preventDefault();
@@ -1320,7 +1714,7 @@ for (const [id, factor] of [["zoom-in", 1.25], ["zoom-out", 1 / 1.25]]) {
   });
 }
 $("fit-view").addEventListener("click", fitView);
-$("optimize-layout").addEventListener("click", () => {
+function optimizeLayout() {
   if (!model.components.length) { notify("請先新增元件再優化布局。"); return; }
   if (model.wires.some(wire => wire.route) &&
       !confirm("優化布局可能重新排列元件並取代手動線路位置，確定繼續？")) return;
@@ -1330,7 +1724,8 @@ $("optimize-layout").addEventListener("click", () => {
     return;
   }
   if (layout.unchanged) {
-    notify("未找到更整齊且不增加交叉或轉折的布局；原布局保持不變。");
+    fitView();
+    notify("目前布局已整理；未找到更合適的分層與繞線方式。");
     return;
   }
   const {components, wires} = layout;
@@ -1343,7 +1738,8 @@ $("optimize-layout").addEventListener("click", () => {
   render(); fitView();
   notify(ambiguous ? "布局已更新；部分線路重疊或交叉位置過近，請依畫布警告手動調整。" :
     "布局已更新；模型連接與模擬結果保持不變。", ambiguous);
-});
+}
+$("optimize-layout").addEventListener("click", optimizeLayout);
 $("canvas").addEventListener("click", event => {
   if (panned) { panned = false; return; }
   if (event.target === $("canvas")) {
@@ -1353,9 +1749,10 @@ $("canvas").addEventListener("click", event => {
 function removeSelected() {
   if (!selected) return;
   const selectedPart = model.components.find(item => item.id === selected);
-  if (selectedPart && selectedPart.type === "medium" &&
-      model.components.some(item => item.type === "mixingVolume")) {
-    notify("此 Medium package 正由混合容積使用；請先移除混合容積。", true);
+  if (selectedPart && ["medium", "waterMedium"].includes(selectedPart.type) &&
+      model.components.some(item => item.type === "mixingVolume" && selectedPart.type === "medium" ||
+        (definitions[item.type].media || []).includes(selectedPart.type === "medium" ? "air" : "water"))) {
+    notify("此 Medium package 正由流體元件使用；請先移除這些元件。", true);
     return;
   }
   const removed = dependentWires(model.wires.map((wire, index) =>
@@ -1370,6 +1767,15 @@ document.addEventListener("pointerdown", event => {
   if (menu.open && !menu.contains(event.target)) menu.open = false;
 }, true);
 document.addEventListener("keydown", event => {
+  if (simulationController) return;
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a" &&
+      !event.altKey && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) &&
+      !document.activeElement.isContentEditable && !$("modeling").hidden && !$("model-view").hidden &&
+      !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    optimizeLayout();
+    return;
+  }
   const menu = $("simulation-settings-menu");
   if (event.key === "Escape" && menu.open) {
     event.preventDefault();
@@ -1377,7 +1783,7 @@ document.addEventListener("keydown", event => {
     $("simulation-settings-toggle").focus();
     return;
   }
-  if ((event.key === "Delete" || event.key === "Backspace") && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+  if ((event.key === "Delete" || event.key === "Backspace") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
     event.preventDefault(); removeSelected();
   }
   if (event.key === "Escape") { pending = null; $("wire-hint").textContent = "就緒"; render(); }
@@ -1386,8 +1792,29 @@ $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
   model.components = []; model.wires = []; selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
-$("sample").addEventListener("click", () => {
+$("sample").addEventListener("click", () => $("example-dialog").showModal());
+$("close-example").addEventListener("click", () => $("example-dialog").close());
+$("example-dialog").addEventListener("keydown", event => event.stopPropagation());
+$("example-thumbnail").addEventListener("error", () => {
+  $("example-thumbnail").hidden = true;
+  $("example-image-error").hidden = false;
+});
+$("sample-system2").addEventListener("click", () => $("system2-dialog").showModal());
+$("close-system2").addEventListener("click", () => $("system2-dialog").close());
+$("system2-dialog").addEventListener("keydown", event => event.stopPropagation());
+$("system2-thumbnail").addEventListener("error", () => {
+  $("system2-thumbnail").hidden = true;
+  $("system2-image-error").hidden = false;
+});
+$("load-system2").addEventListener("click", () => {
   if (model.components.length && !confirm("載入範例會取代目前的模型，確定繼續？")) return;
+  $("system2-dialog").close();
+  activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
+  loadSystem2();
+});
+$("load-example").addEventListener("click", () => {
+  if (model.components.length && !confirm("載入範例會取代目前的模型，確定繼續？")) return;
+  $("example-dialog").close();
   activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
   loadSystem1();
 });
@@ -1399,29 +1826,163 @@ $("stop-time").addEventListener("change", event => {
   model.stopTime = value; invalidate();
 });
 $("simulate").addEventListener("click", async () => {
+  if (simulationController) return;
+  if (moduleOperation) { notify("請等待資源包下載或清除完成。", true); return; }
   const button = $("simulate"), current = revision;
+  const controller = new AbortController();
+  simulationController = controller;
+  activateTab("tab-modeling", primaryTabs);
+  $("simulation-settings-menu").open = false;
   clearResults();
+  document.querySelector("main").inert = true;
+  document.querySelector(".topbar").inert = true;
+  document.querySelector("main").setAttribute("aria-busy", "true");
+  document.body.classList.add("simulation-running");
+  updateSimulationProgress("正在檢查已下載的資源包…");
+  $("simulation-dialog").showModal();
+  const started = performance.now();
+  const updateElapsed = () => {
+    $("simulation-elapsed").textContent = `已耗時 ${Math.floor((performance.now() - started) / 1000)} 秒`;
+  };
+  updateElapsed();
+  const elapsedTimer = setInterval(updateElapsed, 1000);
   $("compiler-status").classList.remove("error");
   button.disabled = true; button.textContent = "模擬中…"; $("result-state").textContent = "執行中";
   try {
-    const result = await post("/api/simulate", model);
-    if (current === revision) { showResults(result); notify("OpenModelica 模擬完成；請切換到結果頁，在變數工作區選擇變數。"); }
+    const result = await post("/api/simulate", structuredClone(model), {signal: controller.signal});
+    controller.signal.throwIfAborted();
+    if (current === revision) {
+      showResults(result);
+      activateTab("tab-plotting", primaryTabs);
+      notify("OpenModelica 模擬完成，可在變數工作區選擇曲線。");
+    }
     else notify("模型已變更，已忽略舊的模擬結果。");
   } catch (error) {
-    if (current === revision) $("result-state").textContent = "模擬失敗";
-    $("compiler-status").textContent = "OpenModelica 模擬失敗";
-    $("compiler-status").classList.add("error");
-    notify(error.message, true);
-  } finally { button.disabled = false; button.textContent = "▶　執行模擬"; }
+    if (error.name === "AbortError") {
+      $("result-state").textContent = "已中斷";
+      $("compiler-status").textContent = "模擬已中斷";
+      notify("已中斷模擬，可以繼續編輯模型或重新執行。");
+    } else {
+      if (current === revision) $("result-state").textContent = "模擬失敗";
+      $("compiler-status").textContent = "OpenModelica 模擬失敗";
+      $("compiler-status").classList.add("error");
+      notify(error.message, true);
+    }
+  } finally {
+    clearInterval(elapsedTimer);
+    simulationController = null;
+    $("simulation-dialog").close();
+    document.querySelector("main").inert = false;
+    document.querySelector(".topbar").inert = false;
+    document.querySelector("main").removeAttribute("aria-busy");
+    document.body.classList.remove("simulation-running");
+    button.disabled = false; button.textContent = "▶　執行模擬";
+    ($("tab-plotting").getAttribute("aria-selected") === "true" ? $("tab-plotting") : button).focus();
+    if ($("modules-dialog").open) await refreshModuleStatus();
+  }
 });
+function updateSimulationProgress(text, percent) {
+  $("simulation-status").textContent = text;
+  const progress = $("simulation-progress");
+  if (Number.isFinite(percent)) {
+    progress.value = percent;
+    $("simulation-progress-detail").textContent = `${text}：${Math.round(percent)}%（目前階段）`;
+  } else {
+    progress.removeAttribute("value");
+    $("simulation-progress-detail").textContent = "正在處理；引擎尚未提供此階段的百分比。";
+  }
+}
+$("cancel-simulation").addEventListener("click", () => simulationController?.abort());
+$("simulation-dialog").addEventListener("cancel", event => {
+  event.preventDefault();
+  simulationController?.abort();
+});
+$("simulation-dialog").addEventListener("keydown", event => event.stopPropagation());
+async function refreshModuleStatus() {
+  $("download-modules").disabled = true;
+  $("clear-modules").disabled = true;
+  try {
+    const modules = await import("./vendor/simulation-modules.js");
+    const info = await modules.getModuleStatus();
+    const persistent = navigator.storage?.persisted ? await navigator.storage.persisted() : false;
+    $("modules-status").textContent = `${info.ready ? "已安裝，可直接模擬" : info.bytes ? "尚未完成安裝，請繼續下載" : "尚未下載"} · 已用 ${(info.bytes / 1048576).toFixed(1)} MB`;
+    $("modules-storage").textContent = persistent ?
+      "已獲准持續儲存；除非您清除網站資料，瀏覽器通常不會自動回收。" :
+      "尚未獲准持續儲存；下載時將提出申請，是否核准由瀏覽器決定，未核准時仍可能回收。";
+    const busy = moduleOperation || $("simulate").disabled;
+    $("download-modules").disabled = busy || info.ready;
+    $("download-modules").textContent = info.ready ? "已下載" : info.bytes ? "繼續下載資源包" : "下載資源包";
+    $("clear-modules").disabled = busy || !info.bytes;
+  } catch (error) {
+    $("modules-status").textContent = `無法讀取資源包：${error.message}`;
+    notify($("modules-status").textContent, true);
+  }
+}
+$("manage-modules").addEventListener("click", async () => {
+  $("modules-dialog").showModal();
+  if (!moduleOperation) await refreshModuleStatus();
+});
+$("close-modules").addEventListener("click", () => $("modules-dialog").close());
+$("modules-dialog").addEventListener("keydown", event => event.stopPropagation());
+async function manageModules(install) {
+  if (moduleOperation || $("simulate").disabled) return;
+  if (!install && !confirm("清除所有已下載資源包以釋出裝置空間？模型及結果不受影響，下次模擬前需重新下載。")) return;
+  moduleOperation = true;
+  $("modules-error").hidden = true;
+  $("download-modules").disabled = true;
+  $("clear-modules").disabled = true;
+  $("simulate").disabled = true;
+  try {
+    if (install) {
+      await CircuitEngine.installModules(text => { $("modules-status").textContent = text; });
+      notify("資源包已下載並通過模擬驗證。");
+    } else {
+      await CircuitEngine.clearModules();
+      notify("已清除資源包並釋出裝置儲存空間，模型及結果保留。");
+    }
+  } catch (error) {
+    const message = `${install ? "下載" : "清除"}資源包失敗：${error.message}`;
+    $("modules-error").textContent = message;
+    $("modules-error").hidden = false;
+    notify(message, true);
+  } finally {
+    moduleOperation = false;
+    $("simulate").disabled = false;
+    await refreshModuleStatus();
+  }
+}
+$("download-modules").addEventListener("click", () => manageModules(true));
+$("clear-modules").addEventListener("click", () => manageModules(false));
 $("copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("code").textContent); notify("已複製 Modelica 程式碼。"); }
   catch (error) { notify(`複製失敗：${error.message}`, true); }
 });
-$("save").addEventListener("click", () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(model, null, 2)], {type: "application/json"}));
-  const link = document.createElement("a"); link.href = url; link.download = "circuit.json"; link.click();
+function downloadFile(content, type, filename) {
+  const url = URL.createObjectURL(new Blob([content], {type}));
+  const link = document.createElement("a"); link.href = url; link.download = filename; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$("export-model").addEventListener("click", () => {
+  $("export-error").hidden = true;
+  $("export-dialog").showModal();
+});
+$("cancel-export").addEventListener("click", () => $("export-dialog").close());
+$("export-dialog").addEventListener("keydown", event => event.stopPropagation());
+$("confirm-export").addEventListener("click", () => {
+  try {
+    if ($("export-format").value === "json") {
+      downloadFile(JSON.stringify(model, null, 2), "application/json", "circuit.json");
+    } else if ($("export-format").value === "mo") {
+      const code = CircuitEngine.generate(model);
+      const name = /^model ([A-Za-z][A-Za-z0-9_]*)\n/.exec(code);
+      if (!name) throw new Error("產生的模型缺少有效名稱。");
+      downloadFile(code, "text/plain;charset=utf-8", `${name[1]}.mo`);
+    } else throw new Error("不支援的檔案類型。");
+    $("export-dialog").close();
+  } catch (error) {
+    $("export-error").textContent = `匯出模型失敗：${error.message}`;
+    $("export-error").hidden = false;
+  }
 });
 $("load").addEventListener("change", async event => {
   const file = event.target.files[0];
@@ -1467,4 +2028,4 @@ $("load").addEventListener("change", async event => {
   } catch (error) { notify(`匯入失敗：${error.message}`, true); }
   finally { event.target.value = ""; }
 });
-loadSystem1();
+render(); fitView(); invalidate();

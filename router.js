@@ -9,8 +9,17 @@ const WireRouter = (() => {
   function port(part, name) {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
-    const direction = directions[(rotation / 90 + (name === "n" ? 2 : 0)) % 4];
-    return {x: part.x + 60 + direction[0] * 60, y: part.y + 36 + direction[1] * 36,
+    const exchanger = ["heatRecovery", "coolingCoil"].includes(part.type);
+    const side = exchanger ? (name === "n" || name === "fluid2" ? 2 : 0) : name === "n" ? 2 : name === "signal" ? 1 :
+      name === "fluid1" || name === "fluid2" ? 3 : 0;
+    const direction = directions[(rotation / 90 + side) % 4];
+    const offset = exchanger ? (name === "p" || name === "n" ? 12 : -12) :
+      name === "fluid1" ? -12 : name === "fluid2" ? 12 : 0;
+    const clockwise = rotation / 90;
+    const tangent = (exchanger ? [[1, 0], [0, 1], [-1, 0], [0, -1]] :
+      [[0, 1], [-1, 0], [0, -1], [1, 0]])[clockwise];
+    return {x: part.x + 60 + direction[0] * 60 + tangent[0] * offset,
+      y: part.y + 36 + direction[1] * 36 + tangent[1] * offset,
       dx: direction[0], dy: direction[1]};
   }
 

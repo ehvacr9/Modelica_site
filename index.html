@@ -7,19 +7,28 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261201-22">
+  <link rel="stylesheet" href="./workspace.css?v=20261209-13">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
-    <div class="top-actions"><span id="compiler-status" class="status">模擬時載入 OpenModelica</span><button id="sample" class="button subtle">載入 SpaceCooling.System1</button><button id="save" class="button subtle">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
+    <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
   </header>
   <main class="layout">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
       <div class="section-label">元件資源</div>
-      <h2>元件庫</h2><p class="muted">拖曳元件至畫布，或點擊新增。</p>
-      <div class="library-title">熱傳元件與介質・Modelica</div>
-      <div id="thermal-library" class="library"></div>
+      <h2>元件庫</h2><p class="muted">拖曳元件至畫布，或點擊預覽後新增。</p>
+      <div class="library-tree" aria-label="元件與範例清單">
+      <div id="component-library" class="component-library"></div>
+      <details id="example-library" class="example-library" open>
+        <summary>範例</summary>
+        <details open>
+          <summary>SpaceCooling</summary>
+          <button id="sample" class="button example-item" title="預覽 Buildings.Examples.Tutorial.SpaceCooling.System1" aria-haspopup="dialog" aria-controls="example-dialog">System1</button>
+          <button id="sample-system2" class="button example-item" title="預覽 Buildings.Examples.Tutorial.SpaceCooling.System2" aria-haspopup="dialog" aria-controls="system2-dialog">System2</button>
+        </details>
+        </div>
+      </details>
     </aside>
     <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="調整左側元件庫寬度" aria-valuemin="180" aria-valuemax="360" aria-valuenow="180" tabindex="0"></div>
     <section class="workspace">
@@ -30,10 +39,10 @@
       </div>
       <section id="modeling" role="tabpanel" aria-labelledby="tab-modeling">
         <div class="modeling-toolbar">
-          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="重新排列元件並自動繞線">優化布局</button></div>
+          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="依連線分層、對齊元件並自動繞線（Ctrl+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">優化布局</button></div>
           <div class="canvas-tools"><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
-        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer"><span>實線：熱傳連線；灰色虛線：Medium package 設定關聯（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
+        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、天氣或控制訊號連線；灰色虛線：Medium package 設定關聯（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
@@ -62,16 +71,85 @@
       </section>
       <section class="workspace-panel" aria-label="變數工作區">
         <div class="workspace-title"><div><div class="section-label">模擬資料</div><h2>變數工作區</h2></div><span id="workspace-count" class="pill">0</span></div>
-        <p class="muted">點選名稱顯示或隱藏曲線；數值為模擬結束值，單位見單位欄。</p>
-        <div class="workspace-table-wrap"><table id="workspace-table" class="workspace-table"><colgroup><col id="workspace-name-column" style="width:46%"><col id="workspace-value-column" style="width:29%"><col id="workspace-unit-column" style="width:25%"></colgroup><thead><tr><th scope="col">名稱<span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整名稱與數值欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="61" tabindex="0" data-column-boundary="0"></span></th><th scope="col">數值<span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整數值與單位欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="54" tabindex="0" data-column-boundary="1"></span></th><th scope="col">單位</th></tr></thead><tbody id="workspace-variables"></tbody></table><p id="workspace-empty" class="workspace-empty">模擬完成後顯示變數</p></div>
+        <p class="muted">勾選或點選名稱切換曲線，點擊色塊改色；數值為模擬結束值。</p>
+        <div id="workspace-table-wrap" class="workspace-table-wrap"><table id="workspace-table" class="workspace-table"><colgroup><col id="workspace-name-column" style="width:52%"><col id="workspace-value-column" style="width:28%"><col id="workspace-unit-column" style="width:20%"></colgroup>
+          <thead><tr><th scope="col"><div class="workspace-header"><input id="select-all-variables" type="checkbox" aria-label="全選／取消全選曲線" disabled><button type="button" class="workspace-sort" data-sort="name" disabled>名稱 <span aria-hidden="true">↕</span></button></div><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整名稱與數值欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="65" tabindex="0" data-column-boundary="0"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="value" disabled>數值 <span aria-hidden="true">↕</span></button><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整數值與單位欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="58" tabindex="0" data-column-boundary="1"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="unit" disabled>單位 <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="workspace-variables"></tbody></table><p id="workspace-empty" class="workspace-empty">模擬完成後顯示變數</p></div>
+        <div id="workspace-height-resizer" class="workspace-height-resizer" role="separator" aria-orientation="horizontal" aria-label="調整變數工作區高度" aria-controls="workspace-table-wrap" aria-valuemin="120" aria-valuemax="1200" aria-valuenow="240" tabindex="0" title="拖曳或使用上下方向鍵調整變數清單高度"></div>
       </section>
       </div>
     </aside>
   </main>
+  <dialog id="component-dialog" class="modules-dialog example-dialog" aria-labelledby="component-heading">
+    <h2 id="component-heading"></h2>
+    <p id="component-class" class="muted"></p>
+    <figure class="example-preview"><img id="component-thumbnail" alt="" referrerpolicy="no-referrer"><figcaption>縮圖來源：OpenModelica 官方文件</figcaption></figure>
+    <p id="component-image-error" role="status" hidden>縮圖無法載入，請使用下方連結查看官方文件。</p>
+    <h3>元件說明</h3><p id="component-description"></p>
+    <p class="muted">依官方文件整理。<a id="component-doc-link" target="_blank" rel="noreferrer">查看官方文件</a></p>
+    <div class="module-actions"><button id="add-preview-component" class="button primary">新增至畫布</button><button id="close-component" class="button subtle" autofocus>關閉</button></div>
+  </dialog>
+  <dialog id="export-dialog" class="modules-dialog" aria-labelledby="export-heading">
+    <h2 id="export-heading">匯出模型</h2>
+    <label for="export-format">檔案類型</label>
+    <select id="export-format" autofocus>
+      <option value="json">JSON（可匯回完整畫布）</option>
+      <option value="mo">Modelica 原始碼（.mo）</option>
+    </select>
+    <p class="muted">JSON 保存畫布及模擬設定；.mo 僅包含 Modelica 程式碼，無法在此網站匯入。</p>
+    <p id="export-error" class="export-error" role="alert" hidden></p>
+    <div class="module-actions"><button id="confirm-export" class="button primary">匯出</button><button id="cancel-export" class="button subtle">取消</button></div>
+  </dialog>
+  <dialog id="example-dialog" class="modules-dialog example-dialog" aria-labelledby="example-heading">
+    <h2 id="example-heading">SpaceCooling.System1</h2>
+    <p class="muted">Buildings.Examples.Tutorial.SpaceCooling.System1</p>
+    <figure class="example-preview">
+      <img id="example-thumbnail" src="https://build.openmodelica.org/Documentation/Icons/a6c73c60.svg" alt="System1 官方模型圖：室外溫度、熱導體、房間空氣容積與室內熱源的連接" loading="lazy" referrerpolicy="no-referrer">
+      <figcaption>模型縮圖來源：OpenModelica 官方文件</figcaption>
+    </figure>
+    <p id="example-image-error" role="status" hidden>模型縮圖無法載入，請透過下方連結查看官方模型圖。</p>
+    <h3>模型說明</h3>
+    <p>此系統模型的一部分用來模擬具有熱增益的房間。房間簡化為一個空氣容積、代表室內對流熱增益的指定熱源，以及代表房間與室外之間穩態熱傳導的熱導體。為了納入家具與建築構造蓄熱等效應，將房間空氣的熱容量提高為原本的三倍。對流熱傳係數則合併於熱導體模型中。</p>
+    <p class="muted">以上為官方 Information 段落的繁中翻譯。<a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System1.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
+    <p>室外溫度 −10°C、房間體積 180 m³、室內熱增益 1000 W，模擬時間 10800 秒。</p>
+    <div class="module-actions"><button id="load-example" class="button primary">載入此範例</button><button id="close-example" class="button subtle" autofocus>關閉</button></div>
+  </dialog>
+  <dialog id="system2-dialog" class="modules-dialog example-dialog" aria-labelledby="system2-heading">
+    <h2 id="system2-heading">SpaceCooling.System2</h2>
+    <p class="muted">Buildings.Examples.Tutorial.SpaceCooling.System2</p>
+    <figure class="example-preview">
+      <img id="system2-thumbnail" src="https://build.openmodelica.org/Documentation/Icons/606d522b.svg" alt="System2 官方模型圖：房間、室外空氣、熱回收、冷卻盤管及送風機" loading="lazy" referrerpolicy="no-referrer">
+      <figcaption>模型縮圖來源：OpenModelica 官方文件</figcaption>
+    </figure>
+    <p id="system2-image-error" role="status" hidden>模型縮圖無法載入，請透過下方連結查看官方模型圖。</p>
+    <h3>模型說明</h3>
+    <p>System2 在房間模型中加入開迴路控制的空調系統，包括室外空氣、熱回收、冷卻盤管、送風機及回風管。天氣資料提供室外空氣條件與牆體熱傳所使用的室外溫度；風管壓降則併入熱交換器的壓降模型。</p>
+    <p class="muted"><a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System2.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
+    <p>範例使用芝加哥天氣資料、室內熱增益與開迴路空調，預設模擬 10800 秒。載入後可修改元件、參數與連線。</p>
+    <div class="module-actions"><button id="load-system2" class="button primary">載入此範例</button><button id="close-system2" class="button subtle" autofocus>關閉</button></div>
+  </dialog>
+  <dialog id="simulation-dialog" class="simulation-dialog" aria-labelledby="simulation-heading" aria-describedby="simulation-status">
+    <h2 id="simulation-heading">模擬中</h2>
+    <p id="simulation-status" role="status" aria-live="polite">正在準備模擬…</p>
+    <progress id="simulation-progress" max="100" aria-label="目前模擬階段進度"></progress>
+    <p id="simulation-progress-detail" class="muted">正在處理；引擎尚未提供此階段的百分比。</p>
+    <p id="simulation-elapsed" class="muted">已耗時 0 秒</p>
+    <button id="cancel-simulation" class="button danger" autofocus>中斷模擬</button>
+  </dialog>
+  <dialog id="modules-dialog" class="modules-dialog" aria-labelledby="modules-heading">
+    <h2 id="modules-heading">資源包下載</h2>
+    <p>自行決定何時下載。安裝完成後，模擬只讀取本機模組，不會自動下載缺少的資源。</p>
+    <ul><li>OpenModelica WebAssembly 引擎與數值運算模組</li><li>Modelica Standard Library 4.1.0</li><li>Buildings 14.0.0 與相依函式庫</li></ul>
+    <p>首次下載可能需要數分鐘及數百 MB 空間；中斷後可重新下載以接續完整檔案。下載時會驗證房間熱交換模型，不會變更目前的模型或結果。</p>
+    <p id="modules-status" role="status" aria-live="polite">正在讀取安裝狀態…</p>
+    <p id="modules-error" role="alert" hidden></p>
+    <p id="modules-storage" class="muted"></p>
+    <p class="muted">資源包佔用的是您裝置的瀏覽器儲存空間，不會增加開發者 GitHub 儲存庫或網站主機的容量。清除網站資料或瀏覽器回收空間後需重新下載；網站頁面本身仍需連線載入。</p>
+    <div class="module-actions"><button id="download-modules" class="button success" disabled>下載資源包</button><button id="clear-modules" class="button danger" disabled>清除（釋出空間）</button><button id="close-modules" class="button subtle">關閉</button></div>
+  </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./engine.js?v=20261201-14"></script>
-  <script src="./router.js?v=20261109-18"></script>
-  <script src="./layout.js?v=20261130-6"></script>
-  <script src="./app.js?v=20261201-37"></script>
+  <script src="./engine.js?v=20261209-8"></script>
+  <script src="./router.js?v=20261209-2"></script>
+  <script src="./layout.js?v=20261209-4"></script>
+  <script src="./app.js?v=20261209-18"></script>
 </body>
 </html>
