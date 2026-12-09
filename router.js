@@ -10,16 +10,21 @@ const WireRouter = (() => {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
     const exchanger = ["heatRecovery", "coolingCoil"].includes(part.type);
-    const side = exchanger ? (name === "n" || name === "fluid2" ? 2 : 0) : name === "n" ? 2 : name === "signal" ? 1 :
+    const outsidePort = part.type === "outside" && (name === "p" || name === "n");
+    const round = ["mixingVolume", "outside"].includes(part.type);
+    const side = exchanger ? (name === "n" || name === "fluid1" ? 2 : 0) :
+      outsidePort ? 0 : part.type === "outside" && name === "signal" ? 2 :
+      part.type === "mixingVolume" && ["fluid1", "fluid2", "fluid3"].includes(name) ? 2 : name === "n" ? 2 : name === "signal" ? 1 :
       name === "fluid1" || name === "fluid2" ? 3 : 0;
     const direction = directions[(rotation / 90 + side) % 4];
     const offset = exchanger ? (name === "p" || name === "n" ? 12 : -12) :
+      outsidePort ? (name === "p" ? -12 : 12) :
       name === "fluid1" ? -12 : name === "fluid2" ? 12 : 0;
     const clockwise = rotation / 90;
-    const tangent = (exchanger ? [[1, 0], [0, 1], [-1, 0], [0, -1]] :
+    const tangent = (exchanger || outsidePort || part.type === "mixingVolume" ? [[1, 0], [0, 1], [-1, 0], [0, -1]] :
       [[0, 1], [-1, 0], [0, -1], [1, 0]])[clockwise];
-    return {x: part.x + 60 + direction[0] * 60 + tangent[0] * offset,
-      y: part.y + 36 + direction[1] * 36 + tangent[1] * offset,
+    return {x: part.x + 60 + direction[0] * (round ? 24 : 36) + tangent[0] * offset,
+      y: part.y + 36 + direction[1] * (round ? 24 : 36) + tangent[1] * offset,
       dx: direction[0], dy: direction[1]};
   }
 
@@ -157,8 +162,16 @@ const WireRouter = (() => {
         if (a.x !== b.x || a.y !== b.y) segments.push({a, b, wire, index: i - 1, net: nets[wire], horizontal: a.y === b.y});
       }
     });
-    const candidates = new Map(), bridges = new Map(), crossings = [];
+    const candidates = new Map(), bridges = new Map(), bridgeSources = new Map(), crossings = [];
+    const conflicts = new Map();
     let ambiguous = false;
+    function conflict(a, b, weight = gridSize) {
+      ambiguous = true;
+      const first = Math.min(a, b), second = Math.max(a, b), id = `${first}:${second}`;
+      const item = conflicts.get(id) || {wires: [first, second], weight: 0};
+      item.weight += weight;
+      conflicts.set(id, item);
+    }
     const contains = (segment, p) => segment.horizontal
       ? p.y === segment.a.y && p.x >= Math.min(segment.a.x, segment.b.x) && p.x <= Math.max(segment.a.x, segment.b.x)
       : p.x === segment.a.x && p.y >= Math.min(segment.a.y, segment.b.y) && p.y <= Math.max(segment.a.y, segment.b.y);
@@ -172,7 +185,7 @@ const WireRouter = (() => {
         const low = Math.max(Math.min(a.a[axis], a.b[axis]), Math.min(b.a[axis], b.b[axis]));
         const high = Math.min(Math.max(a.a[axis], a.b[axis]), Math.max(b.a[axis], b.b[axis]));
         if (low > high) continue;
-        if (a.net !== b.net) { ambiguous = true; continue; }
+        if (a.net !== b.net) { conflict(a.wire, b.wire, gridSize + high - low); continue; }
         for (const value of [low, high]) candidate(a.net, a.horizontal ? {x: value, y: a.a.y} : {x: a.a.x, y: value});
       } else {
         const h = a.horizontal ? a : b, v = a.horizontal ? b : a;
@@ -198,7 +211,7 @@ const WireRouter = (() => {
         }
       }
       if (directions.size >= 3) {
-        junctions.push(point);
+        junctions.push({...point, wire: segments.find(segment => segment.net === net && contains(segment, point)).wire});
         junctionKeys.add(`${net}|${point.x}|${point.y}`);
       }
     }
@@ -207,44 +220,60 @@ const WireRouter = (() => {
       const margin = 6;
       if (point.x - Math.min(h.a.x, h.b.x) < margin || Math.max(h.a.x, h.b.x) - point.x < margin ||
           point.y - Math.min(v.a.y, v.b.y) < margin || Math.max(v.a.y, v.b.y) - point.y < margin) {
-        ambiguous = true;
+        conflict(h.wire, v.wire);
       } else {
         const id = `${h.wire}:${h.index}`;
         if (!bridges.has(id)) bridges.set(id, []);
+        if (!bridgeSources.has(id)) bridgeSources.set(id, []);
         bridges.get(id).push(point.x);
+        bridgeSources.get(id).push({x: point.x, wire: v.wire, horizontalWire: h.wire});
       }
     }
-    for (const values of bridges.values()) {
-      const sorted = [...new Set(values)].sort((a, b) => a - b);
-      if (sorted.some((value, i) => i > 0 && value - sorted[i - 1] < 12)) ambiguous = true;
+    for (const values of bridgeSources.values()) {
+      const sorted = values.sort((a, b) => a.x - b.x);
+      for (let i = 1; i < sorted.length; i++)
+        if (sorted[i].x !== sorted[i - 1].x && sorted[i].x - sorted[i - 1].x < 12)
+          conflict(sorted[i].horizontalWire, sorted[i].wire);
     }
-    return {junctions, bridges, ambiguous};
+    return {junctions, bridges, ambiguous, conflicts: [...conflicts.values()]};
   }
 
-  function create(components, wires) {
-    let spacing = clearance;
+  function create(components, wires, options = {}) {
+    let spacing = options.padding === undefined ? clearance : options.padding;
     const gridAligned = components.every(part => onGrid(part.x) && onGrid(part.y));
     for (let i = 0; i < components.length; i++) for (let j = i + 1; j < components.length; j++) {
       const a = components[i], b = components[j];
       const gapX = Math.max(a.x - (b.x + 120), b.x - (a.x + 120), 0);
       const gapY = Math.max(a.y - (b.y + 72), b.y - (a.y + 72), 0);
       const gap = Math.max(gapX, gapY);
+      if (options.padding !== undefined) continue;
       if (gridAligned) {
         if (gap < gridSize * 3) spacing = 0;
       } else if (gap > 0) spacing = Math.min(spacing, gap / 3);
       else spacing = Math.min(spacing, 0.001);
     }
     const parts = new Map(components.map(part => [part.id, part]));
-    const obstacles = components.map(part => ({
-      id: part.id, left: part.x - spacing, right: part.x + 120 + spacing,
-      top: part.y - spacing, bottom: part.y + 72 + spacing
-    }));
+    const obstacles = components.map(part => {
+      const round = ["mixingVolume", "outside"].includes(part.type);
+      return {id: part.id, left: part.x + (round ? 36 : 24) - spacing,
+        right: part.x + (round ? 84 : 96) + spacing,
+        top: part.y + (round ? 12 : 0) - spacing,
+        bottom: part.y + (round ? 60 : 72) + spacing};
+    });
+    for (const part of components) {
+      const label = options.labels && options.labels[part.id];
+      if (!label || !label.width || !label.height) continue;
+      obstacles.push({id: `label:${part.id}`, left: Math.floor((part.x + 60 - label.width / 2) / gridSize) * gridSize,
+        right: Math.ceil((part.x + 60 + label.width / 2) / gridSize) * gridSize,
+        top: Math.floor((part.y + 72) / gridSize) * gridSize,
+        bottom: Math.ceil((part.y + 72 + label.height) / gridSize) * gridSize});
+    }
     function endpoint(end) {
       const part = parts.get(end.id);
       if (!part) return null;
       const position = port(part, end.port);
       const point = {x: position.x, y: position.y};
-      const stubLength = gridAligned ? gridSize : spacing;
+      const stubLength = options.padding === undefined && gridAligned ? gridSize : spacing;
       return {point, stub: {x: point.x + position.dx * stubLength, y: point.y + position.dy * stubLength}, id: part.id};
     }
     const endpoints = wires.map(wire => [endpoint(wire.from), endpoint(wire.to)]);
@@ -276,14 +305,14 @@ const WireRouter = (() => {
       return {x, y, xIndex, yIndex, width, blocked, horizontal, vertical};
     }
 
-    function search(start, end) {
+    function search(start, end, a, b) {
       if (!grid) grid = buildGrid();
       const {x, y, xIndex, yIndex, width, blocked, horizontal, vertical} = grid;
       const first = yIndex.get(start.y) * width + xIndex.get(start.x);
       const last = yIndex.get(end.y) * width + xIndex.get(end.x);
       if (blocked[first] || blocked[last]) return null;
-      const distance = new Float64Array(blocked.length); distance.fill(Infinity);
-      const previous = new Int32Array(blocked.length); previous.fill(-1);
+      const distance = new Float64Array(blocked.length * 3); distance.fill(Infinity);
+      const previous = new Int32Array(blocked.length * 3); previous.fill(-1);
       const heap = [];
       function push(id, score, cost) {
         let index = heap.length;
@@ -309,14 +338,18 @@ const WireRouter = (() => {
         }
         return result;
       }
-      distance[first] = 0;
-      push(first, Math.abs(start.x - end.x) + Math.abs(start.y - end.y), 0);
+      const initial = first * 3 + 2;
+      distance[initial] = 0;
+      push(initial, Math.abs(start.x - end.x) + Math.abs(start.y - end.y), 0);
       while (heap.length) {
-        const current = pop(), id = current.id;
-        if (current.cost !== distance[id]) continue;
+        const current = pop(), state = current.id, id = Math.floor(state / 3), direction = state % 3;
+        if (current.cost !== distance[state]) continue;
         if (id === last) {
           const result = [];
-          for (let i = last; i !== -1; i = previous[i]) result.push({x: x[i % width], y: y[Math.floor(i / width)]});
+          for (let i = state; i !== -1; i = previous[i]) {
+            const point = Math.floor(i / 3);
+            result.push({x: x[point % width], y: y[Math.floor(point / width)]});
+          }
           return result.reverse();
         }
         const col = id % width, row = Math.floor(id / width);
@@ -328,10 +361,17 @@ const WireRouter = (() => {
         for (const next of neighbors) {
           if (blocked[next]) continue;
           const nx = x[next % width], ny = y[Math.floor(next / width)];
-          const cost = current.cost + Math.abs(nx - x[col]) + Math.abs(ny - y[row]);
-          if (cost >= distance[next]) continue;
-          distance[next] = cost; previous[next] = id;
-          push(next, cost + Math.abs(nx - end.x) + Math.abs(ny - end.y), cost);
+          if (id === first && (nx - start.x) * (a.stub.x - a.point.x) +
+              (ny - start.y) * (a.stub.y - a.point.y) < 0) continue;
+          if (next === last && b.id !== null && (x[col] - end.x) * (b.stub.x - b.point.x) +
+              (y[row] - end.y) * (b.stub.y - b.point.y) < 0) continue;
+          const nextDirection = Math.floor(next / width) === row ? 0 : 1;
+          const nextState = next * 3 + nextDirection;
+          const cost = current.cost + Math.abs(nx - x[col]) + Math.abs(ny - y[row]) +
+            (direction !== 2 && direction !== nextDirection ? gridSize : 0);
+          if (cost >= distance[nextState]) continue;
+          distance[nextState] = cost; previous[nextState] = state;
+          push(nextState, cost + Math.abs(nx - end.x) + Math.abs(ny - end.y), cost);
         }
       }
       return null;
@@ -368,9 +408,10 @@ const WireRouter = (() => {
         directRoutes.sort((a, b) => a.length - b.length);
         cache.set(index, directRoutes[0]); return directRoutes[0];
       }
-      const path = search(a.stub, b.stub);
+      const path = search(a.stub, b.stub, a, b);
       const result = path ? simplify([a.point, ...path, b.point]) : null;
-      cache.set(index, result); return result;
+      const valid = result && validManual(index, result) ? result : null;
+      cache.set(index, valid); return valid;
     }
     function validManual(index, points) {
       if (wires[index].branch && endpoints[index][1] && endpoints[index][1].id !== null) {
@@ -385,9 +426,14 @@ const WireRouter = (() => {
           Math.abs(p.x) > 1000000 || Math.abs(p.y) > 1000000)) return false;
       if (points[0].x !== a.point.x || points[0].y !== a.point.y ||
           points.at(-1).x !== b.point.x || points.at(-1).y !== b.point.y) return false;
+      for (let i = 1; i < points.length - 1; i++) {
+        const before = points[i - 1], point = points[i], after = points[i + 1];
+        if ((point.x - before.x) * (after.x - point.x) +
+            (point.y - before.y) * (after.y - point.y) < 0) return false;
+      }
       const outward = (point, end) => (point.x - end.point.x) * (end.stub.x - end.point.x) +
         (point.y - end.point.y) * (end.stub.y - end.point.y);
-      const stubLength = gridAligned ? gridSize : spacing;
+      const stubLength = options.padding === undefined && gridAligned ? gridSize : spacing;
       if (outward(points[1], a) < stubLength * stubLength - 1e-9 ||
           (b.id !== null && outward(points.at(-2), b) < stubLength * stubLength - 1e-9)) return false;
       return points.slice(1).every((point, i) => {

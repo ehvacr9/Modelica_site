@@ -7,8 +7,8 @@ const CircuitEngine = (() => {
     thermalConductor: {className: "Modelica.Thermal.HeatTransfer.Components.ThermalConductor",
       parameter: "G", ports: ["p", "n"], connectors: {p: "port_a", n: "port_b"}},
     mixingVolume: {className: "Buildings.Fluid.MixingVolumes.MixingVolume",
-      ports: ["p"], connectors: {p: "heatPort", fluid1: "ports[1]", fluid2: "ports[2]"},
-      domains: {fluid1: "air", fluid2: "air"}},
+      ports: ["p"], connectors: {p: "heatPort", fluid1: "ports[1]", fluid2: "ports[2]", fluid3: "ports[3]"},
+      domains: {fluid1: "air", fluid2: "air", fluid3: "air"}},
     fixedHeatFlow: {className: "Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow",
       parameter: "Q_flow", ports: ["p"], connectors: {p: "port"}},
     prescribedTemperature: {className: "Modelica.Thermal.HeatTransfer.Sources.PrescribedTemperature",
@@ -53,7 +53,7 @@ const CircuitEngine = (() => {
     const definition = types[part.type];
     if (!definition) return [];
     if (part.type !== "mixingVolume") return [...definition.ports];
-    return [...definition.ports, ...["fluid1", "fluid2"].slice(0, part.nPorts ?? 0)];
+    return [...definition.ports, ...["fluid1", "fluid2", "fluid3"].slice(0, part.nPorts ?? 0)];
   }
 
   function connectorDomain(type, port) {
@@ -64,6 +64,28 @@ const CircuitEngine = (() => {
   function connectorName(type, port) {
     const definition = types[type];
     return definition?.connectors?.[port] ?? port;
+  }
+
+  function connectorDirection(type, port) {
+    return types[type]?.signals?.[port] || null;
+  }
+
+  function componentAnnotation(data, part) {
+    const definition = types[part.type];
+    if (definition.parameter) {
+      const roomHeatFlow = part.type === "fixedHeatFlow" &&
+        data.components.filter(item => item && item.type === "mixingVolume").length > 0 &&
+        data.components.filter(item => item && item.type === "fixedHeatFlow").length === 1;
+      return `${definition.parameter}=${roomHeatFlow ? "QRooInt_flow" : part.value}`;
+    }
+    if (part.type === "mixingVolume")
+      return `V=${data.components.filter(item => item && item.type === "mixingVolume").length === 1 ? "V" : part.value}`;
+    if (part.type === "heatRecovery") return `eps=${part.effectiveness}`;
+    if (["temperatureSensor", "airFan"].includes(part.type)) return `m_flow_nominal=${part.value}`;
+    if (part.type === "coolingCoil") return `m2_flow_nominal=${part.value}`;
+    if (part.type === "waterSource") return `T=${part.value}`;
+    if (part.type === "weatherReader") return `TDryBul=${part.value}`;
+    return "";
   }
 
   function modelName(data) {
@@ -129,8 +151,8 @@ const CircuitEngine = (() => {
           parts.has(part.id) || !Object.hasOwn(types, part.type)) throw new Error("元件名稱重複或類型無效。");
       const definition = types[part.type];
       if (part.type === "mixingVolume" && part.nPorts !== undefined &&
-          (!Number.isInteger(part.nPorts) || part.nPorts < 0 || part.nPorts > 2))
-        throw new Error(`${part.id} 的空氣端口數必須為 0、1 或 2。`);
+          (!Number.isInteger(part.nPorts) || part.nPorts < 0 || part.nPorts > 3))
+        throw new Error(`${part.id} 的空氣端口數必須為 0、1、2 或 3。`);
       parts.set(part.id, {kind: part.type, ports: ports(part)});
       if (part.type === "medium" || part.type === "waterMedium") continue;
       let modifier = "";
@@ -140,7 +162,7 @@ const CircuitEngine = (() => {
             (["thermalConductor", "mixingVolume"].includes(part.type) && value <= 0) ||
             (part.type === "fixedTemperature" && value <= 0))
           throw new Error(`${part.id} 的參數無效。`);
-        modifier = `(${definition.parameter}=${roomHeatFlow && part.type === "fixedHeatFlow" ? "QRooInt_flow" : value})`;
+        modifier = `(${componentAnnotation(data, part)})`;
       } else if (part.type === "mixingVolume") {
         const value = part.value;
         if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 1e12)
@@ -482,5 +504,5 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, ports};
+  return {generate, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports};
 })();

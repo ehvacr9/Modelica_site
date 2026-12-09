@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261209-13">
+  <link rel="stylesheet" href="./workspace.css?v=20261209-20">
 </head>
 <body>
   <header class="topbar">
@@ -20,15 +20,15 @@
       <h2>元件庫</h2><p class="muted">拖曳元件至畫布，或點擊預覽後新增。</p>
       <div class="library-tree" aria-label="元件與範例清單">
       <div id="component-library" class="component-library"></div>
-      <details id="example-library" class="example-library" open>
+      <details id="example-library" class="example-library">
         <summary>範例</summary>
-        <details open>
+        <details>
           <summary>SpaceCooling</summary>
           <button id="sample" class="button example-item" title="預覽 Buildings.Examples.Tutorial.SpaceCooling.System1" aria-haspopup="dialog" aria-controls="example-dialog">System1</button>
           <button id="sample-system2" class="button example-item" title="預覽 Buildings.Examples.Tutorial.SpaceCooling.System2" aria-haspopup="dialog" aria-controls="system2-dialog">System2</button>
         </details>
-        </div>
       </details>
+      </div>
     </aside>
     <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="調整左側元件庫寬度" aria-valuemin="180" aria-valuemax="360" aria-valuenow="180" tabindex="0"></div>
     <section class="workspace">
@@ -39,10 +39,10 @@
       </div>
       <section id="modeling" role="tabpanel" aria-labelledby="tab-modeling">
         <div class="modeling-toolbar">
-          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="依連線分層、對齊元件並自動繞線（Ctrl+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">優化布局</button></div>
+          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="自動整理佈局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 自動整理佈局</button></div>
           <div class="canvas-tools"><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
-        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、天氣或控制訊號連線；灰色虛線：Medium package 設定關聯（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
+        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、天氣或控制訊號連線；介質關聯開啟時以灰色虛線顯示（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
@@ -147,9 +147,9 @@
     <div class="module-actions"><button id="download-modules" class="button success" disabled>下載資源包</button><button id="clear-modules" class="button danger" disabled>清除（釋出空間）</button><button id="close-modules" class="button subtle">關閉</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./engine.js?v=20261209-8"></script>
-  <script src="./router.js?v=20261209-2"></script>
-  <script src="./layout.js?v=20261209-4"></script>
-  <script src="./app.js?v=20261209-18"></script>
+  <script src="./engine.js?v=20261209-10"></script>
+  <script src="./router.js?v=20261209-11"></script>
+  <script src="./layout.js?v=20261209-10"></script>
+  <script src="./app.js?v=20261209-35"></script>
 </body>
 </html>

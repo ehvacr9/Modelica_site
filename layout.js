@@ -30,13 +30,52 @@ const CircuitLayout = (() => {
 
   function directedEdges(parts, wires) {
     const byId = new Map(parts.map(part => [part.id, part]));
-    const source = part => ["fixedTemperature", "fixedHeatFlow"].includes(part.type);
+    const source = part => ["fixedTemperature", "fixedHeatFlow", "realConstant", "weatherReader",
+      "outside", "waterSource"].includes(part.type);
+    const direction = (part, port) => {
+      if (part.type === "weatherReader" && port === "p") return "output";
+      if (part.type === "weatherBus") return port === "p" ? "input" : "output";
+      if (part.type === "outside" && port === "signal") return "input";
+      return CircuitEngine.connectorDirection(part.type, port);
+    };
     return wires.filter(wire => byId.has(wire.from.id) && byId.has(wire.to.id)).map(wire => {
       const a = byId.get(wire.from.id), b = byId.get(wire.to.id);
-      const reverse = source(b) && !source(a) || a.type === "mixingVolume" && !source(a) ||
+      const aDirection = direction(a, wire.from.port), bDirection = direction(b, wire.to.port);
+      const reverse = aDirection === "input" || bDirection === "output" ? true :
+        aDirection === "output" || bDirection === "input" ? false :
+        source(b) && !source(a) || a.type === "mixingVolume" && !source(a) ||
         (!source(a) && b.type !== "mixingVolume" && wire.from.port === "p" && wire.to.port === "n");
       return reverse ? [b.id, a.id] : [a.id, b.id];
     });
+  }
+
+  function metricsFor(parts, sizes = {}) {
+    const width = parts.length ? parts.reduce((sum, part) => sum + (sizes[part.id]?.width || 120), 0) / parts.length : 120;
+    const height = parts.length ? parts.reduce((sum, part) => sum + (sizes[part.id]?.height || 72), 0) / parts.length : 72;
+    const unit = Math.min(width, height), grid = WireRouter.gridSize;
+    const ceilGrid = value => Math.ceil(value / grid) * grid;
+    return {width, height, unit, gridStep: grid, requestedGridStep: 0.2 * unit,
+      rankStep: ceilGrid(width + 1.8 * width), nodeStep: ceilGrid(height + 1.2 * height)};
+  }
+
+  function viewportFor(parts, routes, sizes, viewport) {
+    if (!parts.length) return {x: 0, y: 0, scale: 1};
+    const bounds = parts.map(part => {
+      const size = sizes[part.id] || {}, width = size.width || 120, height = size.height || 72;
+      const label = size.label || {}, labelWidth = label.width || 0, labelHeight = label.height || 0;
+      return {left: Math.min(part.x, part.x + (width - labelWidth) / 2), top: part.y,
+        right: Math.max(part.x + width, part.x + (width + labelWidth) / 2),
+        bottom: part.y + height + labelHeight};
+    });
+    const points = routes.flatMap(route => route || []);
+    const minX = Math.min(...bounds.map(box => box.left), ...points.map(point => point.x));
+    const minY = Math.min(...bounds.map(box => box.top), ...points.map(point => point.y));
+    const maxX = Math.max(...bounds.map(box => box.right), ...points.map(point => point.x));
+    const maxY = Math.max(...bounds.map(box => box.bottom), ...points.map(point => point.y));
+    const scale = Math.min(2, Math.max(0.00001, viewport.width * 0.82 / (maxX - minX)),
+      Math.max(0.00001, viewport.height * 0.82 / (maxY - minY)));
+    return {scale, x: (viewport.width - (maxX - minX) * scale) / 2 - minX * scale,
+      y: (viewport.height - (maxY - minY) * scale) / 2 - minY * scale};
   }
 
   function layersFor(parts, edges) {
@@ -75,8 +114,11 @@ const CircuitLayout = (() => {
     return columns;
   }
 
-  function arrange(components, wires, variant = 0) {
+  function arrange(components, wires, variant = 0, sizes = {}) {
     const parts = components.map(part => ({...part}));
+    const metrics = metricsFor(parts, sizes);
+    const rankStep = metrics.rankStep + (variant % 2 ? WireRouter.gridSize : 0);
+    const nodeStep = metrics.nodeStep + (variant >= 2 ? WireRouter.gridSize : 0);
     const edges = directedEdges(parts, wires);
     const groups = groupsFor(parts.filter(part => !["medium", "waterMedium"].includes(part.type)), wires);
     let top = 0;
@@ -105,21 +147,31 @@ const CircuitLayout = (() => {
           remember();
         }
       }
+      const lane = part => ["fixedTemperature", "thermalConductor", "fixedHeatFlow", "prescribedTemperature"].includes(part.type) ? 0 :
+        ["outside", "airFan", "heatRecovery", "coolingCoil", "temperatureSensor", "mixingVolume"].includes(part.type) ? 1 :
+        ["waterSource", "waterSink"].includes(part.type) ? 2 : 3;
+      const laneCounts = Array.from({length: 4}, (_, index) =>
+        Math.max(0, ...columns.map(column => column.filter(part => lane(part) === index).length)));
+      const laneOffsets = laneCounts.map((_, index) =>
+        laneCounts.slice(0, index).reduce((sum, count) => sum + count, 0));
       columns.forEach((column, x) => column.forEach((part, y) => {
-        part.x = x * (variant % 2 ? 216 : 240);
-        part.y = top + y * (variant >= 2 ? 192 : 168);
-        part.rotation = ["fixedTemperature", "fixedHeatFlow"].includes(part.type) ? 90 : 270;
+        const laneIndex = lane(part);
+        const withinLane = column.slice(0, y).filter(other => lane(other) === laneIndex).length;
+        part.x = x * rankStep;
+        part.y = top + (laneOffsets[laneIndex] + withinLane) * nodeStep;
+        part.rotation = ["fixedTemperature", "fixedHeatFlow", "prescribedTemperature", "realConstant",
+          "waterSource", "weatherReader", "coolingCoil", "outside"].includes(part.type) ? 90 : 270;
       }));
       const byId = new Map(group.map(part => [part.id, part]));
       for (const wire of wires) {
         const source = byId.get(wire.from.id), target = byId.get(wire.to.id);
         if (!wire.branch || !source || !target || source.type !== "fixedHeatFlow") continue;
-        const x = target.x - 120, y = target.y + (variant >= 2 ? 192 : 168);
+        const x = target.x - 120, y = target.y + nodeStep;
         if (!group.some(part => part !== source && Math.abs(part.x - x) < 144 && Math.abs(part.y - y) < 96)) {
           source.x = x; source.y = y; source.rotation = 0;
         }
       }
-      top = Math.max(...group.map(part => part.y)) + 288;
+      top = Math.max(...group.map(part => part.y)) + nodeStep + 120;
     }
     const medium = parts.find(part => part.type === "medium"), volume = parts.find(part => part.type === "mixingVolume");
     if (medium && volume) {
@@ -142,20 +194,27 @@ const CircuitLayout = (() => {
     return parts;
   }
 
-  function evaluate(components, wires, preserveManual = false) {
+  function evaluate(components, wires, preserveManual = false, sizes = {}) {
     for (let i = 0; i < components.length; i++) {
       const a = components[i];
-      if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) return null;
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y) ||
+          Math.abs(a.x) > 1000000 || Math.abs(a.y) > 1000000) return null;
       for (let j = 0; j < i; j++) {
         const b = components[j];
         if (Math.abs(a.x - b.x) < 120 && Math.abs(a.y - b.y) < 72) return null;
       }
     }
-    const router = WireRouter.create(components, wires);
+    const metrics = metricsFor(components, sizes);
+    const strict = Object.keys(sizes).length > 0;
+    const router = WireRouter.create(components, wires, strict ? {
+      padding: Math.ceil(0.25 * metrics.unit / WireRouter.gridSize) * WireRouter.gridSize,
+      labels: Object.fromEntries(Object.entries(sizes).map(([id, size]) => [id, size.label]))
+    } : {});
     const routes = wires.map((wire, index) => {
       if (preserveManual && wire.route && !router.validManual(index, wire.route)) return null;
       const route = router.route(index);
-      return route && router.validManual(index, route) ? route : null;
+      return route && router.validManual(index, route) &&
+        (!strict || route.every(point => WireRouter.onGrid(point.x) && WireRouter.onGrid(point.y))) ? route : null;
     });
     if (routes.some(route => !route)) return null;
     const geometry = WireRouter.crossings(wires, routes);
@@ -183,16 +242,88 @@ const CircuitLayout = (() => {
     const backwards = directedEdges(components, wires).filter(([a, b]) => byId.get(a).x >= byId.get(b).x).length;
     const width = components.length ? Math.max(...components.map(part => part.x + 120)) - Math.min(...components.map(part => part.x)) : 0;
     const height = components.length ? Math.max(...components.map(part => part.y + 72)) - Math.min(...components.map(part => part.y)) : 0;
-    return {ambiguous: geometry.ambiguous, crossings, bends, shortSegments, length, overlap,
+    return {ambiguous: geometry.ambiguous, conflicts: geometry.conflicts,
+      conflictWeight: geometry.conflicts.reduce((sum, item) => sum + item.weight, 0),
+      routes, crossings, bends, shortSegments, length, overlap,
       score: bends * 90 + shortSegments * 36 + length + backwards * 600 + width * height / 10000};
   }
 
-  function optimize(components, originalWires) {
-    const original = evaluate(components, originalWires, true);
-    let best = original && {components, wires: originalWires, ...original, unchanged: true};
+  function better(a, b) {
+    if (!b) return true;
+    if (a.ambiguous !== b.ambiguous) return !a.ambiguous;
+    if (a.ambiguous && a.conflicts.length !== b.conflicts.length)
+      return a.conflicts.length < b.conflicts.length;
+    if (a.ambiguous && a.conflictWeight !== b.conflictWeight)
+      return a.conflictWeight < b.conflictWeight;
+    return a.crossings < b.crossings || (a.crossings === b.crossings &&
+      (a.overlap < b.overlap || (a.overlap === b.overlap && a.score < b.score)));
+  }
+
+  function reduceConflicts(components, wires, sizes = {}) {
+    let parts = components, quality = evaluate(parts, wires, false, sizes);
+    if (!quality || !quality.ambiguous) return quality && {components: parts, wires, ...quality};
+    let seed = 1234567;
+    const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const offsets = [-144, -96, -72, -48, 48, 72, 96, 144];
+    const betterConflict = (a, b) => a.conflicts.length < b.conflicts.length ||
+      (a.conflicts.length === b.conflicts.length && a.conflictWeight < b.conflictWeight);
+    const attempts = Math.min(1200, Math.max(100, Math.floor(24000 / wires.length)));
+    for (let attempt = 0; attempt < attempts && quality.ambiguous; attempt++) {
+      const conflict = quality.conflicts[Math.floor(random() * quality.conflicts.length)];
+      const wire = wires[conflict.wires[Math.floor(random() * 2)]];
+      const id = [wire.from.id, wire.to.id][Math.floor(random() * 2)];
+      const index = parts.findIndex(part => part.id === id);
+      const next = parts.map(part => ({...part}));
+      const offset = offsets[Math.floor(random() * offsets.length)];
+      if (random() < 0.5) next[index].x += offset;
+      else next[index].y += offset;
+      if (random() < 0.3) next[index].rotation = (next[index].rotation + 180) % 360;
+      const candidate = evaluate(next, wires, false, sizes);
+      if (candidate && betterConflict(candidate, quality)) { parts = next; quality = candidate; }
+    }
+
+    const parents = new Set(wires.filter(wire => wire.branch).map(wire => wire.branch.parent));
+    const shifts = [12, -12, 24, -24, 36, -36, 48, -48, 72, -72, 96, -96, 120, -120, 144, -144];
+    const adjusted = new Map(), router = WireRouter.create(parts, wires);
+    for (let attempt = 0; attempt < 20 && quality.ambiguous; attempt++) {
+      let best = null;
+      for (const index of new Set(quality.conflicts.flatMap(item => item.wires))) {
+        if (parents.has(index)) continue;
+        const route = quality.routes[index];
+        for (let segment = 0; segment < route.length - 1; segment++) for (const shift of shifts) {
+          const path = WireRouter.shiftSegment(route, segment, shift);
+          if (!path || !router.validManual(index, path)) continue;
+          const routes = quality.routes.slice();
+          routes[index] = path;
+          const geometry = WireRouter.crossings(wires, routes);
+          const candidate = {conflicts: geometry.conflicts,
+            conflictWeight: geometry.conflicts.reduce((sum, item) => sum + item.weight, 0)};
+          if (betterConflict(candidate, quality) && (!best || betterConflict(candidate, best)))
+            best = {...candidate, index, path};
+        }
+      }
+      if (!best) break;
+      adjusted.set(best.index, best.path);
+      const changed = wires.map((wire, index) => adjusted.has(index) ? {...wire, route: adjusted.get(index)} : wire);
+      const candidate = evaluate(parts, changed, true, sizes);
+      if (!candidate) break;
+      wires = changed; quality = candidate;
+    }
+    return {components: parts, wires, ...quality};
+  }
+
+  function optimize(components, originalWires, sizes = {}, viewport = null) {
+    const original = evaluate(components, originalWires, true, sizes);
+    let unchanged = true;
+    if (original && Object.keys(sizes).length) {
+      const current = WireRouter.create(components, originalWires);
+      unchanged = JSON.stringify(original.routes) ===
+        JSON.stringify(originalWires.map((_, index) => current.route(index)));
+    }
+    let best = original && {components, wires: originalWires, ...original, unchanged};
     const count = 4;
     for (let variant = 0; variant < count; variant++) {
-      const parts = arrange(components, originalWires, variant);
+      const parts = arrange(components, originalWires, variant, sizes);
       const wires = originalWires.map(wire => {
         const copy = {...wire};
         if (wire.branch) copy.branch = {...wire.branch};
@@ -220,27 +351,35 @@ const CircuitLayout = (() => {
         const port = WireRouter.port(source, "p");
         const nearest = WireRouter.nearest(parent, port);
         if (!nearest) continue;
-        const x = source.x + WireRouter.snap(nearest.x - port.x);
-        const y = source.y + WireRouter.snap(nearest.y - port.y);
+        const x = source.x + (port.dx === 0 ? WireRouter.snap(nearest.point.x - port.x) : 0);
+        const y = source.y + (port.dy === 0 ? WireRouter.snap(nearest.point.y - port.y) : 0);
         if (!parts.some(part => part !== source && Math.abs(part.x - x) < 120 &&
             Math.abs(part.y - y) < 72)) {
           source.x = x; source.y = y;
         }
         wire.branch.fraction = Math.max(0.000001, Math.min(0.999999, nearest.fraction));
       }
-      const quality = evaluate(parts, wires);
+      const quality = evaluate(parts, wires, false, sizes);
       if (!quality) continue;
-      if (original && ((!original.ambiguous && quality.ambiguous) ||
-          quality.crossings > original.crossings)) continue;
-      if (!best || Number(quality.ambiguous) < Number(best.ambiguous) ||
-          (quality.ambiguous === best.ambiguous &&
-            (quality.crossings < best.crossings ||
-             (quality.crossings === best.crossings &&
-               (quality.overlap < best.overlap ||
-                (quality.overlap === best.overlap && quality.score < best.score))))))
+      if (original && !original.ambiguous &&
+          (quality.ambiguous || quality.crossings > original.crossings)) continue;
+      if (better(quality, best))
         best = {components: parts, wires, ...quality, unchanged: false};
     }
+    if (!best || best.ambiguous) for (let variant = 0; variant < count; variant++) {
+      const parts = arrange(components, originalWires, variant, sizes);
+      const wires = originalWires.map(wire => {
+        const copy = {...wire};
+        if (wire.branch) copy.branch = {...wire.branch};
+        delete copy.route;
+        return copy;
+      });
+      const candidate = reduceConflicts(parts, wires, sizes);
+      if (candidate && better(candidate, best)) best = {...candidate, unchanged: false};
+      if (best && !best.ambiguous) break;
+    }
+    if (best && viewport) best.view = viewportFor(best.components, best.routes, sizes, viewport);
     return best;
   }
-  return {arrange, optimize};
+  return {arrange, optimize, metricsFor, viewportFor};
 })();

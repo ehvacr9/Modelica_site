@@ -69,7 +69,17 @@ test("generates air ports and a two-port temperature sensor without mixing conne
   model.wires[0].to = {id:"sensor",port:"p"};
   model.components[1].nPorts = 1;
   fails(() => CircuitEngine.generate(model));
-  for (const invalid of [-1, 3, 1.5, "2"]) {
+  model.components[1].nPorts = 3;
+  model.components.push({id:"sensor2",type:"temperatureSensor",value:0.65});
+  model.wires.push({from:{id:"room",port:"fluid3"},to:{id:"sensor2",port:"p"}});
+  model.wires.push({from:{id:"sensor2",port:"n"},to:{id:"room",port:"fluid1"}});
+  const threePorts = CircuitEngine.generate(model, true);
+  assert(threePorts.includes("nPorts=3,") &&
+    threePorts.includes("connect(room.ports[3], sensor2.port_a);"), "第三個端口應產生有效連線");
+  model.wires.pop();
+  model.wires.pop();
+  model.components.pop();
+  for (const invalid of [-1, 4, 1.5, "2"]) {
     model.components[1].nPorts = invalid;
     fails(() => CircuitEngine.generate(model));
   }

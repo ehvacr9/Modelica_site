@@ -71,6 +71,8 @@ let pending = null;
 let revision = 0;
 let noticeTimer;
 let simulationResult = null;
+const layoutUndo = [], layoutRedo = [];
+let layoutAnimations = [], layoutOverlay = null;
 let selectedVariables = new Set();
 let variableSort = null;
 const curvePalette = ["#607bf3", "#e36a4a", "#27977c", "#a05cc5", "#c48a22", "#397da8"];
@@ -82,6 +84,7 @@ let moduleOperation = false;
 let simulationController = null;
 const positionLimit = 1000000;
 const view = {x: 0, y: 0, scale: 1};
+let symbolSequence = 0;
 
 function notify(text, error = false) {
   const box = $("message");
@@ -173,6 +176,7 @@ wireTabs(primaryTabs);
 wireTabs(viewTabs);
 
 function updateView() {
+  stopLayoutAnimation();
   $("canvas-world").style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
   $("zoom-level").textContent = `${Number((view.scale * 100).toPrecision(3))}%`;
   $("canvas").style.backgroundSize = `${WireRouter.gridSize * view.scale}px ${WireRouter.gridSize * view.scale}px`;
@@ -196,23 +200,20 @@ function zoomAt(scale, x, y) {
 
 function fitView() {
   const canvas = $("canvas");
-  if (!model.components.length) {
-    view.x = 0; view.y = 0; view.scale = 1;
-  } else {
-    const router = WireRouter.create(model.components, model.wires);
-    const routePoints = model.wires.flatMap((wire, index) =>
-      (wire.route && router.validManual(index, wire.route) ? wire.route : router.route(index)) || []);
-    const minX = Math.min(...model.components.map(item => item.x), ...routePoints.map(point => point.x));
-    const minY = Math.min(...model.components.map(item => item.y), ...routePoints.map(point => point.y));
-    const maxX = Math.max(...model.components.map(item => item.x + 120), ...routePoints.map(point => point.x));
-    const maxY = Math.max(...model.components.map(item => item.y + 72), ...routePoints.map(point => point.y));
-    const margin = 30;
-    view.scale = Math.min(2, Math.max(0.00001, (canvas.clientWidth - 2 * margin) / (maxX - minX)),
-      Math.max(0.00001, (canvas.clientHeight - 2 * margin) / (maxY - minY)));
-    view.x = (canvas.clientWidth - (maxX - minX) * view.scale) / 2 - minX * view.scale;
-    view.y = (canvas.clientHeight - (maxY - minY) * view.scale) / 2 - minY * view.scale;
-  }
+  const router = WireRouter.create(model.components, model.wires);
+  const routes = model.wires.map((wire, index) =>
+    wire.route && router.validManual(index, wire.route) ? wire.route : router.route(index));
+  Object.assign(view, CircuitLayout.viewportFor(model.components, routes, nodeSizes(),
+    {width: canvas.clientWidth, height: canvas.clientHeight}));
   updateView();
+}
+
+function nodeSizes() {
+  return Object.fromEntries([...$("canvas-world").querySelectorAll(".node")].map(node => {
+    const label = node.querySelector(".node-label");
+    return [node.dataset.componentId, {width: node.offsetWidth, height: node.offsetHeight,
+      label: {width: label.offsetWidth, height: label.offsetHeight}}];
+  }));
 }
 
 function portPosition(endpoint) {
@@ -228,82 +229,101 @@ function symbol(type, rotation = 0) {
   svg.setAttribute("viewBox", "0 0 120 72");
   svg.setAttribute("aria-hidden", "true");
   svg.classList.add("symbol");
+  const gradientColors = {
+    mixingVolume: ["#e6e6e6", "#303030"],
+    outside: ["#e6e6e6", "#303030"],
+    waterSink: ["#e6e6e6", "#303030"],
+    waterSource: ["#aad5ff", "#000000"],
+    airFan: ["#aad5ff", "#000000"]
+  };
+  let gradientId;
+  if (gradientColors[type]) {
+    gradientId = `symbol-gradient-${++symbolSequence}`;
+    const defs = document.createElementNS(ns, "defs");
+    const gradient = document.createElementNS(ns, "radialGradient");
+    gradient.id = gradientId;
+    gradient.setAttribute("cx", "35%");
+    gradient.setAttribute("cy", "30%");
+    gradient.setAttribute("r", "75%");
+    gradientColors[type].forEach((color, index) => {
+      const stop = document.createElementNS(ns, "stop");
+      stop.setAttribute("offset", String(index));
+      stop.setAttribute("stop-color", color);
+      gradient.append(stop);
+    });
+    defs.append(gradient);
+    svg.append(defs);
+  }
   const group = document.createElementNS(ns, "g");
   group.setAttribute("transform", `translate(60 36) rotate(${symbolRotation}) translate(-60 -36)`);
   const shapes = {
     fixedTemperature: [
       {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-temperature"},
       {d: "M 42 46 V 59 M 42 52 L 51 46 M 42 52 L 51 59", className: "icon-detail"},
-      {d: "M 24 36 H 87 M 82 29 L 91 36 L 82 43 M 91 36 H 120", className: "icon-flow"}
+      {d: "M 24 36 H 80 M 76 29 L 85 36 L 76 43 M 85 36 H 96", className: "icon-flow"}
     ],
     thermalConductor: [
-      {d: "M 20 12 H 100 V 60 H 20 Z", className: "icon-conductor"},
-      {d: "M 0 36 H 20 M 20 12 V 60 M 100 12 V 60 M 100 36 H 120", className: "icon-detail"}
+      {d: "M 24 12 H 96 V 60 H 24 Z", className: "icon-conductor"},
+      {d: "M 24 12 V 60 M 96 12 V 60", className: "icon-detail"}
     ],
     mixingVolume: [
-      {d: "M 0 36 H 29 M 48 62 V 72 M 72 62 V 72", className: "icon-detail"},
-      {d: "M 29 36 A 31 28 0 1 0 91 36 A 31 28 0 1 0 29 36 Z", className: "icon-dark"},
+      {d: "M 36 36 C 36 20 46 12 60 12 C 72 12 82 18 84 24 V 48 C 82 54 72 60 60 60 C 46 60 36 52 36 36 Z", className: "icon-dark"},
       {d: "M 40 39 C 46 33 53 45 60 39 S 74 33 80 39", className: "icon-light-line"}
     ],
     fixedHeatFlow: [
-      {d: "M 0 24 H 82 M 0 48 H 82", className: "icon-flow"},
-      {d: "M 76 17 L 88 24 L 76 31 Z M 76 41 L 88 48 L 76 55 Z M 94 14 H 108 V 58 H 94 Z", className: "icon-terminal"},
-      {d: "M 108 36 H 120", className: "icon-flow"}
+      {d: "M 24 24 H 72 M 24 48 H 72", className: "icon-flow"},
+      {d: "M 66 17 L 78 24 L 66 31 Z M 66 41 L 78 48 L 66 55 Z M 82 14 H 96 V 58 H 82 Z", className: "icon-terminal"}
     ],
     prescribedTemperature: [
       {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-temperature"},
-      {d: "M 0 36 H 24 M 96 36 H 120 M 44 24 V 48 M 44 36 L 56 24 M 44 36 L 56 48", className: "icon-detail"}
+      {d: "M 44 24 V 48 M 44 36 L 56 24 M 44 36 L 56 48", className: "icon-detail"}
     ],
     realConstant: [
       {d: "M 24 8 H 96 V 64 H 24 Z", className: "icon-control"},
-      {d: "M 96 36 H 120 M 38 48 V 20 M 38 48 H 82 M 44 30 H 76", className: "icon-control-line"}
+      {d: "M 38 48 V 20 M 38 48 H 82 M 44 30 H 76", className: "icon-control-line"}
     ],
     temperatureSensor: [
-      {d: "M 0 36 H 120", className: "icon-pipe"},
-      {d: "M 60 0 V 14 M 54 14 H 66 V 37 A 9 9 0 1 1 54 37 Z", className: "icon-sensor"},
+      {d: "M 24 36 H 96", className: "icon-pipe"},
+      {d: "M 54 0 H 66 V 37 A 9 9 0 1 1 54 37 Z", className: "icon-sensor"},
       {d: "M 44 20 H 51 M 44 27 H 51", className: "icon-detail"}
     ],
     airFan: [
-      {d:"M 0 29 H 120 V 43 H 0 Z",className:"icon-pipe-body"},
-      {d:"M 60 8 V 0",className:"icon-detail"},
-      {d:"M 32 36 A 28 28 0 1 0 88 36 A 28 28 0 1 0 32 36 Z",className:"icon-fan"},
+      {d:"M 24 29 H 96 V 43 H 24 Z",className:"icon-pipe-body"},
+      {d:"M 24 36 A 36 36 0 1 0 96 36 A 36 36 0 1 0 24 36 Z",className:"icon-fan"},
       {d:"M 50 19 L 76 36 L 50 53 Z",className:"icon-white"}
     ],
     heatRecovery: [
-      {d:"M 20 7 H 100 V 65 H 20 Z",className:"icon-exchanger"},
-      {d:"M 0 24 H 120 M 0 48 H 120",className:"icon-light-line"},
-      {d:"M 42 29 L 60 39 L 78 29 M 42 43 L 60 33 L 78 43",className:"icon-light-line"}
+      {d:"M 24 7 H 96 V 65 H 24 Z",className:"icon-exchanger"},
+      {d:"M 24 24 H 96 M 24 48 H 96",className:"icon-light-line"},
+      {d:"M 45 20 L 51 24 L 45 28 M 75 44 L 69 48 L 75 52",className:"icon-light-line"}
     ],
     coolingCoil: [
-      {d:"M 20 7 H 100 V 65 H 20 Z",className:"icon-exchanger"},
-      {d:"M 0 24 H 120",className:"icon-cold-line"},
-      {d:"M 0 48 H 120",className:"icon-air-line"},
-      {d:"M 38 12 V 60 M 60 12 V 60 M 82 12 V 60",className:"icon-light-line"}
+      {d:"M 24 7 H 96 V 65 H 24 Z",className:"icon-exchanger"},
+      {d:"M 24 24 H 96",className:"icon-cold-line"},
+      {d:"M 24 48 H 96",className:"icon-air-line"},
+      {d:"M 38 12 V 60 M 60 12 V 60 M 82 12 V 60",className:"icon-light-line"},
+      {d:"M 45 20 L 51 24 L 45 28",className:"icon-cold-line"},
+      {d:"M 75 44 L 69 48 L 75 52",className:"icon-air-line"}
     ],
     outside: [
-      {d:"M 0 36 H 30 M 90 36 H 120 M 60 0 V 9",className:"icon-detail"},
-      {d:"M 30 36 A 30 27 0 1 0 90 36 A 30 27 0 1 0 30 36 Z",className:"icon-dark"},
+      {d:"M 84 36 C 84 20 74 12 60 12 C 48 12 38 18 36 24 V 48 C 38 54 48 60 60 60 C 74 60 84 52 84 36 Z",className:"icon-dark"},
       {d:"M 40 36 C 47 28 54 44 61 36 S 74 28 80 36",className:"icon-light-line"}
     ],
     waterSource: [
-      {d:"M 0 36 H 30 M 90 36 H 120",className:"icon-control-line"},
-      {d:"M 30 36 A 30 27 0 1 0 90 36 A 30 27 0 1 0 30 36 Z",className:"icon-control"},
-      {d:"M 43 20 L 77 36 L 43 52 Z",className:"icon-blue"}
+      {d:"M 24 36 A 36 36 0 1 0 96 36 A 36 36 0 1 0 24 36 Z",className:"icon-control"},
+      {d:"M 43 20 L 77 36 L 43 52 Z",className:"icon-white"}
     ],
     waterSink: [
-      {d:"M 90 36 H 120",className:"icon-detail"},
-      {d:"M 30 36 A 30 27 0 1 0 90 36 A 30 27 0 1 0 30 36 Z",className:"icon-dark"},
+      {d:"M 24 36 A 36 36 0 1 0 96 36 A 36 36 0 1 0 24 36 Z",className:"icon-dark"},
       {d:"M 48 24 V 48 M 48 30 H 64 Q 70 30 70 36 Q 70 42 64 42 H 48",className:"icon-light-line"}
     ],
     weatherReader: [
-      {d:"M 20 7 H 100 V 65 H 20 Z",className:"icon-weather"},
+      {d:"M 24 7 H 96 V 65 H 24 Z",className:"icon-weather"},
       {d:"M 35 23 A 10 10 0 1 0 55 23 A 10 10 0 1 0 35 23 Z",className:"icon-sun"},
-      {d:"M 36 48 Q 27 47 30 38 Q 32 31 42 33 Q 48 22 60 28 Q 68 25 74 33 Q 87 32 88 41 Q 88 48 79 48 Z",className:"icon-cloud"},
-      {d:"M 100 36 H 120",className:"icon-detail"}
+      {d:"M 36 48 Q 27 47 30 38 Q 32 31 42 33 Q 48 22 60 28 Q 68 25 74 33 Q 87 32 88 41 Q 88 48 79 48 Z",className:"icon-cloud"}
     ],
     weatherBus: [
-      {d:"M 0 36 H 20 M 100 36 H 120",className:"icon-detail"},
-      {d:"M 20 20 H 100 L 95 52 H 25 Z",className:"icon-bus"},
+      {d:"M 24 36 L 28 20 H 92 L 96 36 L 92 52 H 28 Z",className:"icon-bus"},
       {d:"M 35 29 H 37 M 59 29 H 61 M 83 29 H 85 M 47 42 H 49 M 71 42 H 73",className:"icon-bus-dots"}
     ],
     medium: [
@@ -321,6 +341,8 @@ function symbol(type, rotation = 0) {
     const path = document.createElementNS(ns, "path");
     path.setAttribute("d", d);
     path.setAttribute("class", className);
+    if (gradientId && ["icon-dark", "icon-fan", "icon-control"].includes(className))
+      path.style.fill = `url(#${gradientId})`;
     group.append(path);
   }
   svg.append(group);
@@ -378,6 +400,10 @@ function drawWires() {
     return data;
   }
   const hitGroups = [];
+  const wireDomain = wire => {
+    const part = model.components.find(item => item.id === wire.from.id);
+    return CircuitEngine.connectorDomain(part.type, wire.from.port);
+  };
   for (const [index, wire] of model.wires.entries()) {
     const a = portPosition(wire.from), b = portPosition(wire.to);
     if (!a || !b) continue;
@@ -391,7 +417,7 @@ function drawWires() {
     const middle = WireRouter.snap((a.x + end.x) / 2);
     const route = points || [a, {x: middle, y: a.y}, {x: middle, y: end.y}, end];
     path.setAttribute("d", pathData(route, index));
-    path.setAttribute("class", points ? "wire" : "wire wire-unrouted");
+    path.setAttribute("class", `wire wire-domain-${wireDomain(wire)}${points ? "" : " wire-unrouted"}`);
     const title = document.createElementNS(ns, "title");
     title.textContent = "拖曳線段調整位置；點擊後確認是否刪除連線";
     path.append(title);
@@ -562,7 +588,7 @@ function drawWires() {
       for (const className of ["wire-bridge-halo", "wire-bridge"]) {
         const bridge = document.createElementNS(ns, "path");
         bridge.setAttribute("d", data);
-        bridge.setAttribute("class", className);
+        bridge.setAttribute("class", `${className} wire-domain-${wireDomain(model.wires[wireIndex])}`);
         svg.append(bridge);
       }
     }
@@ -571,7 +597,7 @@ function drawWires() {
   for (const point of geometry.junctions) {
     const dot = document.createElementNS(ns, "circle");
     dot.setAttribute("cx", point.x); dot.setAttribute("cy", point.y); dot.setAttribute("r", "4");
-    dot.setAttribute("class", "wire-junction");
+    dot.setAttribute("class", `wire-junction wire-domain-${wireDomain(model.wires[point.wire])}`);
     svg.append(dot);
   }
   const warnings = [];
@@ -701,6 +727,7 @@ function makeNode(item) {
   const def = definitions[item.type];
   const node = document.createElement("div");
   node.className = "node" + (item.id === selected ? " selected" : "");
+  node.dataset.componentId = item.id;
   node.style.left = item.x + "px";
   node.style.top = item.y + "px";
   node.setAttribute("aria-label", `${def.name} ${item.id}`);
@@ -710,8 +737,7 @@ function makeNode(item) {
   const name = document.createElement("strong");
   name.textContent = item.id;
   const value = document.createElement("small");
-  if (def.parameter) value.textContent = `${Number(item.value.toPrecision(5))} ${def.unit}`;
-  else value.textContent = def.name;
+  value.textContent = CircuitEngine.componentAnnotation(model, item);
   if (item.type === "medium")
     value.textContent = `${Number((item.pDefault / 1000).toPrecision(4))} kPa · ${item.tDefault} K`;
   if (["medium", "waterMedium"].includes(item.type)) node.classList.add("node-medium");
@@ -724,6 +750,12 @@ function makeNode(item) {
     const position = WireRouter.port(item, port);
     button.style.left = `${position.x - item.x}px`;
     button.style.top = `${position.y - item.y}px`;
+    const direction = CircuitEngine.connectorDirection(item.type, port);
+    if (direction) {
+      button.dataset.direction = direction;
+      const angle = Math.atan2(position.dy, position.dx) * 180 / Math.PI;
+      button.style.setProperty("--port-angle", `${angle + (direction === "input" ? 180 : 0)}deg`);
+    }
     const connector = CircuitEngine.connectorName(item.type, port);
     const fullName = connector ? `${item.id}.${connector}` : item.id;
     button.title = fullName;
@@ -828,7 +860,12 @@ function renderProperties() {
   const kindLabel = document.createElement("label"); kindLabel.textContent = "Modelica 類型";
   const kind = document.createElement("div"); kind.className = "detail modelica-class";
   kind.textContent = def.modelicaClass; kind.title = def.modelicaClass;
-  container.append(label, detail, kindLabel, kind);
+  const infoButton = document.createElement("button");
+  infoButton.type = "button";
+  infoButton.className = "button subtle component-info-button";
+  infoButton.textContent = "元件說明";
+  infoButton.addEventListener("click", () => showComponentPreview(item.type));
+  container.append(infoButton, label, detail, kindLabel, kind);
   if (item.type === "medium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
@@ -898,7 +935,7 @@ function renderProperties() {
     label.textContent = "空氣流體端口數";
     const select = document.createElement("select");
     select.setAttribute("aria-label", label.textContent);
-    for (const count of [0, 1, 2]) {
+    for (const count of [0, 1, 2, 3]) {
       const option = document.createElement("option");
       option.value = String(count); option.textContent = String(count); select.append(option);
     }
@@ -906,7 +943,8 @@ function renderProperties() {
     select.addEventListener("change", () => {
       const count = Number(select.value);
       if (model.wires.some(wire => [wire.from, wire.to].some(end =>
-        end.id === item.id && ((end.port === "fluid1" && count < 1) || (end.port === "fluid2" && count < 2))))) {
+        end.id === item.id && ["fluid1", "fluid2", "fluid3"].indexOf(end.port) >= count &&
+        end.port.startsWith("fluid")))) {
         select.value = String(item.nPorts || 0);
         notify("請先移除要關閉的空氣端口上的連線。", true);
         return;
@@ -1062,31 +1100,31 @@ function system2Model() {
       component("weaBus", "weatherBus", 240, 0, {rotation:270}),
       component("TOut", "prescribedTemperature", 480, 0),
       component("theCon", "thermalConductor", 720, 0, {value:10000/30}),
-      component("vol", "mixingVolume", 1440, 0, {value:180, nPorts:2, mFlow:system2AirFlow}),
-      component("preHea", "fixedHeatFlow", 1200, -168, {value:1000, rotation:180}),
+      component("vol", "mixingVolume", 1440, 0, {value:180, nPorts:2, mFlow:system2AirFlow, rotation:0}),
+      component("preHea", "fixedHeatFlow", 960, -168, {value:1000, rotation:180}),
       component("out", "outside", 0, 360, {rotation:90}),
       component("hex", "heatRecovery", 240, 360, {value:system2AirFlow, effectiveness:0.8}),
       component("senTemHXOut", "temperatureSensor", 480, 360, {value:system2AirFlow}),
       component("cooCoi", "coolingCoil", 720, 360, {value:system2AirFlow, waterFlow:system2WaterFlow,
-        coolingCapacity:system2CoilLoad, waterTemperature:285.15, airTemperature:298.35, airHumidity:0.0135}),
+        coolingCapacity:system2CoilLoad, waterTemperature:285.15, airTemperature:298.35, airHumidity:0.0135, rotation:90}),
       component("senTemSupAir", "temperatureSensor", 960, 360, {value:system2AirFlow}),
       component("fan", "airFan", 1200, 360, {value:system2AirFlow}),
-      component("souWat", "waterSource", 480, 720, {value:285.15}),
-      component("sinWat", "waterSink", 960, 720),
+      component("souWat", "waterSource", 720, 720, {value:285.15}),
+      component("sinWat", "waterSink", 480, 600),
       component("mAir_flow", "realConstant", 1200, 168, {value:system2AirFlow, rotation:180}),
       component("mWat_flow", "realConstant", 480, 960, {value:system2WaterFlow, rotation:0})
     ],
     wires: [
       wire("weaDat","p","weaBus","p"),
-      {...wire("out","signal","weaDat","p"), branch:{parent:0,fraction:0.5},
-        route:[{x:60,y:432},{x:60,y:456},{x:180,y:456},{x:180,y:36}]},
+      {...wire("out","signal","weaDat","p"), branch:{parent:0,fraction:0.5}},
       wire("weaBus","n","TOut","n"), wire("TOut","p","theCon","p"),
       wire("theCon","n","vol","p"),
-      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:0.7}},
-      wire("fan","n","vol","fluid1"), wire("vol","fluid2","hex","fluid1"),
+      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:19/61}},
+      wire("fan","n","vol","fluid1"),
+      {...wire("vol","fluid2","hex","fluid1"),
+        route:[{x:1512,y:60},{x:1512,y:84},{x:396,y:84},{x:396,y:408},{x:336,y:408}]},
       wire("out","p","hex","p"), wire("out","n","hex","fluid2"),
-      {...wire("souWat","p","cooCoi","p"),
-        route:[{x:600,y:756},{x:636,y:756},{x:636,y:384},{x:720,y:384}]},
+      wire("souWat","p","cooCoi","p"),
       wire("cooCoi","n","sinWat","p"),
       wire("mAir_flow","p","fan","signal"), wire("mWat_flow","p","souWat","n"),
       wire("hex","n","senTemHXOut","p"), wire("senTemHXOut","n","cooCoi","fluid1"),
@@ -1612,17 +1650,22 @@ window.addEventListener("resize", () => {
   resizeSidebar(0);
   resizeInspector(0);
 });
-$("toggle-port-names").addEventListener("change", event => {
-  $("canvas-world").classList.toggle("show-port-names", event.target.checked);
-});
-$("canvas-world").classList.toggle("show-port-names", $("toggle-port-names").checked);
+for (const [id, className, invert] of [
+  ["toggle-component-names", "hide-component-names", true],
+  ["toggle-port-names", "show-port-names", false],
+  ["toggle-medium-links", "show-medium-links", false]
+]) {
+  const toggle = $(id);
+  const update = () => $("canvas-world").classList.toggle(className, invert ? !toggle.checked : toggle.checked);
+  toggle.addEventListener("change", update);
+  update();
+}
 
 const libraryGroups = new Map();
 for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "流體邊界", "感測器", "控制與訊號", "天氣資料", "介質"]) {
   const group = document.createElement("details"), summary = document.createElement("summary");
   group.className = "library-group";
   group.dataset.category = category;
-  group.open = category === "房間與熱傳";
   summary.textContent = category;
   group.append(summary);
   $("component-library").append(group);
@@ -1630,6 +1673,22 @@ for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設�
 }
 
 let previewComponent = null;
+function showComponentPreview(type) {
+  const def = definitions[type];
+  previewComponent = type;
+  const [image, description] = componentInfo[type];
+  $("component-heading").textContent = def.name;
+  $("component-class").textContent = def.modelicaClass;
+  $("component-description").textContent = description;
+  $("component-doc-link").href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
+  const thumbnail = $("component-thumbnail");
+  thumbnail.hidden = false;
+  $("component-image-error").hidden = true;
+  thumbnail.alt = `${def.name} 官方圖示`;
+  thumbnail.src = `https://build.openmodelica.org/Documentation/Icons/${image}.svg`;
+  $("component-dialog").showModal();
+}
+
 for (const [type, def] of Object.entries(definitions)) {
   const button = document.createElement("button");
   button.className = "library-item"; button.draggable = true; button.title = def.modelicaClass;
@@ -1639,20 +1698,7 @@ for (const [type, def] of Object.entries(definitions)) {
   name.textContent = def.name; className.textContent = def.modelicaClass.split(".").at(-1);
   text.append(name, className); button.append(icon, text);
   button.addEventListener("dragstart", event => event.dataTransfer.setData("text/plain", type));
-  button.addEventListener("click", () => {
-    previewComponent = type;
-    const [image, description] = componentInfo[type];
-    $("component-heading").textContent = def.name;
-    $("component-class").textContent = def.modelicaClass;
-    $("component-description").textContent = description;
-    $("component-doc-link").href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
-    const thumbnail = $("component-thumbnail");
-    thumbnail.hidden = false;
-    $("component-image-error").hidden = true;
-    thumbnail.alt = `${def.name} 官方圖示`;
-    thumbnail.src = `https://build.openmodelica.org/Documentation/Icons/${image}.svg`;
-    $("component-dialog").showModal();
-  });
+  button.addEventListener("click", () => showComponentPreview(type));
   libraryGroups.get(def.category).append(button);
 }
 $("component-thumbnail").addEventListener("error", () => {
@@ -1714,28 +1760,116 @@ for (const [id, factor] of [["zoom-in", 1.25], ["zoom-out", 1 / 1.25]]) {
   });
 }
 $("fit-view").addEventListener("click", fitView);
+
+function layoutSnapshot() {
+  return {
+    components: model.components.map(({id, type, x, y, rotation}) => ({id, type, x, y, rotation})),
+    wires: structuredClone(model.wires)
+  };
+}
+
+function restoreLayout(snapshot) {
+  const geometry = new Map(snapshot.components.map(part => [part.id, part]));
+  for (const part of model.components) {
+    const saved = geometry.get(part.id);
+    part.x = saved.x; part.y = saved.y;
+    if (saved.rotation === undefined) delete part.rotation;
+    else part.rotation = saved.rotation;
+  }
+  model.wires = structuredClone(snapshot.wires);
+  pending = null; $("wire-hint").textContent = "就緒";
+  render(); fitView();
+}
+
+function changeLayoutHistory(redo = false) {
+  const source = redo ? layoutRedo : layoutUndo, destination = redo ? layoutUndo : layoutRedo;
+  const entry = source.at(-1);
+  if (!entry) { notify(redo ? "沒有可重做的自動布局。" : "沒有可復原的自動布局。"); return; }
+  const expected = redo ? entry.before : entry.after;
+  if (entry.model !== model || JSON.stringify(layoutSnapshot()) !== JSON.stringify(expected)) {
+    layoutUndo.length = 0; layoutRedo.length = 0;
+    notify("畫布結構或線路已變更，無法安全復原自動布局；布局歷史已清除。", true);
+    return;
+  }
+  source.pop();
+  restoreLayout(redo ? entry.after : entry.before);
+  destination.push(entry);
+  notify(redo ? "已重做自動布局。" : "已復原自動布局。");
+}
+
+function animateLayout(oldPositions, oldWires, oldTransform) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      typeof $("canvas-world").animate !== "function") return;
+  const options = {duration: 250, easing: "ease-in-out"};
+  const world = $("canvas-world"), svg = $("wires");
+  layoutAnimations.push(world.animate([{transform: oldTransform}, {transform: world.style.transform}], options));
+  for (const node of world.querySelectorAll(".node")) {
+    const old = oldPositions.get(node.dataset.componentId);
+    if (!old) continue;
+    const part = model.components.find(item => item.id === node.dataset.componentId);
+    layoutAnimations.push(node.animate([{transform: `translate(${old.x - part.x}px, ${old.y - part.y}px)`},
+      {transform: "translate(0px, 0px)"}], options));
+  }
+  for (const child of svg.children) layoutAnimations.push(child.animate([{opacity: 0}, {opacity: 1}], options));
+  const previous = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  previous.style.pointerEvents = "none";
+  previous.setAttribute("aria-hidden", "true");
+  previous.append(...oldWires);
+  svg.append(previous);
+  layoutOverlay = previous;
+  layoutAnimations.push(previous.animate([{opacity: 1}, {opacity: 0}], options));
+  setTimeout(() => {
+    previous.remove();
+    if (layoutOverlay === previous) { layoutOverlay = null; layoutAnimations = []; }
+  }, options.duration + 50);
+}
+
+function stopLayoutAnimation() {
+  for (const animation of layoutAnimations) animation.cancel();
+  layoutAnimations = [];
+  if (layoutOverlay) layoutOverlay.remove();
+  layoutOverlay = null;
+}
+
+$("canvas").addEventListener("pointerdown", stopLayoutAnimation, true);
+
 function optimizeLayout() {
   if (!model.components.length) { notify("請先新增元件再優化布局。"); return; }
   if (model.wires.some(wire => wire.route) &&
       !confirm("優化布局可能重新排列元件並取代手動線路位置，確定繼續？")) return;
-  const layout = CircuitLayout.optimize(model.components, model.wires);
+  const before = layoutSnapshot();
+  const oldPositions = new Map(model.components.map(part => [part.id, {x: part.x, y: part.y}]));
+  const oldWires = [...$("wires").querySelectorAll(":scope > .wire, :scope > .medium-link, :scope > circle")]
+    .map(child => child.cloneNode(true));
+  const oldTransform = getComputedStyle($("canvas-world")).transform;
+  const canvas = $("canvas");
+  const layout = CircuitLayout.optimize(model.components, model.wires, nodeSizes(),
+    {width: canvas.clientWidth, height: canvas.clientHeight});
   if (!layout) {
     notify("無法為此模型找到完整的自動線路；原布局及手動線路未變更。", true);
     return;
   }
   if (layout.unchanged) {
     fitView();
-    notify("目前布局已整理；未找到更合適的分層與繞線方式。");
+    notify(layout.ambiguous ? "目前無法找到更清楚的布局；請依畫布警告手動調整線路。" :
+      "目前布局已整理；未找到更合適的分層與繞線方式。", layout.ambiguous);
+    return;
+  }
+  if (layout.ambiguous) {
+    notify("無法找到不重疊的正交線路；原布局及手動線路未變更，請調整元件後重試。", true);
     return;
   }
   const {components, wires} = layout;
-  const router = WireRouter.create(components, wires);
-  const routes = wires.map((wire, index) => router.route(index));
+  const routes = layout.routes;
   const ambiguous = WireRouter.crossings(wires, routes).ambiguous;
   model.components = components;
-  model.wires = wires;
+  model.wires = wires.map((wire, index) => ({...wire, route: routes[index].map(point => ({...point}))}));
   pending = null; $("wire-hint").textContent = "就緒";
-  render(); fitView();
+  render(); Object.assign(view, layout.view); updateView();
+  layoutUndo.push({model, before, after: layoutSnapshot()});
+  if (layoutUndo.length > 50) layoutUndo.shift();
+  layoutRedo.length = 0;
+  animateLayout(oldPositions, oldWires, oldTransform);
   notify(ambiguous ? "布局已更新；部分線路重疊或交叉位置過近，請依畫布警告手動調整。" :
     "布局已更新；模型連接與模擬結果保持不變。", ambiguous);
 }
@@ -1768,10 +1902,17 @@ document.addEventListener("pointerdown", event => {
 }, true);
 document.addEventListener("keydown", event => {
   if (simulationController) return;
+  const editable = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) ||
+    document.activeElement.isContentEditable;
+  const canvasActive = !$("modeling").hidden && !$("model-view").hidden && !document.querySelector("dialog[open]");
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !editable && canvasActive &&
+      (event.key.toLowerCase() === "z" || (!event.shiftKey && event.key.toLowerCase() === "y"))) {
+    event.preventDefault();
+    changeLayoutHistory(event.shiftKey || event.key.toLowerCase() === "y");
+    return;
+  }
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a" &&
-      !event.altKey && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) &&
-      !document.activeElement.isContentEditable && !$("modeling").hidden && !$("model-view").hidden &&
-      !document.querySelector("dialog[open]")) {
+      !event.altKey && !editable && canvasActive) {
     event.preventDefault();
     optimizeLayout();
     return;
