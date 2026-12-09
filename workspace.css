@@ -411,6 +411,12 @@ h3 { font-size: 14px; margin: 9px 0; }
 }
 .node .port.domain-heat::before { background: #bf0000; border-color: #bf0000; border-radius: 0; }
 .node .port.domain-weather::before { background: #ffcc33; border-color: #a97900; border-radius: 0; }
+.node .port.port-add::before {
+  content: "+"; display: flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; background: #fff; border-color: #00a86b;
+  color: #007f51; font: bold 12px/1 sans-serif;
+}
+.node .port.port-add.domain-water::before { border-color: #007fff; color: #00007f; }
 .node .port.domain-signal::before {
   background: #00007f; border: 0; border-radius: 0; clip-path: polygon(0 0, 100% 50%, 0 100%);
   transform: translate(-50%, -50%) rotate(var(--port-angle));
@@ -450,6 +456,11 @@ h3 { font-size: 14px; margin: 9px 0; }
 }
 .modelica-class { overflow-wrap: anywhere; }
 .component-info-button { width: 100%; }
+.property-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
+.property-tabs button { border: 1px solid #c8c8c8; border-radius: 4px; background: #fff; padding: 5px 7px; color: #444; font-size: 11px; }
+.property-tabs button[aria-selected="true"] { border-color: #0876c9; background: #eaf5fc; color: #005a9e; }
+.property-tabs button:focus-visible { outline: 2px solid #0876c9; outline-offset: 1px; }
+.property-group-empty { margin-top: 10px; color: #66778d; font-size: 11px; }
 .workspace-panel { border-top-color: #d8d8d8; margin-top: 15px; padding-top: 13px; }
 .workspace-table-wrap { height: 240px; max-height: none; border-color: #d8d8d8; border-radius: 6px; }
 .workspace-height-resizer { height: 16px; cursor: row-resize; touch-action: none; }

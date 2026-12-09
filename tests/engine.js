@@ -22,6 +22,263 @@ test("validates connections", () => {
   fails(() => CircuitEngine.generate({components: [{id:"old", type:"resistor", value:100}],
     wires: [], stopTime:1}));
 });
+test("rejects reserved Modelica identifiers", () => {
+  for (const id of ["model", "end", "true", "parameter"]) {
+    fails(() => CircuitEngine.generate({components:[{id, type:"fixedHeatFlow", value:1}], wires:[], stopTime:1}));
+  }
+});
+test("validates and emits numeric expressions and model parameter references", () => {
+  const model = {components:[
+    {id:"MediumA",type:"medium",pDefault:101325,tDefault:293.15,xWater:"humidity"},
+    {id:"vol",type:"mixingVolume",value:180,mFlow:0.65},
+    {id:"heat",type:"fixedHeatFlow",value:1000},
+    {id:"con",type:"thermalConductor",value:"10000/30"},
+    {id:"sensor",type:"temperatureSensor",value:"mA_flow_nominal"},
+    {id:"hex",type:"heatRecovery",value:"mA_flow_nominal",effectiveness:"eps"}
+  ],wires:[],stopTime:1,parameters:{humidity:0.01,eps:"4/5"}};
+  const code = CircuitEngine.generate(model);
+  assert(code.includes("parameter Real eps=4/5;") && code.includes("con(G=10000/30)") &&
+    code.includes("m_flow_nominal=mA_flow_nominal") && code.includes("eps=eps") &&
+    code.includes("X_default={humidity, 1-(humidity)}"), "表達式或模型參數遺失");
+  assert(CircuitEngine.evaluateParameter(model, "-2^2 + 2^3") === 4, "運算優先順序錯誤");
+  for (const expression of ["unknown", "1/0", "1; end injected", "1 +", "system.x", "eps(1)", "2*-1", "2^3^2"]) {
+    model.components[3].value = expression;
+    fails(() => CircuitEngine.generate(model));
+  }
+  model.components[3].value = 1;
+  model.components[1].mFlow = "mA_flow_nominal";
+  fails(() => CircuitEngine.generate(model));
+  model.components[1].mFlow = 0.65;
+  model.parameters.eps = "other";
+  model.parameters.other = "eps";
+  fails(() => CircuitEngine.generate(model));
+  model.parameters = {vol:1};
+  fails(() => CircuitEngine.generate(model));
+});
+test("supports an explicit room heat gain parameter without changing the source value", () => {
+  const heat = {id:"preHea",type:"fixedHeatFlow",value:1000};
+  const model = {components:[
+    {id:"air",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},
+    {id:"room",type:"mixingVolume",value:180}, heat
+  ],wires:[],stopTime:1};
+  assert(CircuitEngine.generate(model).includes("preHea(Q_flow=QRooInt_flow)") &&
+    CircuitEngine.generate(model).includes("QRooInt_flow=1000"), "既有自動熱增益參數應保持不變");
+  model.parameters = {QRooInt_flow:"500+1000"};
+  let code = CircuitEngine.generate(model);
+  assert(code.includes("parameter Real QRooInt_flow=500+1000;") &&
+    !code.includes("HeatFlowRate QRooInt_flow=") && code.includes("preHea(Q_flow=1000)"),
+    "明確定義的參數不得覆寫元件未綁定的值或重複宣告");
+  heat.value = "QRooInt_flow";
+  code = CircuitEngine.generate(model);
+  assert(code.includes("preHea(Q_flow=QRooInt_flow)") &&
+    CircuitEngine.evaluateParameter(model, heat.value) === 1500, "熱源未綁定明確定義的參數");
+  model.parameters.QRooInt_flow = "QRooInt_flow";
+  fails(() => CircuitEngine.generate(model));
+  delete model.parameters;
+  fails(() => CircuitEngine.generate(model));
+});
+test("supports an explicit nominal air flow parameter without overriding an unbound room", () => {
+  const room = {id:"room",type:"mixingVolume",value:180,mFlow:0.6};
+  const model = {components:[
+    {id:"air",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01}, room,
+    {id:"setpoint",type:"realConstant",value:0.6}
+  ],wires:[],stopTime:1};
+  assert(CircuitEngine.generate(model).includes("MassFlowRate mA_flow_nominal=0.6"),
+    "原有自動額定流率應保持不變");
+  model.parameters = {mA_flow_nominal:"0.3*2"};
+  let code = CircuitEngine.generate(model);
+  assert(code.includes("parameter Real mA_flow_nominal=0.3*2;") &&
+    !code.includes("MassFlowRate mA_flow_nominal=") && code.includes("m_flow_nominal=0.6,"),
+    "明確定義的參數不得覆寫尚未綁定的房間流率或重複宣告");
+  delete room.mFlow;
+  assert(CircuitEngine.generate(model).includes("m_flow_nominal=V*1.2*6/3600,"),
+    "留空時房間流率仍應依體積計算");
+  room.mFlow = "mA_flow_nominal";
+  model.components[2].value = "mA_flow_nominal";
+  code = CircuitEngine.generate(model);
+  assert(code.includes("m_flow_nominal=mA_flow_nominal,") &&
+    code.includes("setpoint(k=mA_flow_nominal)"), "房間與控制訊號未綁定額定流率");
+  model.parameters.mA_flow_nominal = -1;
+  fails(() => CircuitEngine.generate(model));
+  model.parameters.mA_flow_nominal = "mA_flow_nominal";
+  fails(() => CircuitEngine.generate(model));
+  delete model.parameters;
+  fails(() => CircuitEngine.generate(model));
+});
+test("supports an explicit room volume without changing unbound volume or derived flow", () => {
+  const room = {id:"room",type:"mixingVolume",value:180};
+  const model = {components:[
+    {id:"air",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01}, room
+  ],wires:[],stopTime:1};
+  assert(CircuitEngine.generate(model).includes("Volume V=180") &&
+    CircuitEngine.generate(model).includes("mA_flow_nominal=V*1.2*6/3600"), "既有預設應保持不變");
+  model.parameters = {V:200};
+  let code = CircuitEngine.generate(model);
+  assert(code.includes("parameter Real V=200;") && !code.includes("Volume V=") &&
+    code.includes("mA_flow_nominal=180*1.2*6/3600") && code.includes("V=180,") &&
+    CircuitEngine.componentAnnotation(model, room) === "V=180" &&
+    Math.abs(CircuitEngine.evaluateParameter(model, "mA_flow_nominal") - 0.36) < 1e-12,
+    "明確參數不得改變尚未綁定的房間體積或推導流率");
+  room.value = "V";
+  code = CircuitEngine.generate(model);
+  assert(code.includes("mA_flow_nominal=(V)*1.2*6/3600") && code.includes("V=V,") &&
+    CircuitEngine.componentAnnotation(model, room) === "V=V" &&
+    Math.abs(CircuitEngine.evaluateParameter(model, "mA_flow_nominal") - 0.4) < 1e-12,
+    "綁定的房間體積及推導流率不正確");
+  model.parameters.mA_flow_nominal = 0.8;
+  assert(CircuitEngine.generate(model).includes("m_flow_nominal=(V)*1.2*6/3600,"),
+    "未綁定的房間流率仍應依房間體積推導");
+  model.parameters.V = -1;
+  fails(() => CircuitEngine.generate(model));
+  model.parameters.V = "V";
+  fails(() => CircuitEngine.generate(model));
+  delete model.parameters;
+  fails(() => CircuitEngine.generate(model));
+});
+test("evaluates supported scalar Modelica functions and constants safely", () => {
+  const model = {components:[{id:"heat",type:"fixedHeatFlow",value:"max(abs(-4), sqrt(9))+sin(Modelica.Constants.pi/2)"}],
+    wires:[],stopTime:1,parameters:{offset:"log(Modelica.Constants.e)"}};
+  assert(CircuitEngine.generate(model).includes("Q_flow=max(abs(-4), sqrt(9))+sin(Modelica.Constants.pi/2)") &&
+    CircuitEngine.evaluateParameter(model, "max(offset, atan2(0, 1))+min(2, 3)") === 3,
+    "函式、標準常數或巢狀參數計算不正確");
+  for (const expression of ["sqrt(-1)", "log(0)", "min(1/0, 2)", "1/(1/0)",
+    "sin()", "min(1)", "max(1,2,3)", "sin(1,)", "sqrt(1); end injected",
+    "unknown(1)", "Modelica.Constants.small", "Modelica.Math.sin(1)"]) {
+    model.components[0].value = expression;
+    fails(() => CircuitEngine.generate(model));
+  }
+  model.components[0].value = "sin(1)";
+  model.parameters = {sin:1};
+  fails(() => CircuitEngine.generate(model));
+  model.parameters = {Modelica:1};
+  model.components[0].value = "Modelica.Constants.pi";
+  fails(() => CircuitEngine.generate(model));
+});
+test("generates editable nominal and initialization settings and rejects invalid values", () => {
+  const model = {components:[
+    {id:"air",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},
+    {id:"room",type:"mixingVolume",value:180,mSenFac:4,energyDynamics:"SteadyStateInitial"},
+    {id:"hex",type:"heatRecovery",value:0.65,effectiveness:0.8,secondAirFlow:0.7,dp1:300,dp2:100}
+  ],wires:[],stopTime:1};
+  const code = CircuitEngine.generate(model);
+  assert(code.includes("energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyStateInitial") &&
+    code.includes("mSenFac=4") && code.includes("m2_flow_nominal=0.7, dp1_nominal=300, dp2_nominal=100"),
+    "可編輯設定未產生");
+  assert(!code.includes("T_start=") && !code.includes("p_start="), "未指定時應使用介質預設");
+  Object.assign(model.components[1], {startTemperature:"273.15+25", startPressure:101000});
+  const initialized = CircuitEngine.generate(JSON.parse(JSON.stringify(model)));
+  assert(initialized.includes("T_start=273.15+25, p_start=101000"), "初始條件或 JSON 往返遺失");
+  model.components[1].startTemperature = "0/0";
+  fails(() => CircuitEngine.generate(model));
+  delete model.components[1].startTemperature;
+  model.components[1].startPressure = -1;
+  fails(() => CircuitEngine.generate(model));
+  delete model.components[1].startPressure;
+  model.components[1].energyDynamics = "bad); injected";
+  fails(() => CircuitEngine.generate(model));
+  model.components[1].energyDynamics = "FixedInitial";
+  model.components[2].dp1 = -1;
+  fails(() => CircuitEngine.generate(model));
+});
+test("weather reader settings preserve defaults and safely configure data sources and resource paths", () => {
+  const part = {id:"weather",type:"weatherReader",value:303.15};
+  const model = {components:[part],wires:[],stopTime:1};
+  const original = CircuitEngine.generate(model);
+  assert(original.includes("pAtmSou=Buildings.BoundaryConditions.Types.DataSource.Parameter") &&
+    original.includes(CircuitEngine.defaultWeatherFile) && !original.includes(", pAtm="), "舊模型預設應保持不變");
+  Object.assign(part, {pressureSource:"File",dryBulbSource:"File",atmosphericPressure:"100000+1000",
+    weatherFile:"modelica://Buildings/Resources/weatherdata/DRYCOLD.mos"});
+  const code = CircuitEngine.generate(model);
+  assert(code.includes("pAtmSou=Buildings.BoundaryConditions.Types.DataSource.File") &&
+    code.includes("TDryBulSou=Buildings.BoundaryConditions.Types.DataSource.File") &&
+    code.includes("pAtm=100000+1000") && code.includes(part.weatherFile), "天氣設定未產生");
+  for (const file of ['modelica://Buildings/Resources/weatherdata/../bad.mos',
+    'modelica://Buildings/Resources/weatherdata/a"); injected("x.mos', 'https://example.com/a.mos', 42]) {
+    part.weatherFile = file;
+    fails(() => CircuitEngine.generate(model));
+  }
+  delete part.weatherFile;
+  part.dryBulbSource = "Invalid";
+  fails(() => CircuitEngine.generate(model));
+  part.dryBulbSource = "Parameter";
+  part.atmosphericPressure = 0;
+  fails(() => CircuitEngine.generate(model));
+});
+test("weather input sources expose conditional ports and require signal connections", () => {
+  const reader = {id:"weather",type:"weatherReader",value:303.15,pressureSource:"Input",dryBulbSource:"Input"};
+  const model = {components:[reader,{id:"pressure",type:"realConstant",value:101325},
+    {id:"temperature",type:"realConstant",value:295}],wires:[
+      {from:{id:"pressure",port:"p"},to:{id:"weather",port:"pressure"}},
+      {from:{id:"temperature",port:"p"},to:{id:"weather",port:"temperature"}}
+    ],stopTime:1};
+  const code = CircuitEngine.generate(model, true);
+  assert(code.includes("DataSource.Input") && code.includes("connect(pressure.y, weather.pAtm_in)") &&
+    code.includes("connect(temperature.y, weather.TDryBul_in)"), "天氣來源條件端口未產生");
+  model.wires.pop();
+  fails(() => CircuitEngine.generate(model, true));
+  reader.pressureSource = "Parameter";
+  fails(() => CircuitEngine.generate(model));
+});
+test("water medium selection is propagated and rejects unrecognized classes", () => {
+  const medium = {id:"water",type:"waterMedium"};
+  const model = {components:[medium,{id:"sink",type:"waterSink"}],wires:[],stopTime:1};
+  assert(CircuitEngine.generate(model).includes("package water = Buildings.Media.Water"), "預設水介質應保持不變");
+  medium.mediumClass = "Buildings.Media.Specialized.Water.TemperatureDependentDensity";
+  const code = CircuitEngine.generate(model);
+  assert(code.includes(`package water = ${medium.mediumClass}`) &&
+    code.includes("redeclare package Medium = water"), "水介質選項未套用到水側元件");
+  medium.mediumClass = "Buildings.Media.Water; end injected";
+  fails(() => CircuitEngine.generate(model));
+});
+test("water source switches between a connected flow input and a fixed flow", () => {
+  const source = {id:"source",type:"waterSource",value:285.15};
+  const model = {components:[{id:"water",type:"waterMedium"},source,
+    {id:"setpoint",type:"realConstant",value:0.5}],wires:[
+      {from:{id:"setpoint",port:"p"},to:{id:"source",port:"n"}}
+    ],stopTime:1};
+  assert(CircuitEngine.generate(model).includes("use_m_flow_in=true, T=285.15"), "水源預設應維持訊號輸入");
+  source.useMassFlowInput = false;
+  fails(() => CircuitEngine.generate(model));
+  model.wires = [];
+  source.massFlow = "1/2";
+  assert(!CircuitEngine.ports(source).includes("n") &&
+    CircuitEngine.generate(model).includes("use_m_flow_in=false, m_flow=1/2"),
+    "固定流量模式不應保留條件輸入端口");
+  source.useMassFlowInput = "false";
+  fails(() => CircuitEngine.generate(model));
+});
+test("fluid boundaries expose indexed ports matching their configurable array sizes", () => {
+  const outside = {id:"outside",type:"outside",nPorts:3};
+  const source = {id:"source",type:"waterSource",value:285.15,nPorts:2};
+  const sink = {id:"sink",type:"waterSink",nPorts:3};
+  const model = {components:[
+    {id:"air",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},
+    {id:"water",type:"waterMedium"},outside,source,sink
+  ],wires:[{from:{id:"source",port:"fluid2"},to:{id:"sink",port:"fluid3"}}],stopTime:1};
+  const code = CircuitEngine.generate(model);
+  assert(CircuitEngine.ports(outside).includes("fluid3") &&
+    code.includes("Outside outside(nPorts=3") && code.includes("MassFlowSource_T source(nPorts=2") &&
+    code.includes("Boundary_pT sink(nPorts=3") && code.includes("connect(source.ports[2], sink.ports[3])"),
+    "邊界端口索引或數量不一致");
+  sink.nPorts = 2;
+  fails(() => CircuitEngine.generate(model));
+  source.nPorts = 4;
+  fails(() => CircuitEngine.generate(model));
+  delete source.nPorts;
+  delete sink.nPorts;
+  model.wires = [];
+  assert(CircuitEngine.generate(model).includes("Boundary_pT sink(nPorts=1"), "未指定端口數的舊模型應保留預設");
+  for (const boundary of [outside, source, sink]) boundary.nPorts = 0;
+  const restored = JSON.parse(JSON.stringify(model));
+  const zeroCode = CircuitEngine.generate(restored);
+  assert(zeroCode.includes("Outside outside(nPorts=0") &&
+    zeroCode.includes("MassFlowSource_T source(nPorts=0") &&
+    zeroCode.includes("Boundary_pT sink(nPorts=0") &&
+    !CircuitEngine.ports(restored.components[2]).includes("p") &&
+    !CircuitEngine.ports(restored.components[3]).includes("p") &&
+    !CircuitEngine.ports(restored.components[4]).includes("p"),
+    "零端口及 JSON 往返應保留邊界設定");
+});
 test("supports prescribed temperature and typed control signals", () => {
   const model = {components: [
     {id:"setpoint",type:"realConstant",value:303.15},
@@ -202,6 +459,19 @@ test("validates System2 fluid domains and weather sources", () => {
   fails(() => CircuitEngine.generate(model));
   model.components.pop(); model.wires.pop();
   model.components.find(part => part.id === "coil").waterFlow = 0;
+  fails(() => CircuitEngine.generate(model));
+});
+test("weather bus selected Real signal is emitted and invalid selections are rejected", () => {
+  const model = {components:[
+    {id:"weather",type:"weatherReader",value:303.15},
+    {id:"bus",type:"weatherBus",weatherSignal:"relHum"},
+    {id:"target",type:"prescribedTemperature"}
+  ],wires:[
+    {from:{id:"weather",port:"p"},to:{id:"bus",port:"p"}},
+    {from:{id:"bus",port:"n"},to:{id:"target",port:"n"}}
+  ],stopTime:1};
+  assert(CircuitEngine.generate(model).includes("connect(bus.relHum, target.T);"), "天氣抽頭未產生");
+  model.components[1].weatherSignal = "TDryBul); end injected";
   fails(() => CircuitEngine.generate(model));
 });
 test("validates branch parent, position and thermal target", () => {

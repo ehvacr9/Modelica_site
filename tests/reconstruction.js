@@ -1,0 +1,677 @@
+"use strict";
+
+const output = document.getElementById("results");
+document.getElementById("app").addEventListener("load", async event => {
+  const app = event.target.contentWindow, doc = app.document;
+  const $ = id => doc.getElementById(id);
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const state = () => app.eval("structuredClone(model)");
+  const select = id => app.eval(`selected = ${JSON.stringify(id)}; renderProperties()`);
+  const field = name => {
+    const input = $("properties").querySelector(`[data-field="${name}"]`);
+    const panel = input?.closest('[role="tabpanel"]');
+    if (panel?.hidden) doc.getElementById(panel.getAttribute("aria-labelledby")).click();
+    return input;
+  };
+  const change = (input, value) => {
+    assert(input && !input.disabled && !input.readOnly, "缺少可編輯欄位");
+    assert(!input.closest('[role="tabpanel"]')?.hidden, "參數分類未顯示");
+    input.value = String(value);
+    input.dispatchEvent(new app.Event("change", {bubbles:true}));
+  };
+  const clean = () => {
+    const confirm = app.confirm;
+    try { app.confirm = () => true; $("clear").click(); }
+    finally { app.confirm = confirm; }
+  };
+  const componentState = component => {
+    const {rotation, ...rest} = component;
+    return Object.fromEntries(Object.entries({...rest, rotation:rotation ?? 0}).sort(([a], [b]) => a.localeCompare(b)));
+  };
+  function movePart(id, dx, dy) {
+    const node = doc.querySelector(`[data-component-id="${id}"]`);
+    const scale = app.eval("view.scale");
+    node.setPointerCapture = () => {};
+    for (const [type, x, y] of [["pointerdown", 100, 100],
+      ["pointermove", 100 + dx * scale, 100 + dy * scale],
+      ["pointerup", 100 + dx * scale, 100 + dy * scale]])
+      node.dispatchEvent(new app.PointerEvent(type, {button:0, pointerId:41, bubbles:true, clientX:x, clientY:y}));
+  }
+  function selectPart(id) {
+    const node = doc.querySelector(`[data-component-id="${id}"]`);
+    assert(node, `找不到元件 ${id}`);
+    node.setPointerCapture = () => {};
+    for (const type of ["pointerdown", "pointerup"])
+      node.dispatchEvent(new app.PointerEvent(type, {button:0, pointerId:43, bubbles:true}));
+  }
+  function addFromLibrary(type) {
+    const definition = app.eval("definitions")[type];
+    const group = doc.querySelector(`[data-category="${definition.category}"]`);
+    if (!group.open) group.querySelector("summary").click();
+    const button = [...group.querySelectorAll(".library-item")].find(item => item.title === definition.modelicaClass);
+    assert(button, `元件庫缺少 ${type}`);
+    button.click();
+    assert($("component-dialog").open, `${type} 的預覽未開啟`);
+    $("add-preview-component").click();
+    assert(!$("component-dialog").open, `${type} 的預覽未關閉`);
+  }
+  function clickPort(endpoint) {
+    const node = doc.querySelector(`[data-component-id="${endpoint.id}"]`);
+    const port = node?.querySelector(`.port.${endpoint.port}`);
+    assert(port, `找不到可連接端點 ${endpoint.id}.${endpoint.port}`);
+    const rect = port.getBoundingClientRect();
+    const hit = doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    assert(hit === port || port.contains(hit), `端點 ${endpoint.id}.${endpoint.port} 遭遮擋或位於視窗外`);
+    port.click();
+    if ($("weather-tap-dialog").open) $("weather-tap-confirm").click();
+  }
+  function clickWire(index, point) {
+    const svg = $("wires"), path = svg.querySelectorAll(":scope > .wire")[index];
+    assert(path, `找不到第 ${index} 條線`);
+    const screen = new app.DOMPoint(point.x, point.y).matrixTransform(svg.getScreenCTM());
+    path.dispatchEvent(new app.MouseEvent("click", {bubbles:true, clientX:screen.x, clientY:screen.y}));
+  }
+  function dragSegment(index, point, dx, dy) {
+    const svg = $("wires"), path = svg.querySelectorAll(":scope > .wire")[index];
+    const start = new app.DOMPoint(point.x, point.y).matrixTransform(svg.getScreenCTM());
+    const scale = app.eval("view.scale");
+    path.setPointerCapture = () => {};
+    for (const [type, x, y] of [["pointerdown", start.x, start.y],
+      ["pointermove", start.x + dx * scale, start.y + dy * scale],
+      ["pointerup", start.x + dx * scale, start.y + dy * scale]])
+      path.dispatchEvent(new app.PointerEvent(type, {button:0, pointerId:42, bubbles:true, clientX:x, clientY:y}));
+  }
+  const tests = [];
+  const reconstructed = [];
+  function test(name, fn) { tests.push([name, fn]); }
+
+  for (const example of ["System1", "System2"]) {
+    test(`${example}: reconstructs component values and connections through editor interactions`, () => {
+      clean();
+      app[`load${example}`]();
+      const expected = state(), expectedCode = app.eval("CircuitEngine.generate(model, true)");
+      for (const part of expected.components) {
+        selectPart(part.id);
+        for (const key of Object.keys(part).filter(key => !["type", "x", "y", "rotation"].includes(key)))
+          assert(field(key) && !field(key).disabled && !field(key).readOnly, `${part.id}.${key} 在載入範例後不可編輯`);
+        for (const setting of app.eval("CircuitEngine").editableParameters[part.type] || []) {
+          const input = field(setting.field);
+          assert(input && !input.disabled && !input.readOnly, `${part.id}.${setting.field} 的 Schema 欄位不可編輯`);
+          if (setting.options)
+            assert(JSON.stringify([...input.options].map(option => option.value)) === JSON.stringify(setting.options),
+              `${part.id}.${setting.field} 的選項與 Schema 不一致`);
+        }
+      }
+      clean();
+      assert(state().components.length === 0 && state().wires.length === 0, "重建前畫布必須為空");
+      for (const part of expected.components) {
+        addFromLibrary(part.type);
+        let current = state().components.at(-1);
+        assert(current.type === part.type, `無法新增 ${part.id}`);
+        change(field("id"), part.id);
+        current = state().components.find(item => item.id === part.id);
+        assert(current, `無法命名 ${part.id}`);
+        for (const [key, value] of Object.entries(part)) {
+          if (["id", "type", "x", "y", "rotation"].includes(key)) continue;
+          change(field(key), value);
+          assert(state().components.find(item => item.id === part.id)[key] === value, `${part.id}.${key} 未設定`);
+        }
+        while ((state().components.find(item => item.id === part.id).rotation ?? 0) !== (part.rotation ?? 0)) {
+          const button = $("properties").querySelector(".rotation-controls button:last-child");
+          assert(button, `${part.id} 無法旋轉`);
+          button.click();
+        }
+      }
+      for (const part of expected.components) {
+        const current = state().components.find(item => item.id === part.id);
+        if (current.x !== part.x || current.y !== part.y)
+          movePart(part.id, part.x - current.x, part.y - current.y);
+      }
+      change($("stop-time"), expected.stopTime);
+      for (const wire of expected.wires) {
+        clickPort(wire.from);
+        if (wire.branch) {
+          const route = app.eval(`WireRouter.create(model.components, model.wires).route(${wire.branch.parent})`);
+          assert(route, "無法取得分支主線");
+          const point = app.eval("WireRouter.pointAt")(route, wire.branch.fraction);
+          clickWire(wire.branch.parent, point);
+        } else clickPort(wire.to);
+      }
+      if (example === "System2") {
+        dragSegment(7, {x:900, y:348}, 0, -264);
+        dragSegment(7, {x:348, y:240}, 48, 0);
+      }
+      const actual = state();
+      const {components:ignoredComponents, wires:ignoredWires, ...actualSettings} = actual;
+      const {components:ignoredExpectedComponents, wires:ignoredExpectedWires, ...expectedSettings} = expected;
+      assert(JSON.stringify(actualSettings) === JSON.stringify(expectedSettings), "模型其他狀態不一致");
+      assert(JSON.stringify(actual.components.map(componentState)) === JSON.stringify(expected.components.map(componentState)),
+        "元件參數或資料型別不一致");
+      assert(JSON.stringify(actual.wires) === JSON.stringify(expected.wires), "連接端點、分支或路徑不一致");
+      assert(app.eval("CircuitEngine.generate(model, true)") === expectedCode, "產生的 Modelica 程式碼不一致");
+      reconstructed.push({example, expected, actual});
+    });
+  }
+
+  test("renaming updates existing and pending connections and rejects invalid names", () => {
+    clean();
+    app.addComponent("fixedTemperature", 0, 0);
+    app.addComponent("fixedHeatFlow", 240, 0);
+    app.connect({id:"fixedTemperature1", port:"p"});
+    app.connect({id:"fixedHeatFlow1", port:"p"});
+    app.connect({id:"fixedHeatFlow1", port:"p"});
+    select("fixedHeatFlow1");
+    change(field("id"), "heat");
+    assert(state().wires[0].to.id === "heat" && app.eval("pending.id") === "heat",
+      "更名應更新既有與待連接的端點");
+    for (const invalid of ["model", "fixedTemperature1", "bad-name"]) {
+      change(field("id"), invalid);
+      assert(state().components.some(part => part.id === "heat") && field("id").value === "heat",
+        `應拒絕無效名稱 ${invalid}`);
+    }
+  });
+
+  test("new volume supports an optional nominal flow", () => {
+    clean();
+    app.addComponent("mixingVolume", 0, 0);
+    change(field("mFlow"), 0.65);
+    assert(state().components.find(part => part.type === "mixingVolume").mFlow === 0.65,
+      "新混合容積的額定流率應可設定");
+    change(field("mFlow"), "");
+    assert(!Object.hasOwn(state().components.find(part => part.type === "mixingVolume"), "mFlow"),
+      "清空額定流率後應恢復預設計算");
+  });
+
+  test("room volume can bind to an explicit model parameter", () => {
+    app.loadSystem1();
+    $("model-parameters").click();
+    $("parameters-text").value = "V=200";
+    $("save-parameters").click();
+    assert(!$("parameters-dialog").open && state().parameters.V === 200,
+      "無法明確定義房間體積");
+    select("vol");
+    assert($("code").textContent.includes("mA_flow_nominal=180*1.2*6/3600") &&
+      $("code").textContent.includes("V=180,"), "未綁定時不應更改房間或流率");
+    change(field("value"), "V");
+    assert(state().components.find(item => item.id === "vol").value === "V" &&
+      $("code").textContent.includes("mA_flow_nominal=(V)*1.2*6/3600") &&
+      $("code").textContent.includes("V=V,"), "房間體積未綁定模型參數");
+    $("model-parameters").click();
+    $("parameters-text").value = "V=-1";
+    $("save-parameters").click();
+    assert($("parameters-dialog").open && !$("parameters-error").hidden && state().parameters.V === 200,
+      "不應接受超出房間體積範圍的參數");
+    $("parameters-text").value = "";
+    $("save-parameters").click();
+    assert($("parameters-dialog").open && !$("parameters-error").hidden, "移除仍在使用的參數應被拒絕");
+    $("cancel-parameters").click();
+  });
+
+  test("room and control signal can bind to an explicit nominal air flow parameter", () => {
+    app.loadSystem2();
+    $("model-parameters").click();
+    $("parameters-text").value = "mA_flow_nominal=0.7";
+    $("save-parameters").click();
+    assert(!$("parameters-dialog").open && state().parameters.mA_flow_nominal === 0.7,
+      "無法明確定義額定空氣流率");
+    const original = state().components.find(item => item.id === "vol").mFlow;
+    assert($("code").textContent.includes(`m_flow_nominal=${original},`),
+      "未綁定時不應更改房間流率");
+    select("vol");
+    change(field("mFlow"), "mA_flow_nominal");
+    select("mAir_flow");
+    change(field("value"), "mA_flow_nominal");
+    assert(state().components.find(item => item.id === "vol").mFlow === "mA_flow_nominal" &&
+      state().components.find(item => item.id === "mAir_flow").value === "mA_flow_nominal" &&
+      $("code").textContent.includes("mAir_flow(k=mA_flow_nominal)"), "無法綁定額定流率");
+    $("model-parameters").click();
+    $("parameters-text").value = "mA_flow_nominal=-1";
+    $("save-parameters").click();
+    assert($("parameters-dialog").open && !$("parameters-error").hidden &&
+      state().parameters.mA_flow_nominal === 0.7, "不應接受超出房間流率範圍的參數");
+    $("parameters-text").value = "";
+    $("save-parameters").click();
+    assert($("parameters-dialog").open && !$("parameters-error").hidden,
+      "移除仍在使用的參數應被拒絕");
+    $("cancel-parameters").click();
+  });
+
+  test("parameter tabs group editable fields and preserve selection after updates", () => {
+    clean();
+    app.addComponent("mixingVolume", 0, 0);
+    const tabs = () => [...$("properties").querySelectorAll('[role="tab"]')];
+    assert(tabs().map(tab => tab.textContent).join("|") === "General|Nominal|Initialization|Dynamics",
+      "缺少參數分類頁籤");
+    assert(field("value").closest('[role="tabpanel"]').id === "property-panel-General" &&
+      field("mFlow").closest('[role="tabpanel"]').id === "property-panel-Nominal" &&
+      field("startTemperature").closest('[role="tabpanel"]').id === "property-panel-Initialization" &&
+      field("energyDynamics").closest('[role="tabpanel"]').id === "property-panel-Dynamics",
+      "參數分類不正確");
+    change(field("energyDynamics"), "SteadyState");
+    assert(doc.getElementById("property-tab-Dynamics").getAttribute("aria-selected") === "true",
+      "修改設定後應保留目前頁籤");
+    const active = doc.getElementById("property-tab-Dynamics");
+    active.dispatchEvent(new app.KeyboardEvent("keydown", {key:"ArrowLeft", bubbles:true}));
+    assert(doc.activeElement.id === "property-tab-Initialization", "方向鍵切換頁籤無效");
+    change(field("startTemperature"), "273.15+25");
+    change(field("startPressure"), 101000);
+    assert($("code").textContent.includes("T_start=273.15+25, p_start=101000"),
+      "初始化參數未產生");
+    change(field("startTemperature"), "");
+    assert(!Object.hasOwn(state().components.find(item => item.id === "mixingVolume1"), "startTemperature"),
+      "清空初始化值應恢復介質預設");
+    app.loadSystem2();
+    select("cooCoi");
+    assert(field("useQFlowNominal").closest('[role="tabpanel"]').id === "property-panel-Nominal" &&
+      field("energyDynamics").closest('[role="tabpanel"]').id === "property-panel-Dynamics",
+      "載入範例應使用相同的參數分類");
+    doc.getElementById("property-tab-Initialization").click();
+    assert(doc.getElementById("property-panel-Initialization").textContent.includes("沒有可編輯參數"),
+      "空分類應提供提示");
+  });
+
+  test("model and component expressions update safely through the UI", () => {
+    clean();
+    app.addComponent("mixingVolume", 0, 0);
+    app.addComponent("heatRecovery", 240, 0);
+    $("model-parameters").click();
+    $("parameters-text").value = "eps=min(4/5, sin(Modelica.Constants.pi/2))";
+    $("save-parameters").click();
+    assert(!$("parameters-dialog").open && state().parameters.eps === "min(4/5, sin(Modelica.Constants.pi/2))", "模型參數未儲存");
+    change(field("effectiveness"), "eps");
+    change(field("value"), "mA_flow_nominal");
+    change(field("dp1"), "10000/30");
+    change(field("secondAirFlow"), "mA_flow_nominal*2");
+    assert(state().components.at(-1).effectiveness === "eps" &&
+      $("code").textContent.includes("eps=eps") &&
+      $("code").textContent.includes("m1_flow_nominal=mA_flow_nominal") &&
+      $("code").textContent.includes("dp1_nominal=10000/30") &&
+      $("code").textContent.includes("m2_flow_nominal=mA_flow_nominal*2"), "表達式未產生");
+    select("mixingVolume1");
+    change(field("energyDynamics"), "SteadyStateInitial");
+    change(field("mSenFac"), 4);
+    assert($("code").textContent.includes("energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyStateInitial") &&
+      $("code").textContent.includes("mSenFac=4"), "初始條件未產生");
+    select("heatRecovery1");
+    change(field("effectiveness"), "1; end hacked");
+    assert(state().components.at(-1).effectiveness === "eps", "不安全表達式應被拒絕");
+    $("model-parameters").click();
+    $("parameters-text").value = "eps=missing";
+    $("save-parameters").click();
+    assert($("parameters-dialog").open && !$("parameters-error").hidden &&
+      state().parameters.eps === "min(4/5, sin(Modelica.Constants.pi/2))",
+      "無效參數不應覆蓋模型");
+    $("cancel-parameters").click();
+  });
+
+  test("room heat gain can bind to an explicitly defined model parameter", () => {
+    app.loadSystem1();
+    $("model-parameters").click();
+    $("parameters-text").value = "QRooInt_flow=500+1000";
+    $("save-parameters").click();
+    assert(!$("parameters-dialog").open && state().parameters.QRooInt_flow === "500+1000",
+      "無法明確定義室內熱增益參數");
+    select("preHea");
+    assert($("code").textContent.includes("preHea(Q_flow=1000)"), "未綁定時不應更改熱源");
+    change(field("value"), "QRooInt_flow");
+    assert(state().components.find(item => item.id === "preHea").value === "QRooInt_flow" &&
+      $("code").textContent.includes("preHea(Q_flow=QRooInt_flow)"), "熱源無法引用模型參數");
+    $("model-parameters").click();
+    $("parameters-text").value = "";
+    $("save-parameters").click();
+    assert($("parameters-dialog").open && !$("parameters-error").hidden &&
+      state().parameters.QRooInt_flow === "500+1000", "移除仍在使用的參數應被拒絕");
+    $("cancel-parameters").click();
+  });
+
+  test("component changes preserve implicit parameters referenced by other components", () => {
+    app.loadSystem1();
+    app.addComponent("realConstant", 1800, 0);
+    change(field("value"), "mA_flow_nominal");
+    const before = JSON.stringify(state());
+    app.addComponent("mixingVolume", 1920, 0);
+    assert(JSON.stringify(state()) === before && $("message").textContent.includes("無法新增元件"),
+      "新增第二個房間不得使既有額定流率參照失效");
+    select("vol");
+    $("delete").click();
+    assert(JSON.stringify(state()) === before && $("message").textContent.includes("無法刪除元件"),
+      "刪除唯一房間不得使既有額定流率參照失效");
+    $("model-parameters").click();
+    $("parameters-text").value = "mA_flow_nominal=0.36";
+    $("save-parameters").click();
+    assert(!$("parameters-dialog").open, "應能先將共用流率改為明確參數");
+    app.addComponent("mixingVolume", 1920, 0);
+    assert(state().components.filter(part => part.type === "mixingVolume").length === 2,
+      "明確定義共用參數後應能新增房間");
+    select("vol");
+    $("delete").click();
+    assert(!state().components.some(part => part.id === "vol") &&
+      $("code").textContent.includes("realConstant1(k=mA_flow_nominal)"),
+      "明確定義參數後應能刪除原房間");
+
+    app.loadSystem1();
+    app.addComponent("realConstant", 1800, 0);
+    change(field("value"), "QRooInt_flow");
+    const heatBefore = JSON.stringify(state());
+    app.addComponent("fixedHeatFlow", 1920, 0);
+    assert(JSON.stringify(state()) === heatBefore && $("message").textContent.includes("無法新增元件"),
+      "新增第二個熱源不得使既有熱增益參照失效");
+    select("preHea");
+    $("delete").click();
+    assert(JSON.stringify(state()) === heatBefore && $("message").textContent.includes("無法刪除元件"),
+      "刪除唯一熱源不得使既有熱增益參照失效");
+  });
+
+  test("new components and automatically added media avoid model parameter names", () => {
+    clean();
+    $("model-parameters").click();
+    $("parameters-text").value = "MediumA=1\nmixingVolume1=2\nrealConstant1=3";
+    $("save-parameters").click();
+    assert(!$("parameters-dialog").open, "無法建立測試模型參數");
+    app.addComponent("mixingVolume", 240, 120);
+    assert(state().components.some(part => part.type === "medium" && part.id === "MediumA2") &&
+      state().components.some(part => part.type === "mixingVolume" && part.id === "mixingVolume2"),
+      "自動介質或房間名稱與模型參數衝突");
+    app.addComponent("realConstant", 480, 120);
+    assert(state().components.some(part => part.type === "realConstant" && part.id === "realConstant2") &&
+      $("code").textContent.startsWith("model "), "新增元件名稱與模型參數衝突");
+  });
+
+  test("automatically adds a room port and selects a weather bus signal", () => {
+    clean();
+    app.addComponent("mixingVolume", 0, 0);
+    app.addComponent("temperatureSensor", 240, 0);
+    app.connect({id:"temperatureSensor1",port:"p"});
+    const add = doc.querySelector('[aria-label="新增並連接 mixingVolume1.ports[1]"]');
+    assert(add, "等待空氣端點時應提供新的房間端口");
+    add.click();
+    assert(state().components.find(part => part.id === "mixingVolume1").nPorts === 1 &&
+      state().wires[0].to.port === "fluid1", "新增端口與連線應一起完成");
+    app.connect({id:"temperatureSensor1",port:"n"});
+    const second = doc.querySelector('[aria-label="新增並連接 mixingVolume1.ports[2]"]');
+    assert(second, "應可依序新增第二個端口");
+    second.click();
+    assert(state().components.find(part => part.id === "mixingVolume1").nPorts === 2 &&
+      state().wires[1].to.port === "fluid2", "多重端口應依序分配");
+    app.addComponent("weatherBus", 480, 0);
+    change(field("weatherSignal"), "relHum");
+    assert(state().components.find(part => part.type === "weatherBus").weatherSignal === "relHum" &&
+      doc.querySelector('[aria-label="連接 weatherBus1.relHum"]'), "天氣抽頭未更新");
+  });
+
+  test("loaded example parameters can actually be changed, including implicit defaults", () => {
+    app.loadSystem1();
+    select("TOut");
+    change(field("value"), "273.15+1");
+    assert(state().components.find(item => item.id === "TOut").value === "273.15+1" &&
+      $("code").textContent.includes("T=273.15+1"), "載入的固定溫度必須可編輯");
+    app.loadSystem2();
+    const cases = [
+      ["MediumA", "pDefault", 102000], ["MediumA", "tDefault", 295], ["MediumA", "xWater", 0.02],
+      ["MediumW", "mediumClass", "Buildings.Media.Specialized.Water.TemperatureDependentDensity"],
+      ["weaDat", "value", 300], ["weaDat", "pressureSource", "File"],
+      ["weaDat", "dryBulbSource", "File"], ["weaDat", "atmosphericPressure", "100000+1000"],
+      ["weaDat", "weatherFile", "modelica://Buildings/Resources/weatherdata/DRYCOLD.mos"],
+      ["weaBus", "weatherSignal", "relHum"], ["theCon", "value", "10000/30"],
+      ["vol", "value", 190], ["vol", "mFlow", 0.7], ["vol", "nPorts", 3],
+      ["vol", "mSenFac", 4], ["vol", "energyDynamics", "SteadyStateInitial"],
+      ["vol", "startTemperature", "273.15+25"], ["vol", "startPressure", 101000],
+      ["preHea", "value", 1100], ["out", "nPorts", 3],
+      ["hex", "value", 0.7], ["hex", "effectiveness", 0.75],
+      ["hex", "secondAirFlow", 0.8], ["hex", "dp1", 250], ["hex", "dp2", 150],
+      ["senTemHXOut", "value", 0.7], ["senTemSupAir", "value", 0.7],
+      ["cooCoi", "value", 0.7], ["cooCoi", "waterFlow", 0.5], ["cooCoi", "coolingCapacity", -9000],
+      ["cooCoi", "waterTemperature", 286], ["cooCoi", "airTemperature", 299],
+      ["cooCoi", "airHumidity", 0.014], ["cooCoi", "dp1", 7000], ["cooCoi", "dp2", 250],
+      ["cooCoi", "showTemperature", false], ["cooCoi", "energyDynamics", "SteadyStateInitial"],
+      ["cooCoi", "useQFlowNominal", false], ["cooCoi", "uaNominal", "2000/2"],
+      ["fan", "value", 0.7], ["fan", "energyDynamics", "FixedInitial"],
+      ["fan", "startTemperature", 295], ["fan", "startPressure", 101000],
+      ["fan", "nominalValuesDefineDefaultPressureCurve", false],
+      ["souWat", "value", 286], ["souWat", "nPorts", 2], ["sinWat", "nPorts", 2],
+      ["mAir_flow", "value", 0.7], ["mWat_flow", "value", 0.5]
+    ];
+    for (const [id, key, value] of cases) {
+      select(id);
+      change(field(key), value);
+      assert(state().components.find(item => item.id === id)[key] === value,
+        `載入範例的 ${id}.${key} 無法修改`);
+      assert(!$("code").textContent.startsWith("無法產生程式碼"), `修改 ${id}.${key} 後程式碼無效`);
+    }
+    const coil = $("code").textContent.split("\n").find(line => line.includes(" cooCoi("));
+    assert(coil.includes("use_Q_flow_nominal=false") && coil.includes("UA_nominal=2000/2") &&
+      !/,\s*Q_flow_nominal=/.test(coil), "使用 UA 時不應同時綁定額定負荷");
+    assert($("code").textContent.includes("nominalValuesDefineDefaultPressureCurve=false"),
+      "風機壓力曲線選項未產生");
+    select("cooCoi");
+    change(field("useQFlowNominal"), true);
+    const restoredCoil = $("code").textContent.split("\n").find(line => line.includes(" cooCoi("));
+    assert(restoredCoil.includes("Q_flow_nominal=-9000") && !restoredCoil.includes("UA_nominal="),
+      "切回額定負荷後應保留原本設定");
+  });
+
+  test("weather tap selection appears while connecting and cancellation preserves the pending endpoint", () => {
+    clean();
+    app.addComponent("weatherBus", 0, 0);
+    app.addComponent("prescribedTemperature", 240, 0);
+    app.connect({id:"prescribedTemperature1", port:"n"});
+    doc.querySelector('[aria-label="連接 weatherBus1.TDryBul"]').click();
+    assert($("weather-tap-dialog").open, "連接天氣抽頭時應選擇訊號");
+    $("weather-tap-select").value = "relHum";
+    $("weather-tap-cancel").click();
+    assert(app.eval("pending.id") === "prescribedTemperature1" &&
+      !state().components.find(item => item.type === "weatherBus").weatherSignal,
+      "取消不應變更待連端點或訊號");
+    doc.querySelector('[aria-label="連接 weatherBus1.TDryBul"]').click();
+    $("weather-tap-select").value = "relHum";
+    $("weather-tap-confirm").click();
+    assert(state().components.find(item => item.type === "weatherBus").weatherSignal === "relHum" &&
+      state().wires.length === 1 && $("code").textContent.includes("weatherBus1.relHum"),
+      "選取抽頭後應完成連線並產生正確程式碼");
+  });
+
+  test("water source flow mode protects existing wires and clears an obsolete pending port", () => {
+    app.loadSystem2();
+    select("souWat");
+    change(field("useMassFlowInput"), "false");
+    assert(!Object.hasOwn(state().components.find(item => item.id === "souWat"), "useMassFlowInput") &&
+      field("useMassFlowInput").value === "true", "有輸入連線時不應隱藏水源端口");
+    clean();
+    app.addComponent("waterSource", 0, 0);
+    app.connect({id:"waterSource1", port:"n"});
+    change(field("useMassFlowInput"), "false");
+    assert(app.eval("pending") === null && !doc.querySelector('[aria-label="連接 waterSource1.m_flow_in"]'),
+      "切換模式應取消消失端口的待連線狀態");
+    change(field("massFlow"), "1/2");
+    assert($("code").textContent.includes("use_m_flow_in=false, m_flow=1/2"),
+      "固定水流率未套用");
+  });
+  test("weather source inputs appear conditionally and connected inputs cannot be removed", () => {
+    clean();
+    app.addComponent("weatherReader", 0, 0);
+    change(field("pressureSource"), "Input");
+    change(field("dryBulbSource"), "Input");
+    assert(doc.querySelector('[aria-label="連接 weatherReader1.pAtm_in"]') &&
+      doc.querySelector('[aria-label="連接 weatherReader1.TDryBul_in"]'),
+      "選擇輸入後應顯示條件端口");
+    app.addComponent("realConstant", 240, 0);
+    app.connect({id:"realConstant1", port:"p"});
+    app.connect({id:"weatherReader1", port:"pressure"});
+    select("weatherReader1");
+    change(field("pressureSource"), "File");
+    assert(state().components.find(item => item.id === "weatherReader1").pressureSource === "Input" &&
+      field("pressureSource").value === "Input", "已連接的端口不可被移除");
+    app.connect({id:"weatherReader1", port:"temperature"});
+    change(field("dryBulbSource"), "File");
+    assert(app.eval("pending") === null && !doc.querySelector('[aria-label="連接 weatherReader1.TDryBul_in"]'),
+      "變更來源應取消消失端口的待連狀態");
+  });
+  test("fluid boundary arrays add indexed ports and protect connected slots", () => {
+    clean();
+    app.addComponent("waterSource", 0, 0);
+    app.addComponent("waterSink", 240, 0);
+    app.connect({id:"waterSource1", port:"p"});
+    const add = doc.querySelector('[aria-label="新增並連接 waterSink1.ports[2]"]');
+    assert(add, "水邊界應提供新增端口");
+    add.click();
+    assert(state().components.find(item => item.id === "waterSink1").nPorts === 2 &&
+      state().wires[0].to.port === "fluid2" &&
+      $("code").textContent.includes("connect(waterSource1.ports[1], waterSink1.ports[2])"),
+      "水邊界新端口應使用正確的陣列索引");
+    select("waterSink1");
+    change(field("nPorts"), 1);
+    assert(state().components.find(item => item.id === "waterSink1").nPorts === 2 &&
+      field("nPorts").value === "2", "已連接的水端口不可刪除");
+    app.addComponent("outside", 480, 0);
+    change(field("nPorts"), 3);
+    assert(doc.querySelector('[aria-label="連接 outside1.ports[3]"]') &&
+      $("code").textContent.includes("Outside outside1(nPorts=3"),
+      "室外邊界應能設定第三個端口");
+  });
+
+  let failures = 0;
+  for (const [name, run] of tests) {
+    try { await run(); output.textContent += `PASS ${name}\n`; }
+    catch (error) { failures++; output.textContent += `FAIL ${name}: ${error.message}\n`; }
+  }
+  if (new URLSearchParams(location.search).get("simulate") === "1") {
+    let status;
+    try {
+      const modules = await import("../vendor/simulation-modules.js");
+      status = await modules.getModuleStatus();
+    } catch (error) {
+      failures++;
+      output.textContent += `FAIL simulation resource check: ${error.message}\n`;
+    }
+    if (status && !status.ready) output.textContent += "SKIP simulation: 本機資源包未安裝，未下載任何資源。\n";
+    else if (status && reconstructed.length !== 2) {
+      failures++;
+      output.textContent += "FAIL simulation: 範例重建未成功，無法比較。\n";
+    } else if (status) for (const {example, expected, actual} of reconstructed) {
+      try {
+        const engine = app.eval("CircuitEngine");
+        const log = stage => { output.dataset.simulationStatus = `${example}: ${stage}`; };
+        const first = await engine.simulate(expected, log);
+        const second = await engine.simulate(actual, log);
+        assert(JSON.stringify(first.names) === JSON.stringify(second.names) &&
+          first.timeIndex === second.timeIndex && first.columns.length === second.columns.length,
+          "變數名稱或時間欄位不一致");
+        for (let column = 0; column < first.columns.length; column++) {
+          assert(first.columns[column].length === second.columns[column].length, "模擬點數不一致");
+          for (let row = 0; row < first.columns[column].length; row++) {
+            const a = first.columns[column][row], b = second.columns[column][row];
+            assert(Math.abs(a - b) <= 1e-8 + 1e-8 * Math.max(Math.abs(a), Math.abs(b)),
+              `${first.names[column]} 第 ${row + 1} 點不一致：${a} 與 ${b}`);
+          }
+        }
+        if (example === "System1") {
+          const volumeModel = structuredClone(expected);
+          volumeModel.parameters = {V:180};
+          volumeModel.components.find(part => part.id === "vol").value = "V";
+          const volumeResult = await engine.simulate(volumeModel, stage => {
+            output.dataset.simulationStatus = `房間體積參數: ${stage}`;
+          });
+          for (const variable of ["time", "vol.T"]) {
+            const before = first.columns[first.names.indexOf(variable)];
+            const after = volumeResult.columns[volumeResult.names.indexOf(variable)];
+            assert(before && after && before.length === after.length, `${variable} 模擬資料不一致`);
+            for (let row = 0; row < before.length; row++)
+              assert(Math.abs(before[row] - after[row]) <= 1e-8 + 1e-8 * Math.max(Math.abs(before[row]), Math.abs(after[row])),
+                `${variable} 第 ${row + 1} 點不一致`);
+          }
+          output.textContent += "PASS 房間體積參數: OpenModelica 模擬結果一致\n";
+          const parameterModel = structuredClone(expected);
+          parameterModel.parameters = {QRooInt_flow:"500+1000"};
+          parameterModel.components.find(part => part.id === "preHea").value = "QRooInt_flow";
+          const result = await engine.simulate(parameterModel, stage => {
+            output.dataset.simulationStatus = `室內熱增益參數: ${stage}`;
+          });
+          const roomIndex = first.names.indexOf("vol.T"), changedIndex = result.names.indexOf("vol.T");
+          assert(roomIndex >= 0 && changedIndex >= 0, "缺少房間溫度結果");
+          const before = first.columns[roomIndex], after = result.columns[changedIndex];
+          assert(after.length > 1 && after.every(Number.isFinite) &&
+            after[after.length - 1] > before[before.length - 1] + 0.1,
+            "提高室內熱增益後房間溫度未上升");
+          output.textContent += "PASS 室內熱增益參數: OpenModelica 模擬成功且房間溫度上升\n";
+        }
+        if (example === "System2" && status?.ready && reconstructed.length === 2) {
+          const base = reconstructed.find(item => item.example === "System2").expected;
+          const flowModel = structuredClone(base);
+          flowModel.parameters = {mA_flow_nominal:base.components.find(part => part.id === "vol").mFlow};
+          flowModel.components.find(part => part.id === "vol").mFlow = "mA_flow_nominal";
+          flowModel.components.find(part => part.id === "mAir_flow").value = "mA_flow_nominal";
+          const flowResult = await engine.simulate(flowModel, stage => {
+            output.dataset.simulationStatus = `額定空氣流率參數: ${stage}`;
+          });
+          for (const variable of ["time", "vol.T", "fan.m_flow"]) {
+            const before = first.columns[first.names.indexOf(variable)];
+            const after = flowResult.columns[flowResult.names.indexOf(variable)];
+            assert(before && after && before.length === after.length, `${variable} 模擬資料不一致`);
+            for (let row = 0; row < before.length; row++)
+              assert(Math.abs(before[row] - after[row]) <= 1e-8 + 1e-8 * Math.max(Math.abs(before[row]), Math.abs(after[row])),
+                `${variable} 第 ${row + 1} 點不一致`);
+          }
+          const fanFlow = flowResult.columns[flowResult.names.indexOf("fan.m_flow")];
+          assert(Math.abs(fanFlow[fanFlow.length - 1] - flowModel.parameters.mA_flow_nominal) < 1e-8,
+            "風機穩定後流率未等於綁定的設定值");
+          output.textContent += "PASS 額定空氣流率參數: OpenModelica 模擬結果一致\n";
+          const inputModel = structuredClone(base);
+          inputModel.components.find(part => part.id === "MediumW").mediumClass =
+            "Buildings.Media.Specialized.Water.TemperatureDependentDensity";
+          const source = inputModel.components.find(part => part.id === "souWat");
+          source.useMassFlowInput = false;
+          source.massFlow = inputModel.components.find(part => part.id === "mWat_flow").value;
+          inputModel.wires = inputModel.wires.filter(wire => !(wire.to.id === "souWat" && wire.to.port === "n"));
+          const inputReader = inputModel.components.find(part => part.id === "weaDat");
+          inputReader.pressureSource = "Input";
+          inputReader.dryBulbSource = "Input";
+          inputModel.components.push({id:"pressureSet",type:"realConstant",value:101325},
+            {id:"temperatureSet",type:"realConstant",value:303.15});
+          inputModel.wires.push({from:{id:"pressureSet",port:"p"},to:{id:"weaDat",port:"pressure"}},
+            {from:{id:"temperatureSet",port:"p"},to:{id:"weaDat",port:"temperature"}});
+          const fileModel = structuredClone(base);
+          const fileReader = fileModel.components.find(part => part.id === "weaDat");
+          fileReader.pressureSource = "File";
+          fileReader.dryBulbSource = "File";
+          fileReader.weatherFile = "modelica://Buildings/Resources/weatherdata/DRYCOLD.mos";
+          const arrayModel = structuredClone(base);
+          for (const [id, count] of [["out", 3], ["vol", 3], ["souWat", 2], ["sinWat", 2]])
+            arrayModel.components.find(part => part.id === id).nPorts = count;
+          arrayModel.wires.push({from:{id:"out",port:"fluid3"},to:{id:"vol",port:"fluid3"}},
+            {from:{id:"souWat",port:"fluid2"},to:{id:"sinWat",port:"fluid2"}});
+          const coilModel = structuredClone(base);
+          coilModel.parameters = {functionCheck:"abs(-1)+sqrt(4)+sin(0)+cos(0)+tan(0)+asin(0)+acos(1)+atan(0)+atan2(0,1)+sinh(0)+cosh(0)+tanh(0)+exp(0)+log(Modelica.Constants.e)+log10(10)+min(1,2)+max(1,2)"};
+          Object.assign(coilModel.components.find(part => part.id === "cooCoi"),
+            {useQFlowNominal:false, uaNominal:"1000*sin(Modelica.Constants.pi/2)"});
+          coilModel.components.find(part => part.id === "fan").nominalValuesDefineDefaultPressureCurve = false;
+          Object.assign(coilModel.components.find(part => part.id === "vol"),
+            {startTemperature:"273.15+sqrt(720.9225)", startPressure:"min(101000,102000)"});
+          Object.assign(coilModel.components.find(part => part.id === "fan"),
+            {startTemperature:"max(290,295)", startPressure:101000});
+          for (const [name, candidate] of [["條件輸入及水介質", inputModel], ["天氣檔案資料來源", fileModel],
+            ["流體邊界陣列端口", arrayModel], ["盤管 UA、初始化與函式表達式", coilModel]]) {
+            try {
+              const result = await app.eval("CircuitEngine").simulate(candidate, stage => {
+                output.dataset.simulationStatus = `${name}: ${stage}`;
+              });
+              const room = result.columns[result.names.indexOf("vol.T")];
+              assert(room && room.length > 1 && room.every(Number.isFinite), "缺少有效的房間溫度結果");
+              if (name === "盤管 UA、初始化與函式表達式")
+                assert(Math.abs(room[0] - 300) < 1e-5, "房間初始溫度未套用");
+              output.textContent += `PASS ${name}: OpenModelica 模擬成功\n`;
+            } catch (error) {
+              failures++;
+              output.textContent += `FAIL ${name} simulation: ${error.message}\n`;
+            }
+          }
+        }
+        output.textContent += `PASS ${example}: OpenModelica 模擬結果一致\n`;
+      } catch (error) {
+        failures++;
+        output.textContent += `FAIL ${example} simulation: ${error.message}\n`;
+      }
+    }
+    delete output.dataset.simulationStatus;
+  }
+  output.dataset.failures = String(failures);
+});

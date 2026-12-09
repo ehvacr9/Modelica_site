@@ -272,7 +272,7 @@ document.getElementById("app").addEventListener("load", async event => {
         label("vol") === "V=V" && code.includes(label("vol")),
         "標註必須對應產生碼中的綁定，不能照抄參考圖的公式");
       app.eval('selected = "hex"; renderProperties()');
-      const inputs = $("properties").querySelectorAll('input[type="number"]');
+      const inputs = $("properties").querySelectorAll('input[data-field]:not([data-field="id"])');
       inputs[1].value = "0.65";
       inputs[1].dispatchEvent(new app.Event("input", {bubbles:true}));
       assert(label("hex") === "eps=0.65" && $("code").textContent.includes("eps=0.65"),
@@ -637,9 +637,40 @@ document.getElementById("app").addEventListener("load", async event => {
     }
   });
 
+  test("JSON round-trip preserves expressions, parameter settings and weather taps", async () => {
+    try {
+      app.loadSystem2();
+      $("model-parameters").click();
+      $("parameters-text").value = "eps=4/5";
+      $("save-parameters").click();
+      app.eval('selected = "hex"; renderProperties()');
+      for (const [field, value] of [["effectiveness", "eps"], ["dp1", "10000/30"]]) {
+        const input = $("properties").querySelector(`[data-field="${field}"]`);
+        input.value = value; input.dispatchEvent(new app.Event("change", {bubbles:true}));
+      }
+      app.eval('selected = "weaBus"; renderProperties()');
+      const signal = $("properties").querySelector('[data-field="weatherSignal"]');
+      signal.value = "relHum"; signal.dispatchEvent(new app.Event("change", {bubbles:true}));
+      const expected = app.eval("structuredClone(model)"), code = app.eval("CircuitEngine.generate(model)");
+      const transfer = new app.DataTransfer();
+      transfer.items.add(new app.File([JSON.stringify(expected)], "expressions.json", {type:"application/json"}));
+      app.loadSystem1(); $("message").textContent = "";
+      $("load").files = transfer.files;
+      $("load").dispatchEvent(new app.Event("change", {bubbles:true}));
+      for (let i = 0; i < 100 && !$("message").textContent.includes("模型已匯入"); i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      const imported = app.eval("model");
+      assert($("message").textContent.includes("模型已匯入") &&
+        JSON.stringify(imported.parameters) === JSON.stringify(expected.parameters) &&
+        imported.components.find(part => part.id === "hex").dp1 === "10000/30" &&
+        imported.components.find(part => part.id === "weaBus").weatherSignal === "relHum" &&
+        app.eval("CircuitEngine.generate(model)") === code, "公式、參數或天氣抽頭匯入後遺失");
+    } finally { app.loadSystem1(); }
+  });
+
   test("code follows valid parameter input and connection edits immediately without losing focus", () => {
     app.eval('selected = "TOut"; renderProperties()');
-    let input = $("properties").querySelector('input[type="number"]');
+    let input = $("properties").querySelector('[data-field="value"]');
     input.focus(); input.value = "308.15";
     input.dispatchEvent(new app.Event("input", {bubbles:true}));
     assert($("code").textContent.includes("TOut(T=308.15)") && doc.activeElement === input &&
@@ -649,7 +680,7 @@ document.getElementById("app").addEventListener("load", async event => {
       $("code").textContent.includes("TOut(T=308.15)"), "無效輸入應明確標示並保留有效模型");
     input.dispatchEvent(new app.Event("change", {bubbles:true}));
     app.eval('selected = "MediumA"; renderProperties()');
-    input = $("properties").querySelectorAll('input[type="number"]')[2];
+    input = $("properties").querySelector('[data-field="xWater"]');
     input.value = "0.02"; input.dispatchEvent(new app.Event("input", {bubbles:true}));
     assert($("code").textContent.includes("X_default={0.02, 0.98}"), "Medium 屬性未即時更新");
     app.eval("model.wires.pop(); render(); invalidate()");
@@ -1210,8 +1241,10 @@ document.getElementById("app").addEventListener("load", async event => {
 
   test("round component ports remain routable in all orientations", () => {
     const router = app.eval("WireRouter");
-    for (const [type, ports] of [["outside", ["p", "n", "signal"]],
-      ["mixingVolume", ["p", "fluid1", "fluid2"]]]) {
+    for (const [type, ports] of [["outside", ["p", "n", "fluid3", "signal"]],
+      ["mixingVolume", ["p", "fluid1", "fluid2", "fluid3"]],
+      ["waterSource", ["p", "fluid2", "fluid3"]],
+      ["waterSink", ["p", "fluid2", "fluid3"]]]) {
       for (const rotation of [0, 90, 180, 270]) for (const name of ports) {
         const part = {id:"round", type, x:240, y:240, rotation};
         const position = router.port(part, name);
@@ -1280,6 +1313,22 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("message").textContent === "模型已匯入。" &&
       app.eval('model.components.some(part => part.id === "MediumA" && part.type === "medium")'),
       "舊房間模型匯入後未建立 Medium package");
+  });
+
+  test("legacy room import avoids model parameter names when creating its medium", async () => {
+    const legacyModel = {diagramVersion:2, stopTime:1, parameters:{MediumA:1, MediumA2:2},
+      components:[{id:"room",type:"mixingVolume",value:180,x:240,y:120}], wires:[]};
+    const transfer = new app.DataTransfer();
+    transfer.items.add(new app.File([JSON.stringify(legacyModel)], "legacy.json", {type:"application/json"}));
+    $("load").files = transfer.files;
+    $("message").textContent = "";
+    $("load").dispatchEvent(new app.Event("change", {bubbles:true}));
+    for (let i = 0; i < 100 && $("message").textContent !== "模型已匯入。"; i++)
+      await new Promise(resolve => setTimeout(resolve, 20));
+    assert($("message").textContent === "模型已匯入。" &&
+      app.eval('model.components.some(part => part.id === "MediumA3" && part.type === "medium")') &&
+      $("code").textContent.includes("redeclare package Medium = MediumA3"),
+      "舊模型自動介質不可與模型參數同名");
   });
 
   test("adding a room chooses an unused Medium package identifier", () => {

@@ -7,12 +7,12 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261209-20">
+  <link rel="stylesheet" href="./workspace.css?v=20261209-23">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
-    <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
+    <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="model-parameters" class="button subtle" aria-haspopup="dialog" aria-controls="parameters-dialog">模型參數</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
   </header>
   <main class="layout">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
@@ -146,10 +146,25 @@
     <p class="muted">資源包佔用的是您裝置的瀏覽器儲存空間，不會增加開發者 GitHub 儲存庫或網站主機的容量。清除網站資料或瀏覽器回收空間後需重新下載；網站頁面本身仍需連線載入。</p>
     <div class="module-actions"><button id="download-modules" class="button success" disabled>下載資源包</button><button id="clear-modules" class="button danger" disabled>清除（釋出空間）</button><button id="close-modules" class="button subtle">關閉</button></div>
   </dialog>
+  <dialog id="parameters-dialog" class="modules-dialog" aria-labelledby="parameters-heading">
+    <h2 id="parameters-heading">模型參數</h2>
+    <p class="muted">每行輸入一個實數參數，例如 eps=min(0.8, 1)。支援數值、參數名稱、四則運算、次方、部分數學函式及 Modelica 常數。</p>
+    <label for="parameters-text">參數名稱與值</label>
+    <textarea id="parameters-text" rows="8" style="width:100%" spellcheck="false"></textarea>
+    <p id="parameters-error" role="alert" hidden></p>
+    <div class="module-actions"><button id="save-parameters" class="button primary">儲存</button><button id="cancel-parameters" class="button subtle">取消</button></div>
+  </dialog>
+  <dialog id="weather-tap-dialog" class="modules-dialog" aria-labelledby="weather-tap-heading">
+    <h2 id="weather-tap-heading">選擇天氣訊號</h2>
+    <label for="weather-tap-select">實數訊號抽頭</label>
+    <select id="weather-tap-select"></select>
+    <p class="muted">此總線元件使用一個抽頭；如需其他訊號，請新增另一個天氣總線元件。</p>
+    <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
+  </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./engine.js?v=20261209-10"></script>
-  <script src="./router.js?v=20261209-11"></script>
+  <script src="./engine.js?v=20261210-3"></script>
+  <script src="./router.js?v=20261209-13"></script>
   <script src="./layout.js?v=20261209-10"></script>
-  <script src="./app.js?v=20261209-35"></script>
+  <script src="./app.js?v=20261210-1"></script>
 </body>
 </html>

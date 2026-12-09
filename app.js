@@ -17,20 +17,20 @@ const definitions = {
   realConstant: {name: "實數常數", modelicaClass: "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
     parameter: "常數 k", unit: "1", value: 303.15, category:"控制與訊號"},
   temperatureSensor: {name: "空氣溫度感測器", modelicaClass: "Buildings.Fluid.Sensors.TemperatureTwoPort",
-    parameter: "額定質量流率 m_flow_nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "感測器"},
+    parameter: "額定質量流率 m_flow_nominal", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "感測器"},
   airFan: {name: "定流量風機", modelicaClass: "Buildings.Fluid.Movers.FlowControlled_m_flow",
-    parameter: "額定空氣流率", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備"},
+    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備"},
   heatRecovery: {name: "熱回收器", modelicaClass: "Buildings.Fluid.HeatExchangers.ConstantEffectiveness",
-    parameter: "額定空氣流率", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備",
-    extra: [{field:"effectiveness", label:"熱回收效率", unit:"1", value:0.8, min:0, max:1}]},
+    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備",
+    extra: [{field:"effectiveness", label:"熱回收效率", unit:"1", group:"Nominal", value:0.8, min:0, max:1}]},
   coolingCoil: {name: "濕式冷卻盤管", modelicaClass: "Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU",
-    parameter: "額定空氣流率", unit: "kg/s", value: system2AirFlow, media: ["air", "water"], category: "空調設備",
+    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air", "water"], category: "空調設備",
     extra: [
-      {field:"waterFlow", label:"額定水流率", unit:"kg/s", value:system2WaterFlow, min:1e-12, max:1e12},
-      {field:"coolingCapacity", label:"額定冷卻負荷", unit:"W", value:system2CoilLoad, min:-1e12, max:-1e-12},
-      {field:"waterTemperature", label:"設計進水溫度", unit:"K", value:285.15, min:1e-12, max:1e4},
-      {field:"airTemperature", label:"設計進氣溫度", unit:"K", value:298.35, min:1e-12, max:1e4},
-      {field:"airHumidity", label:"設計進氣濕度比", unit:"kg/kg", value:0.0135, min:0, max:1}
+      {field:"waterFlow", label:"額定水流率", unit:"kg/s", group:"Nominal", value:system2WaterFlow, min:1e-12, max:1e12},
+      {field:"coolingCapacity", label:"額定冷卻負荷", unit:"W", group:"Nominal", value:system2CoilLoad, min:-1e12, max:-1e-12},
+      {field:"waterTemperature", label:"設計進水溫度", unit:"K", group:"Nominal", value:285.15, min:1e-12, max:1e4},
+      {field:"airTemperature", label:"設計進氣溫度", unit:"K", group:"Nominal", value:298.35, min:1e-12, max:1e4},
+      {field:"airHumidity", label:"設計進氣濕度比", unit:"kg/kg", group:"Nominal", value:0.0135, min:0, max:1}
     ]},
   outside: {name: "室外空氣邊界", modelicaClass: "Buildings.Fluid.Sources.Outside", media:["air"], category:"流體邊界"},
   waterSource: {name: "水流量源", modelicaClass: "Buildings.Fluid.Sources.MassFlowSource_T",
@@ -67,7 +67,9 @@ const defaultRotation = type => ["medium", "waterMedium"].includes(type) ? 0 :
 const $ = id => document.getElementById(id);
 let model = {diagramVersion: 2, components: [], wires: [], stopTime: 1};
 let selected = null;
+let propertyTab = {id:null, group:null};
 let pending = null;
+let weatherTapEndpoint = null;
 let revision = 0;
 let noticeTimer;
 let simulationResult = null;
@@ -634,6 +636,40 @@ function connect(endpoint) {
   render();
 }
 
+function chooseConnection(item, port) {
+  const endpoint = {id:item.id, port};
+  if (item.type !== "weatherBus" || port !== "n" ||
+      model.wires.some(wire => [wire.from, wire.to].some(end => end.id === item.id && end.port === port))) {
+    connect(endpoint);
+    return;
+  }
+  weatherTapEndpoint = endpoint;
+  $("weather-tap-select").value = item.weatherSignal ?? "TDryBul";
+  $("weather-tap-dialog").showModal();
+}
+
+for (const signal of CircuitEngine.weatherSignals) {
+  const option = document.createElement("option");
+  option.value = signal; option.textContent = signal;
+  $("weather-tap-select").append(option);
+}
+$("weather-tap-confirm").addEventListener("click", () => {
+  const endpoint = weatherTapEndpoint;
+  weatherTapEndpoint = null;
+  const item = endpoint && model.components.find(part => part.id === endpoint.id && part.type === "weatherBus");
+  if (!item) { $("weather-tap-dialog").close(); notify("天氣總線已不存在。", true); return; }
+  const signal = $("weather-tap-select").value;
+  if (signal !== (item.weatherSignal ?? "TDryBul")) {
+    item.weatherSignal = signal;
+    invalidate();
+  }
+  $("weather-tap-dialog").close();
+  connect(endpoint);
+});
+$("weather-tap-cancel").addEventListener("click", () => { weatherTapEndpoint = null; $("weather-tap-dialog").close(); });
+$("weather-tap-dialog").addEventListener("cancel", () => { weatherTapEndpoint = null; });
+$("weather-tap-dialog").addEventListener("keydown", event => event.stopPropagation());
+
 function dependentWires(indices) {
   const removed = new Set(indices);
   for (let i = 0; i < model.wires.length; i++) {
@@ -644,16 +680,31 @@ function dependentWires(indices) {
 }
 
 function removeWires(removed) {
+  model.wires = remainingWires(model.wires, removed);
+}
+
+function remainingWires(wires, removed) {
   const indices = new Map(), kept = [];
-  model.wires.forEach((wire, index) => {
-    if (!removed.has(index)) { indices.set(index, kept.length); kept.push(wire); }
+  wires.forEach((wire, index) => {
+    if (!removed.has(index)) {
+      indices.set(index, kept.length);
+      kept.push({...wire, ...(wire.branch && {branch:{...wire.branch}})});
+    }
   });
   for (const wire of kept) if (wire.branch) wire.branch.parent = indices.get(wire.branch.parent);
-  model.wires = kept;
+  return kept;
 }
 
 function connectToWire(index, route, point) {
-  const parent = model.wires[index], target = parent.from;
+  const parent = model.wires[index];
+  const fromPart = model.components.find(part => part.id === parent.from.id);
+  const toPart = model.components.find(part => part.id === parent.to.id);
+  const source = end => {
+    const part = end === parent.from ? fromPart : toPart;
+    return CircuitEngine.connectorDirection(part.type, end.port) === "output" ||
+      part.type === "weatherReader" && end.port === "p";
+  };
+  const target = source(parent.from) ? parent.from : parent.to;
   const key = end => `${end.id}.${end.port}`;
   const connected = new Set([key(pending)]);
   let changed = true;
@@ -739,7 +790,9 @@ function makeNode(item) {
   const value = document.createElement("small");
   value.textContent = CircuitEngine.componentAnnotation(model, item);
   if (item.type === "medium")
-    value.textContent = `${Number((item.pDefault / 1000).toPrecision(4))} kPa · ${item.tDefault} K`;
+    value.textContent = typeof item.pDefault === "number" ?
+      `${Number((item.pDefault / 1000).toPrecision(4))} kPa · ${item.tDefault} K` :
+      `${item.pDefault} Pa · ${item.tDefault} K`;
   if (["medium", "waterMedium"].includes(item.type)) node.classList.add("node-medium");
   details.append(name, value);
   node.append(icon, details);
@@ -756,7 +809,7 @@ function makeNode(item) {
       const angle = Math.atan2(position.dy, position.dx) * 180 / Math.PI;
       button.style.setProperty("--port-angle", `${angle + (direction === "input" ? 180 : 0)}deg`);
     }
-    const connector = CircuitEngine.connectorName(item.type, port);
+    const connector = CircuitEngine.connectorName(item.type, port, item);
     const fullName = connector ? `${item.id}.${connector}` : item.id;
     button.title = fullName;
     button.setAttribute("aria-label", `連接 ${fullName}`);
@@ -768,7 +821,32 @@ function makeNode(item) {
     label.textContent = connector || item.id;
     button.append(label);
     button.addEventListener("pointerdown", event => event.stopPropagation());
-    button.addEventListener("click", event => { event.stopPropagation(); connect({id: item.id, port}); });
+    button.addEventListener("click", event => { event.stopPropagation(); chooseConnection(item, port); });
+    node.append(button);
+  }
+  const pendingPart = pending && model.components.find(part => part.id === pending.id);
+  const array = CircuitEngine.arrayPorts[item.type], count = array && (item.nPorts ?? array.defaultCount);
+  if (array && count < array.names.length && pendingPart &&
+      CircuitEngine.connectorDomain(pendingPart.type, pending.port) === array.domain) {
+    const next = array.names[count], position = WireRouter.port(item, next);
+    const button = document.createElement("button");
+    button.className = `port ${next} domain-${array.domain} port-add`;
+    button.style.left = `${position.x - item.x}px`;
+    button.style.top = `${position.y - item.y}px`;
+    button.title = "新增並連接流體端口";
+    button.setAttribute("aria-label", `新增並連接 ${item.id}.ports[${count + 1}]`);
+    button.addEventListener("pointerdown", event => event.stopPropagation());
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      const previous = item.nPorts, wireCount = model.wires.length;
+      item.nPorts = count + 1;
+      connect({id:item.id, port:next});
+      if (model.wires.length === wireCount) {
+        if (previous === undefined) delete item.nPorts;
+        else item.nPorts = previous;
+        render();
+      }
+    });
     node.append(button);
   }
   node.addEventListener("pointerdown", event => {
@@ -813,16 +891,34 @@ function makeNode(item) {
   return node;
 }
 
-function bindNumber(input, item, field, valid, message) {
+function parameterInputValue(text) {
+  const trimmed = text.trim();
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed) ? Number(trimmed) : trimmed;
+}
+
+function bindNumber(input, item, field, valid, message, optional = false) {
+  input.dataset.field = field;
   const update = event => {
-    const value = Number(input.value);
-    if (input.value.trim() === "" || !Number.isFinite(value) || !valid(value)) {
-      input.setCustomValidity(message);
+    const empty = input.value.trim() === "", value = parameterInputValue(input.value);
+    let problem = "";
+    try {
+      if (empty && !optional) throw new Error(message);
+      const candidate = structuredClone(model);
+      const target = candidate.components.find(part => part.id === item.id);
+      if (empty) delete target[field];
+      else {
+        target[field] = value;
+        if (!valid(CircuitEngine.evaluateParameter(candidate, value))) throw new Error(message);
+      }
+      CircuitEngine.generate(candidate);
+    } catch (error) { problem = error.message; }
+    if (problem) {
+      input.setCustomValidity(problem);
       input.setAttribute("aria-invalid", "true");
-      input.title = message;
+      input.title = problem;
       if (event.type === "change") {
-        notify(message, true);
-        input.value = item[field];
+        notify(problem, true);
+        input.value = item[field] ?? "";
         input.setCustomValidity("");
         input.removeAttribute("aria-invalid");
         input.title = "";
@@ -832,8 +928,14 @@ function bindNumber(input, item, field, valid, message) {
     input.setCustomValidity("");
     input.removeAttribute("aria-invalid");
     input.title = "";
-    if (item[field] === value) return;
-    item[field] = value;
+    if (empty && item[field] === undefined || !empty && item[field] === value) return;
+    if (empty) delete item[field];
+    else item[field] = value;
+    for (const setting of CircuitEngine.editableParameters[item.type] || []) {
+      if (setting.fallback !== field || item[setting.field] !== undefined) continue;
+      const dependent = $("properties").querySelector(`[data-field="${setting.field}"]`);
+      if (dependent) dependent.placeholder = `預設：${CircuitEngine.parameterSetting(item, setting)}`;
+    }
     render(false);
     invalidate();
   };
@@ -856,21 +958,107 @@ function renderProperties() {
   container.className = "properties-form";
   const def = definitions[item.type];
   const label = document.createElement("label"); label.textContent = "元件名稱";
-  const detail = document.createElement("div"); detail.className = "detail"; detail.textContent = item.id;
+  const detail = document.createElement("input");
+  detail.type = "text";
+  detail.value = item.id;
+  detail.dataset.field = "id";
+  detail.setAttribute("aria-label", "元件名稱");
+  detail.addEventListener("change", () => {
+    const previous = item.id, next = detail.value.trim();
+    if (next === previous) { detail.value = previous; return; }
+    const candidate = structuredClone(model);
+    candidate.components.find(part => part.id === previous).id = next;
+    for (const wire of candidate.wires) {
+      if (wire.from.id === previous) wire.from.id = next;
+      if (wire.to.id === previous) wire.to.id = next;
+    }
+    try { CircuitEngine.generate(candidate); }
+    catch (error) {
+      detail.value = previous;
+      notify(`無法變更元件名稱：${error.message}`, true);
+      return;
+    }
+    item.id = next;
+    for (const wire of model.wires) {
+      if (wire.from.id === previous) wire.from.id = next;
+      if (wire.to.id === previous) wire.to.id = next;
+    }
+    if (pending?.id === previous) pending.id = next;
+    selected = next;
+    render();
+    invalidate();
+  });
   const kindLabel = document.createElement("label"); kindLabel.textContent = "Modelica 類型";
   const kind = document.createElement("div"); kind.className = "detail modelica-class";
-  kind.textContent = def.modelicaClass; kind.title = def.modelicaClass;
+  kind.textContent = item.type === "waterMedium" ? item.mediumClass ?? def.modelicaClass : def.modelicaClass;
+  kind.title = kind.textContent;
   const infoButton = document.createElement("button");
   infoButton.type = "button";
   infoButton.className = "button subtle component-info-button";
   infoButton.textContent = "元件說明";
   infoButton.addEventListener("click", () => showComponentPreview(item.type));
   container.append(infoButton, label, detail, kindLabel, kind);
+  const groups = new Map(["General", "Nominal", "Initialization", "Dynamics"].map(group => [group, []]));
+  const appendProperty = (group, ...elements) => groups.get(group || "General").push(...elements);
+  function finishPropertyGroups() {
+    if (![...groups.values()].some(elements => elements.length)) return;
+    const tablist = document.createElement("div");
+    tablist.className = "property-tabs";
+    tablist.setAttribute("role", "tablist");
+    tablist.setAttribute("aria-label", "元件參數分類");
+    const tabs = [], panels = [];
+    for (const [group, elements] of groups) {
+      const tab = document.createElement("button"), panel = document.createElement("div");
+      tab.type = "button";
+      tab.id = `property-tab-${group}`;
+      tab.textContent = group;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", `property-panel-${group}`);
+      panel.id = `property-panel-${group}`;
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tab.id);
+      if (elements.length) panel.append(...elements);
+      else {
+        const empty = document.createElement("p");
+        empty.className = "property-group-empty";
+        empty.textContent = "此分類目前沒有可編輯參數。";
+        panel.append(empty);
+      }
+      tablist.append(tab);
+      tabs.push(tab);
+      panels.push(panel);
+    }
+    const activate = index => {
+      propertyTab = {id:item.id, group:[...groups.keys()][index]};
+      tabs.forEach((tab, i) => {
+        tab.setAttribute("aria-selected", String(i === index));
+        tab.tabIndex = i === index ? 0 : -1;
+        panels[i].hidden = i !== index;
+      });
+    };
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => activate(index));
+      tab.addEventListener("keydown", event => {
+        let next;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        activate(next);
+        tabs[next].focus();
+      });
+    });
+    container.append(tablist, ...panels);
+    const prior = propertyTab.id === item.id ? [...groups.keys()].indexOf(propertyTab.group) : -1;
+    activate(prior >= 0 ? prior : [...groups.values()].findIndex(elements => elements.length));
+  }
   if (item.type === "medium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
     note.textContent = "此為 Buildings.Media.Air 的 package 設定，不是熱端口元件。混合容積與空氣溫度感測器會以 redeclare package 使用它。";
-    container.append(note);
+    appendProperty("General", note);
     for (const [field, title, unit, min, max] of [
       ["pDefault", "預設壓力 p_default", "Pa", 0.000001, 1e8],
       ["tDefault", "預設溫度 T_default", "K", 0.000001, 1e4],
@@ -879,19 +1067,88 @@ function renderProperties() {
       const fieldLabel = document.createElement("label");
       fieldLabel.textContent = `${title} (${unit})`;
       const input = document.createElement("input");
-      input.type = "number"; input.step = "any"; input.value = item[field];
+      input.type = "text"; input.value = item[field];
       bindNumber(input, item, field, value => value >= min && value <= max,
         `${title} 必須介於 ${min} 與 ${max}。`);
-      container.append(fieldLabel, input);
+      appendProperty("General", fieldLabel, input);
     }
+    finishPropertyGroups();
     return;
   }
   if (item.type === "waterMedium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
-    note.textContent = "此為 Buildings.Media.Water 的 package 設定，不是物理端口。";
-    container.append(note);
+    note.textContent = "此為水介質 package 設定，不是物理端口；所有水側元件共用此介質。";
+    const label = document.createElement("label");
+    label.textContent = "水介質模型";
+    const select = document.createElement("select");
+    select.dataset.field = "mediumClass";
+    select.setAttribute("aria-label", label.textContent);
+    for (const [index, mediumClass] of CircuitEngine.waterMediumClasses.entries()) {
+      const option = document.createElement("option");
+      option.value = mediumClass;
+      option.textContent = index === 0 ? "固定密度（Buildings.Media.Water）" : "溫度相關密度";
+      select.append(option);
+    }
+    select.value = item.mediumClass ?? CircuitEngine.waterMediumClasses[0];
+    select.addEventListener("change", () => {
+      const candidate = structuredClone(model);
+      candidate.components.find(part => part.id === item.id).mediumClass = select.value;
+      try { CircuitEngine.generate(candidate); }
+      catch (error) {
+        select.value = item.mediumClass ?? CircuitEngine.waterMediumClasses[0];
+        notify(error.message, true);
+        return;
+      }
+      item.mediumClass = select.value;
+      render(); invalidate();
+    });
+    appendProperty("General", note, label, select);
+    finishPropertyGroups();
     return;
+  }
+  if (item.type === "weatherBus") {
+    const label = document.createElement("label");
+    label.textContent = "天氣匯流排抽取訊號";
+    const select = document.createElement("select");
+    select.dataset.field = "weatherSignal";
+    select.setAttribute("aria-label", label.textContent);
+    for (const signal of CircuitEngine.weatherSignals) {
+      const option = document.createElement("option");
+      option.value = signal; option.textContent = signal; select.append(option);
+    }
+    select.value = item.weatherSignal ?? "TDryBul";
+    select.addEventListener("change", () => {
+      item.weatherSignal = select.value;
+      render(); invalidate();
+    });
+    appendProperty("General", label, select);
+  }
+  if (item.type === "weatherReader") {
+    const label = document.createElement("label");
+    label.textContent = "天氣資源檔案";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.dataset.field = "weatherFile";
+    input.setAttribute("aria-label", label.textContent);
+    input.value = item.weatherFile ?? "";
+    input.placeholder = CircuitEngine.defaultWeatherFile;
+    input.addEventListener("change", () => {
+      const file = input.value.trim(), candidate = structuredClone(model);
+      const target = candidate.components.find(part => part.id === item.id);
+      if (file) target.weatherFile = file;
+      else delete target.weatherFile;
+      try { CircuitEngine.generate(candidate); }
+      catch (error) {
+        input.value = item.weatherFile ?? "";
+        notify(error.message, true);
+        return;
+      }
+      if (file) item.weatherFile = file;
+      else delete item.weatherFile;
+      render(false); invalidate();
+    });
+    appendProperty("General", label, input);
   }
   const rotationLabel = document.createElement("label");
   rotationLabel.textContent = "旋轉方向";
@@ -911,42 +1168,46 @@ function renderProperties() {
   container.append(rotationLabel, rotationControls);
   if (def.parameter) {
     const valueLabel = document.createElement("label"); valueLabel.textContent = `${def.parameter} (${def.unit})`;
-    const input = document.createElement("input"); input.type = "number"; input.step = "any"; input.value = item.value;
+    const input = document.createElement("input"); input.type = "text"; input.value = item.value;
     bindNumber(input, item, "value", value => Math.abs(value) <= 1e12 &&
       (!["fixedTemperature", "thermalConductor", "mixingVolume", "temperatureSensor", "airFan", "heatRecovery", "coolingCoil", "waterSource", "weatherReader"].includes(item.type) || value > 0) &&
       (!["waterSource", "weatherReader"].includes(item.type) || value <= 1e4),
     "請輸入絕對值不超過 10¹² 的數值；溫度、熱導度、房間體積與額定流率必須大於零。");
-    container.append(valueLabel, input);
+    appendProperty(def.parameterGroup, valueLabel, input);
   }
   const extra = [...(def.extra || [])];
-  if (item.type === "mixingVolume" && item.mFlow !== undefined)
-    extra.push({field:"mFlow", label:"額定空氣流率", unit:"kg/s", min:1e-12, max:1e12});
+  if (item.type === "mixingVolume")
+    extra.push({field:"mFlow", label:"額定空氣流率", unit:"kg/s", group:"Nominal", min:1e-12, max:1e12, optional:true});
   for (const field of extra) {
     const label = document.createElement("label");
-    label.textContent = `${field.label} (${field.unit})`;
+    const coilLoadField = item.type === "coolingCoil" &&
+      ["coolingCapacity", "waterTemperature", "airTemperature", "airHumidity"].includes(field.field);
+    label.textContent = `${field.label} (${field.unit})${coilLoadField ? "（使用額定負荷時）" : ""}`;
     const input = document.createElement("input");
-    input.type = "number"; input.step = "any"; input.value = item[field.field];
+    input.type = "text"; input.value = item[field.field] ?? "";
+    if (field.optional) input.placeholder = "自動依房間體積計算";
     bindNumber(input, item, field.field, value => value >= field.min && value <= field.max,
-      `${field.label} 必須介於 ${field.min} 與 ${field.max}。`);
-    container.append(label, input);
+      `${field.label} 必須介於 ${field.min} 與 ${field.max}。`, field.optional);
+    appendProperty(field.group, label, input);
   }
-  if (item.type === "mixingVolume") {
+  if (CircuitEngine.arrayPorts[item.type]) {
     const label = document.createElement("label");
-    label.textContent = "空氣流體端口數";
+    const array = CircuitEngine.arrayPorts[item.type];
+    label.textContent = array.domain === "air" ? "空氣流體端口數" : "水流體端口數";
     const select = document.createElement("select");
+    select.dataset.field = "nPorts";
     select.setAttribute("aria-label", label.textContent);
     for (const count of [0, 1, 2, 3]) {
       const option = document.createElement("option");
       option.value = String(count); option.textContent = String(count); select.append(option);
     }
-    select.value = String(item.nPorts || 0);
+    select.value = String(item.nPorts ?? array.defaultCount);
     select.addEventListener("change", () => {
       const count = Number(select.value);
-      if (model.wires.some(wire => [wire.from, wire.to].some(end =>
-        end.id === item.id && ["fluid1", "fluid2", "fluid3"].indexOf(end.port) >= count &&
-        end.port.startsWith("fluid")))) {
-        select.value = String(item.nPorts || 0);
-        notify("請先移除要關閉的空氣端口上的連線。", true);
+      if (model.wires.some(wire => [wire.from, wire.to].some(end => end.id === item.id &&
+        array.names.indexOf(end.port) >= count))) {
+        select.value = String(item.nPorts ?? array.defaultCount);
+        notify("請先移除要關閉的流體端口上的連線。", true);
         return;
       }
       item.nPorts = count;
@@ -957,8 +1218,52 @@ function renderProperties() {
       render();
       invalidate();
     });
-    container.append(label, select);
+    appendProperty("General", label, select);
   }
+  for (const setting of CircuitEngine.editableParameters[item.type] || []) {
+    const label = document.createElement("label");
+    label.textContent = setting.label + (setting.unit ? ` (${setting.unit})` : "");
+    if (setting.type === "real") {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = item[setting.field] ?? "";
+      input.placeholder = `預設：${setting.defaultLabel || (setting.fallback ? item[setting.fallback] : setting.default)}`;
+      bindNumber(input, item, setting.field, value => value >= setting.min && value <= setting.max,
+        `${setting.label} 必須介於 ${setting.min} 與 ${setting.max}。`, true);
+      appendProperty(setting.group, label, input);
+    } else {
+      const select = document.createElement("select");
+      select.dataset.field = setting.field;
+      select.setAttribute("aria-label", setting.label);
+      const options = setting.type === "boolean" ? [true, false] : setting.options;
+      for (const value of options) {
+        const option = document.createElement("option");
+        option.value = String(value);
+        option.textContent = setting.type === "boolean" ? (value ? "是" : "否") : value;
+        select.append(option);
+      }
+      select.value = String(CircuitEngine.parameterSetting(item, setting));
+      select.addEventListener("change", () => {
+        const value = setting.type === "boolean" ? select.value === "true" : select.value;
+        const candidate = structuredClone(model);
+        candidate.components.find(part => part.id === item.id)[setting.field] = value;
+        try { CircuitEngine.generate(candidate); }
+        catch (error) {
+          select.value = String(CircuitEngine.parameterSetting(item, setting));
+          notify(error.message, true);
+          return;
+        }
+        item[setting.field] = value;
+        if (pending?.id === item.id && !portNames(item).includes(pending.port)) {
+          pending = null;
+          $("wire-hint").textContent = "就緒";
+        }
+        render(); invalidate();
+      });
+      appendProperty(setting.group, label, select);
+    }
+  }
+  finishPropertyGroups();
 }
 
 function render(refreshProperties = true) {
@@ -980,7 +1285,7 @@ function addComponent(type, x, y) {
   const baseId = type === "medium" ? "MediumA" : type === "waterMedium" ? "MediumW" : type;
   let index = 1;
   let id = ["medium", "waterMedium"].includes(type) ? baseId : `${type}${index}`;
-  while (model.components.some(item => item.id === id)) id = `${baseId}${++index}`;
+  while (identifierInUse(model, id)) id = `${baseId}${++index}`;
   if (Math.abs(x) > positionLimit || Math.abs(y) > positionLimit) {
     notify("元件位置超出畫布座標範圍，請先平移或填滿視窗。", true);
     return;
@@ -998,27 +1303,38 @@ function addComponent(type, x, y) {
     const volume = model.components.find(item => item.type === "mixingVolume");
     if (volume) { component.x = volume.x; component.y = volume.y - 120; }
   }
+  const candidate = structuredClone(model);
   const requiredMedia = type === "mixingVolume" ? ["air"] : definitions[type].media || [];
   for (const mediumKind of requiredMedia) {
     const mediumType = mediumKind === "air" ? "medium" : "waterMedium";
-    let medium = model.components.find(item => item.type === mediumType);
+    let medium = candidate.components.find(item => item.type === mediumType);
     if (!medium) {
       const mediumBase = mediumKind === "air" ? "MediumA" : "MediumW";
       let mediumId = mediumBase, suffix = 1;
-      while (model.components.some(item => item.id === mediumId)) mediumId = `${mediumBase}${++suffix}`;
+      while (identifierInUse(candidate, mediumId) || mediumId === component.id) mediumId = `${mediumBase}${++suffix}`;
       medium = {id: mediumId, type: mediumType, rotation: 0,
         x: component.x + (mediumKind === "water" ? 144 : 0), y: component.y - 120};
       if (mediumKind === "air") Object.assign(medium, {pDefault:101325, tDefault:293.15, xWater:0.01});
-      model.components.push(medium);
+      candidate.components.push(medium);
     } else if (type === "mixingVolume" && mediumKind === "air") {
       medium.x = component.x;
       medium.y = component.y - 120;
     }
   }
-  model.components.push(component);
+  candidate.components.push(component);
+  try { CircuitEngine.generate(candidate); }
+  catch (error) {
+    notify(`無法新增元件：${error.message}`, true);
+    return;
+  }
+  model.components = candidate.components;
   selected = component.id;
   render();
   invalidate();
+}
+
+function identifierInUse(data, id) {
+  return data.components.some(item => item && item.id === id) || Object.hasOwn(data.parameters || {}, id);
 }
 
 function alignImportedModel(candidate) {
@@ -1891,8 +2207,15 @@ function removeSelected() {
   }
   const removed = dependentWires(model.wires.map((wire, index) =>
     wire.from.id === selected || wire.to.id === selected ? index : -1).filter(index => index >= 0));
-  model.components = model.components.filter(item => item.id !== selected);
-  removeWires(removed);
+  const candidate = {...model, components:model.components.filter(item => item.id !== selected),
+    wires:remainingWires(model.wires, removed)};
+  try { CircuitEngine.generate(candidate); }
+  catch (error) {
+    notify(`無法刪除元件：${error.message}`, true);
+    return;
+  }
+  model.components = candidate.components;
+  model.wires = candidate.wires;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 }
 $("delete").addEventListener("click", removeSelected);
@@ -1931,7 +2254,36 @@ document.addEventListener("keydown", event => {
 });
 $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
-  model.components = []; model.wires = []; selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
+  model.components = []; model.wires = []; delete model.parameters;
+  selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
+});
+$("model-parameters").addEventListener("click", () => {
+  $("parameters-text").value = Object.entries(model.parameters || {}).map(([name, value]) => `${name}=${value}`).join("\n");
+  $("parameters-error").hidden = true;
+  $("parameters-dialog").showModal();
+});
+$("cancel-parameters").addEventListener("click", () => $("parameters-dialog").close());
+$("parameters-dialog").addEventListener("keydown", event => event.stopPropagation());
+$("save-parameters").addEventListener("click", () => {
+  try {
+    const parameters = Object.create(null);
+    for (const line of $("parameters-text").value.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const match = /^\s*([A-Za-z][A-Za-z0-9_]{0,39})\s*=\s*(.+?)\s*$/.exec(line);
+      if (!match || Object.hasOwn(parameters, match[1]))
+        throw new Error("請每行輸入唯一的「名稱=表達式」。");
+      parameters[match[1]] = parameterInputValue(match[2]);
+    }
+    const candidate = {...model, parameters};
+    CircuitEngine.generate(candidate);
+    if (Object.keys(parameters).length) model.parameters = parameters;
+    else delete model.parameters;
+    $("parameters-dialog").close();
+    render(); invalidate();
+  } catch (error) {
+    $("parameters-error").textContent = error.message;
+    $("parameters-error").hidden = false;
+  }
 });
 $("sample").addEventListener("click", () => $("example-dialog").showModal());
 $("close-example").addEventListener("click", () => $("example-dialog").close());
@@ -2135,7 +2487,7 @@ $("load").addEventListener("change", async event => {
       const volume = candidate.components.find(item => item && item.type === "mixingVolume");
       if (volume && !candidate.components.some(item => item && item.type === "medium")) {
         let id = "MediumA", suffix = 1;
-        while (candidate.components.some(item => item && item.id === id)) id = `MediumA${++suffix}`;
+        while (identifierInUse(candidate, id)) id = `MediumA${++suffix}`;
         candidate.components.push({id, type: "medium", rotation: 0,
           x: volume.x, y: volume.y - 120, pDefault: 101325, tDefault: 293.15, xWater: 0.01});
       }

@@ -25,13 +25,23 @@
 - 元件庫以 Windows 檔案總管式樹狀清單呈現，分類及範例預設收合，點選標題可展開。依 HVAC 建模用途分為房間與熱傳、熱源與溫度邊界、空調設備、流體邊界、感測器、控制與訊號、天氣資料及介質，不以函式庫來源區分。元件保留完整 Modelica 類別與官方文件連結；點選可預覽圖示及繁中功能摘要，按「新增至畫布」才加入模型。關閉預覽不會改動模型，也可直接拖曳元件到畫布。預覽中的官方圖示需網路連線，載入失敗會顯示提示；選取畫布元件後，可從右側屬性中的「元件說明」開啟相同預覽。
 - 元件庫提供 `FixedTemperature`（室外溫度）、`ThermalConductor`（外牆熱導）、Buildings `MixingVolume`（房間空氣體積及熱容）、`FixedHeatFlow`（室內熱增益）及 `Buildings.Media.Air`（空氣介質 package）。
 - 元件庫也提供 `PrescribedTemperature`（訊號指定溫度）與 Buildings CDL `Constant`（實數常數），可將常數輸出接至指定溫度的輸入。熱接點與實數訊號不可混接，同一訊號網路不可有多個輸出；模擬前輸入須有訊號來源。
-- `MixingVolume` 可設定零至三個空氣流體端口；縮減端口數之前須移除受影響的連線，舊模型未指定時保留零端口。空氣與水流體端口不可互接或連至熱端口；`TemperatureTwoPort` 的 `T` 是可選的實數輸出。
+- `MixingVolume`、室外空氣邊界及水側邊界可設定零至三個流體端口；選取同類型的另一端點後，元件上的「＋」可新增並連接下一個端口。縮減端口數之前須移除受影響的連線；舊模型未指定時保留各元件原本的預設數量。空氣與水流體端口不可互接或連至熱端口；`TemperatureTwoPort` 的 `T` 是可選的實數輸出。
 - 元件庫另提供定流量風機、熱回收器、濕式冷卻盤管、室外空氣邊界、水流量源、水壓力邊界、水介質，以及天氣資料讀取器和總線。盤管的 `port_a1`／`port_b1` 為水側，`port_a2`／`port_b2` 為空氣側。模擬前控制輸入和天氣總線必須有來源，同一網路不可有多個來源。
 - 點擊左側元件庫的 **範例 → SpaceCooling → System1** 會先開啟預覽視窗，顯示直接連結自 OpenModelica 官方文件的模型縮圖、Information 段落的繁中翻譯與來源連結；縮圖需連線載入，失敗時會顯示提示。按「載入此範例」才會確認是否取代目前模型；關閉或按 Escape 不會改動模型。
 - **範例 → SpaceCooling → System2** 提供官方模型圖及說明預覽，確認後可載入房間、送回風、熱回收器、冷卻盤管、水路及天氣資料網路。預設模擬 10800 秒；預設設計流量與盤管負荷依官方範例數值計算後各自保存，修改一個元件的參數不會自動重新計算其他元件，必要時請一併調整。天氣讀取器使用 Buildings 資源包中的芝加哥 TMY3 檔案；設定的乾球溫度及大氣壓依產生碼採用參數值。
+- 元件名稱可在屬性面板編輯，已連接線路會同步更新；名稱不可重複、使用 Modelica 關鍵字或與產生碼內建名稱衝突。混合容積的額定空氣流率可手動設定，留空則依房間體積計算。
+- 實數欄位可輸入數值或算式，例如 `10000/30`、`mA_flow_nominal`；「模型參數」可定義如 `eps=0.8` 的實數參數，供元件使用。支援數值、已定義參數、`+ - * / ^`、括號、`Modelica.Constants.pi`／`e`，以及純量函式 `abs`、`sqrt`、`min`、`max`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`sinh`、`cosh`、`tanh`、`exp`、`log`、`log10`（`min`、`max` 和 `atan2` 使用兩個參數）。函式或 `Modelica` 名稱若被模型參數或元件佔用，相關呼叫會被拒絕。不支援陣列、任意函式或完整 Modelica 語法。未定義名稱、循環參照、非有限運算與超出範圍的結果會被拒絕；JSON 保存公式及參數。清空畫布也會清除模型參數。
+- 單一室內固定熱源預設自動產生 `QRooInt_flow`；也可在「模型參數」明確定義，例如 `QRooInt_flow=1500`，再將熱源的熱流率設為 `QRooInt_flow`。明確定義本身不會更改尚未綁定的熱源值；移除仍被熱源使用的參數會被拒絕。
+- 單一混合容積預設自動產生 `mA_flow_nominal`；也可明確定義該模型參數，再將混合容積額定流率及控制訊號等欄位設為 `mA_flow_nominal`。明確定義不會更改尚未綁定的房間流率；留空時仍依房間體積計算。
+- 單一混合容積的 `V` 預設由元件體積產生；也可明確定義模型參數 `V`，再將房間體積欄位設為 `V`。尚未綁定時，房間體積及依體積推導的額定流率不會因新增參數而改變。
+- 新增或刪除元件若會使其他元件引用的自動模型參數消失，操作會被拒絕並顯示原因；可先在「模型參數」明確定義該參數再重試。新增元件及自動建立的介質名稱會避開已定義的模型參數。
+- 混合容積的熱容量倍率及初始化方式、風機的初始化與預設壓力曲線選項、熱回收器兩側流率與壓降、盤管壓降及初始化方式可在屬性面板設定；未設定的欄位維持舊模型預設。盤管可選擇額定冷卻負荷或額定熱導 `UA_nominal`，切換模式時保留另一模式的輸入，但產生碼只使用目前模式的數值。天氣總線的實數抽頭可在屬性面板或首次連接抽頭時選擇；多個不同抽頭可使用多個總線元件。變更某個已連線總線的抽頭會更新該總線的所有訊號連線。
+- 可編輯參數依 General、Nominal、Initialization、Dynamics 分頁；空分類會顯示提示。混合容積與風機的初始溫度 `T_start`、初始壓力 `p_start` 可輸入數值或表達式，留空時沿用介質預設值；初始化值是否影響解取決於能量平衡模式。
+- 天氣讀取器的大氣壓與乾球溫度可分別選擇參數、檔案或訊號輸入；選擇訊號輸入後顯示相應端口，切換來源前須移除受影響的連線。天氣檔案可指定 Buildings 套件內的 `modelica://Buildings/Resources/weatherdata/...mos` 路徑；檔案須包含在已安裝資源中，否則模擬會報錯，模擬不會下載缺少的檔案。
+- 水流量源可在訊號輸入與固定流率間切換；切換前須移除受影響的輸入連線。水介質可選固定密度的 `Buildings.Media.Water` 或溫度相關密度的 `Buildings.Media.Specialized.Water.TemperatureDependentDensity`，所有水側元件共用所選介質。
 - `MediumA` 和 `MediumW` 是 Modelica replaceable package，不是可用 `connect()` 連接的物理元件。畫布以可選取的介質圖示呈現；勾選預設關閉的「顯示介質關聯」可用灰色虛線顯示介質套用關係。空氣介質可設定初始化預設壓力 `p_default`、溫度 `T_default` 及水蒸氣質量分率 `X_default[1]`；乾空氣質量分率由 `1-X_default[1]` 計算。
 - 空氣和水介質的本機圖示參考官方的灰階分子風格，分別以粒子與水分子辨識；預覽仍提供官方圖示。
-- 畫布參考 OpenModelica 桌面風格顯示熱傳紅方塊、流體藍圓點、實數訊號方向三角形和天氣匯流排端點；球形元件使用本地徑向漸層。元件名稱下方顯示目前產生碼中的參數綁定或數值，會隨編輯更新；目前的參數編輯只支援數值，不會將參考圖中的符號公式當成模型設定。
+- 畫布參考 OpenModelica 桌面風格顯示熱傳紅方塊、流體藍圓點、實數訊號方向三角形和天氣匯流排端點；球形元件使用本地徑向漸層。元件名稱下方顯示目前產生碼中的參數綁定或數值，會隨編輯更新。
 - 接點位於元件圖示邊緣，圖示旋轉時保留長寬比例；四端口熱交換器以相反方向呈現兩側流路，室外邊界和房間的接點位於圓形圖示兩側。舊模型匯入後若手動路徑不再符合端點位置，會自動重新繞線並提示，不改變模型連接。
 - 元件均直接產生為 Modelica Standard Library 4.1.0 或 Buildings 14.0.0 的模型類別；畫布與清單使用本機繪製的向量圖，參考原生元件的形狀與配色，方便離線辨識，但不是官方圖示的精確重製。官方圖示可在元件預覽中查看。參考來源：[FixedTemperature](https://build.openmodelica.org/Documentation/Modelica.Thermal.HeatTransfer.Sources.FixedTemperature.html)、[ThermalConductor](https://build.openmodelica.org/Documentation/Modelica.Thermal.HeatTransfer.Components.ThermalConductor.html)、[MixingVolume](https://build.openmodelica.org/Documentation/Buildings.Fluid.MixingVolumes.MixingVolume.html)、[風機](https://build.openmodelica.org/Documentation/Buildings.Fluid.Movers.FlowControlled_m_flow.html)、[冷卻盤管](https://build.openmodelica.org/Documentation/Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU.html)。
 - 畫布元件符號以本地座標中心旋轉；System1 使用室外溫度 → 外牆熱導 → 房間的主線，室內熱增益以分支接入熱網路。實線依端口類型配色：實數訊號 `#00007F`、天氣匯流排 `#FFCC33`、空氣 `#00A86B`、水 `#007FFF`、熱傳 `#BF0000`；天氣匯流排抽出的實數訊號使用實數線色。布林 `#FF00FF` 與整數 `#FF7F00` 已預留線色，目前尚無對應的訊號元件。灰色虛線只表示 Medium package 綁定；無法繞線時使用紅色虛線及警告。
@@ -72,7 +82,7 @@ py -m http.server 8000 --bind 127.0.0.1
 
 使用瀏覽器開啟 <http://127.0.0.1:8000/>。不要直接以 `file://` 開啟，因為瀏覽器會限制 worker 與資源載入。按 `Ctrl+C` 停止。
 
-開啟 <http://127.0.0.1:8000/tests/engine.html> 可執行結果解析與模型驗證測試，<http://127.0.0.1:8000/tests/replay.html> 可測試介面和結果重播，<http://127.0.0.1:8000/tests/canvas.html> 可測試畫布視角，<http://127.0.0.1:8000/tests/cache.html> 可測試本機資源快取。
+開啟 <http://127.0.0.1:8000/tests/engine.html> 可執行結果解析與模型驗證測試，<http://127.0.0.1:8000/tests/replay.html> 可測試介面和結果重播，<http://127.0.0.1:8000/tests/canvas.html> 可測試畫布視角，<http://127.0.0.1:8000/tests/cache.html> 可測試本機資源快取。<http://127.0.0.1:8000/tests/reconstruction.html> 從空白畫布重建兩個範例並比較狀態及產生碼；在網址加上 `?simulate=1` 會使用已安裝資源實際模擬原始和重建模型並比較所有結果，未安裝時跳過，不會下載資源。
 
 ## GitHub Pages
 

@@ -10,18 +10,22 @@ const WireRouter = (() => {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
     const exchanger = ["heatRecovery", "coolingCoil"].includes(part.type);
-    const outsidePort = part.type === "outside" && (name === "p" || name === "n");
+    const outsidePort = part.type === "outside" && ["p", "n", "fluid3"].includes(name);
+    const waterArrayPort = ["waterSource", "waterSink"].includes(part.type) && ["p", "fluid2", "fluid3"].includes(name);
+    const weatherInput = part.type === "weatherReader" && (name === "pressure" || name === "temperature");
     const round = ["mixingVolume", "outside"].includes(part.type);
     const side = exchanger ? (name === "n" || name === "fluid1" ? 2 : 0) :
-      outsidePort ? 0 : part.type === "outside" && name === "signal" ? 2 :
-      part.type === "mixingVolume" && ["fluid1", "fluid2", "fluid3"].includes(name) ? 2 : name === "n" ? 2 : name === "signal" ? 1 :
+      outsidePort || waterArrayPort ? 0 : part.type === "outside" && name === "signal" ? 2 :
+      part.type === "mixingVolume" && ["fluid1", "fluid2", "fluid3"].includes(name) ? 2 : name === "n" || weatherInput ? 2 : name === "signal" ? 1 :
       name === "fluid1" || name === "fluid2" ? 3 : 0;
     const direction = directions[(rotation / 90 + side) % 4];
     const offset = exchanger ? (name === "p" || name === "n" ? 12 : -12) :
-      outsidePort ? (name === "p" ? -12 : 12) :
+      outsidePort ? (name === "p" ? -12 : name === "n" ? 12 : 0) :
+      waterArrayPort ? (name === "fluid2" ? -12 : name === "fluid3" ? 12 : 0) :
+      weatherInput ? (name === "pressure" ? -12 : 12) :
       name === "fluid1" ? -12 : name === "fluid2" ? 12 : 0;
     const clockwise = rotation / 90;
-    const tangent = (exchanger || outsidePort || part.type === "mixingVolume" ? [[1, 0], [0, 1], [-1, 0], [0, -1]] :
+    const tangent = (exchanger || outsidePort || waterArrayPort || weatherInput || part.type === "mixingVolume" ? [[1, 0], [0, 1], [-1, 0], [0, -1]] :
       [[0, 1], [-1, 0], [0, -1], [1, 0]])[clockwise];
     return {x: part.x + 60 + direction[0] * (round ? 24 : 36) + tangent[0] * offset,
       y: part.y + 36 + direction[1] * (round ? 24 : 36) + tangent[1] * offset,
