@@ -7,12 +7,12 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261229-32">
+  <link rel="stylesheet" href="./workspace.css?v=20261230-1">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
-    <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
+    <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><p id="tutorial-start" hidden></p><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
   </header>
   <main class="layout">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
@@ -109,6 +109,14 @@
     <p id="export-error" class="export-error" role="alert" hidden></p>
     <div class="module-actions"><button id="confirm-export" class="button primary">匯出</button><button id="cancel-export" class="button subtle">取消</button></div>
   </dialog>
+  <dialog id="tutorial-dialog" class="modules-dialog example-dialog" aria-labelledby="tutorial-heading">
+    <h2 id="tutorial-heading"></h2>
+    <p id="tutorial-summary"></p>
+    <div id="tutorial-preview" class="example-preview"></div>
+    <p>載入後可修改參數、執行模擬，並在唯讀連線圖中查看元件。</p>
+    <a id="tutorial-link" target="_blank" rel="noreferrer"></a>
+    <div class="module-actions"><button id="load-tutorial" class="button primary">載入此範例</button><button id="close-tutorial" class="button subtle" autofocus>關閉</button></div>
+  </dialog>
   <dialog id="example-dialog" class="modules-dialog example-dialog" aria-labelledby="example-heading">
     <h2 id="example-heading">SpaceCooling.System1</h2>
     <p class="muted">Buildings.Examples.Tutorial.SpaceCooling.System1</p>
@@ -171,9 +179,11 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./engine.js?v=20261229-35"></script>
+  <script src="./engine.js?v=20261230-1"></script>
   <script src="./router.js?v=20261229-4"></script>
   <script src="./layout.js?v=20261229-24"></script>
-  <script src="./app.js?v=20261229-32"></script>
+  <script src="./tutorial-diagrams.js?v=1"></script>
+  <script src="./tutorials.js?v=1"></script>
+  <script src="./app.js?v=20261230-1"></script>
 </body>
 </html>

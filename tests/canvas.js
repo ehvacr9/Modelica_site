@@ -20,7 +20,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 10 && groups.every(group => !group.open),
+    assert(groups.length === 13 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
     try {
       category.querySelector("summary").click();
@@ -256,6 +256,46 @@ document.getElementById("app").addEventListener("load", async event => {
         }
       }
     } finally { app.loadSystem1(); }
+  });
+
+  test("loads every official tutorial with its diagram, experiment and parameters", () => {
+    const confirm = app.confirm;
+    app.confirm = () => true;
+    try {
+      const buttons = [...doc.querySelectorAll("#example-library [data-tutorial]")];
+      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 21, "缺少教學範例");
+      $("tab-modeling").click();
+      $("tab-model-view").click();
+      for (const button of buttons) {
+        const key = button.dataset.tutorial;
+        button.click();
+        assert($("tutorial-dialog").open && $("tutorial-heading").textContent === key &&
+          $("tutorial-preview").querySelector("polyline"), key + " 預覽失敗");
+        $("load-tutorial").click();
+        const data = app.eval("model");
+        const code = app.eval("CircuitEngine.generate(JSON.parse(JSON.stringify(model)), true)");
+        assert(data.tutorial === key && code.includes("extends Buildings.Examples.Tutorial." + key + "(") &&
+          code.includes("StopTime=" + data.stopTime) && $("empty").hidden, key + " 載入失敗");
+        const diagram = $("tutorial-canvas");
+        assert([...diagram.querySelectorAll("polyline")].every(line => line.points.numberOfItems >= 2 &&
+          line.getAttribute("points").split(" ").length % 2 === 0), key + " 連線座標不完整");
+        const node = diagram.querySelector('[role="button"]');
+        node.dispatchEvent(new app.MouseEvent("click"));
+        assert($("properties").textContent.includes(node.getAttribute("aria-label")) &&
+          diagram.getBoundingClientRect().width > 0, key + " 畫布失敗");
+        $("model-parameters").click();
+        assert($("parameter-rows").rows.length === Object.keys(data.parameters).length+1 &&
+          $("parameter-rows").querySelector("textarea").readOnly, key + " 參數表錯誤");
+        $("tab-modeling").click();
+        assert($("parameters").hidden, key + " 套用參數失敗");
+      }
+      $("model-parameters").click();
+      $("parameter-rows").rows[0].cells[1].firstChild.value = "125";
+      $("tab-modeling").click();
+      assert($("code").textContent.includes("AWall=125"), "牆面積沒有套用");
+      $("clear").click();
+      assert(!$("tutorial-canvas") && !$("optimize-layout").disabled && $("stop-time").value === "1", "清空後應可建模");
+    } finally { app.confirm = confirm; app.loadSystem1(); }
   });
 
   test("System2 aligns guesses and scales only the selected air ports", () => {

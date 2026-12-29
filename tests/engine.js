@@ -6,6 +6,23 @@ function assert(condition, message) { if (!condition) throw new Error(message); 
 function fails(fn) { try { fn(); } catch (error) { return; } throw new Error("預期輸入被拒絕"); }
 const csv = text => new TextEncoder().encode(text);
 
+test("tutorial imports validate class, parameters and absolute experiment times", () => {
+  const key = "SpaceCooling.System3", spec = CircuitEngine.tutorials.get(key);
+  const data = {tutorial:key, components:[], wires:[], stopTime:spec.stopTime, parameters:{...spec.parameters}};
+  const code = CircuitEngine.generate(data, true);
+  assert(code.includes("StartTime=15552000, StopTime=15638400") && !code.includes("[K]"),
+    "時間區間和 SI 參數應可直接交給 OpenModelica");
+  fails(() => CircuitEngine.generate({...data, tutorial:"SpaceCooling.System3; end Studio"}));
+  fails(() => CircuitEngine.generate({...data, stopTime:spec.startTime}));
+  fails(() => CircuitEngine.generate({...data, stopTime:spec.startTime+1000001}));
+  fails(() => CircuitEngine.generate({...data, parameters:{}}));
+  fails(() => CircuitEngine.generate({...data, components:[{type:"realConstant",id:"input1",value:1}]}));
+  const house = CircuitEngine.tutorials.get("SimpleHouse.SimpleHouse6");
+  const values = CircuitEngine.parameterResults({...data, parameters:house.parameters});
+  assert(values.get("AWin").number === 6 && values.get("mAir_flow_nominal").number === 0.1,
+    "SimpleHouse6 應覆寫窗面積與空氣流率");
+});
+
 test("parses all variables and quoted array names", () => {
   const result = CircuitEngine.parseCsv(csv('"time","x[1,2]","der(x)"\r\n0,1,-1\r\n1,2,3\r\n'));
   assert(result.names.join("|") === "time|x[1,2]|der(x)", "變數名稱錯誤");
@@ -681,7 +698,7 @@ test("reuses installation offline and retries a missing dependency with full Bui
   }));
 
 test("rejects incomplete Buildings archives before writing files", async () => {
-  const {projectBuildings} = await import("../vendor/buildings.js?v=1");
+  const {projectBuildings} = await import("../vendor/buildings.js?v=2");
   let writes = 0, rejected = false;
   try { await projectBuildings(new Uint8Array(32), () => writes++); }
   catch { rejected = true; }

@@ -511,12 +511,82 @@ const CircuitEngine = (() => {
     return "";
   }
 
+  // Buildings 14.0.0 tutorial models. Only these names may appear in extends.
+  const tutorials = new Map();
+  function tutorial(key, title, parameters, startTime, duration, tolerance = 1e-6) {
+    tutorials.set(key, {key, title, parameters, startTime, stopTime:startTime + duration, tolerance});
+  }
+  tutorial("SpaceCooling.System3", "送風與冷卻盤管閉迴路控制", {
+    V: "6*10*3[m^3]",
+    eps: "0.8[1]",
+    TASup_nominal: "291.15[K]",
+    wASup_nominal: "0.012[kg/kg]",
+    TRooSet: "297.15[K]",
+    TOut_nominal: "303.15[K]",
+    THeaRecLvg: "TOut_nominal - eps*(TOut_nominal - TRooSet)",
+    wHeaRecLvg: "0.0135[kg/kg]",
+    QRooInt_flow: "1000[W]",
+    QRooC_flow_nominal: "-QRooInt_flow - 10E3[W/K]/30*(TOut_nominal - TRooSet)",
+    mA_flow_nominal: "1.3*QRooC_flow_nominal/1006[J/kg/K]/(TASup_nominal - TRooSet)",
+    dTFan: "2[K]",
+    QCoiC_flow_nominal: "mA_flow_nominal*(TASup_nominal - THeaRecLvg - dTFan)*1006[J/kg/K] + mA_flow_nominal*(wASup_nominal - wHeaRecLvg)*2458.3e3[J/kg]",
+    TWSup_nominal: "285.15[K]",
+    TWRet_nominal: "289.15[K]",
+    mW_flow_nominal: "-QCoiC_flow_nominal/(TWRet_nominal - TWSup_nominal)/4200[J/kg/K]"
+  }, 15552000, 86400);
+  const room = {V:"6*10*3[m^3]", mA_flow_nominal:"V*1.2[kg/m^3]*6/3600[s]", QRooInt_flow:"4000[W]"};
+  const radiator = {Q_flow_nominal:"20000[W]", TRadSup_nominal:"273.15[K]+50[K]", TRadRet_nominal:"273.15[K]+40[K]",
+    mRad_flow_nominal:"Q_flow_nominal/4200[J/kg/K]/(TRadSup_nominal-TRadRet_nominal)"};
+  const boiler = {TBoiSup_nominal:"273.15[K]+70[K]", TBoiRet_min:"273.15[K]+60[K]",
+    mBoi_flow_nominal:"Q_flow_nominal/4200[J/kg/K]/(TBoiSup_nominal-TBoiRet_min)",
+    mRadVal_flow_nominal:"Q_flow_nominal/4200[J/kg/K]/(TBoiSup_nominal-TRadRet_nominal)"};
+  ["房間熱傳", "散熱器供暖", "鍋爐迴路與開迴路控制", "泵浦與鍋爐閉迴路控制", "閥門閉迴路控制",
+    "氣象資料與 PI 控制", "狀態機啟停控制"].forEach((title, i) =>
+    tutorial("Boiler.System" + (i+1), title, {...room, ...(i >= 1 && radiator), ...(i >= 2 && boiler)}, 0, 172800, i === 6 ? 1e-7 : 1e-6));
+  ["開迴路供暖系統", "建立控制架構", "鍋爐回水溫度控制", "設備啟停控制", "系統啟停控制", "完整閉迴路控制"]
+    .forEach((title, i) => tutorial("CDL.System" + (i+1), title, {...room, ...radiator, ...boiler}, 1296000, 86400));
+  const house = {AWall:"100[m^2]", dWall:"0.25[m]", kWall:"0.04[W/m/K]", rhoWall:"2000[kg/m^3]", cpWall:"1000[J/kg/K]"};
+  ["氣象資料與建築基礎", "牆體熱傳", "窗戶熱傳", "室內空氣", "供暖系統", "供暖控制器", "室外空氣自然冷卻"]
+    .forEach((title, i) => {
+      if (i === 2) house.AWin = "2[m^2]";
+      if (i === 3) Object.assign(house, {VZone:"8*8*3[m^3]", mAir_flow_nominal:"1[kg/s]", hWall:"2[W/m^2/K]"});
+      if (i === 4) Object.assign(house, {QHea_flow_nominal:"3000[W]", mWat_flow_nominal:"0.1[kg/s]"});
+      if (i === 6) Object.assign(house, {dpAir_nominal:"200[Pa]", mAir_flow_nominal:"0.1[kg/s]", AWin:"6[m^2]"});
+      tutorial("SimpleHouse.SimpleHouse" + i, title, {...house}, 0, 1e6);
+    });
+
+  function tutorialCode(data) {
+    const spec = tutorials.get(data.tutorial);
+    if (!spec || data.components.length || data.wires.length) throw new Error("無效的教學範例或額外連線。");
+    const duration = data.stopTime - spec.startTime;
+    if (!Number.isFinite(data.stopTime) || duration <= 0 || duration > 1e6)
+      throw new Error("結束時間須晚於範例起始時間，模擬長度最多 1000000 秒。");
+    const params = expressionContext(data).parameters;
+    const overrides = [], extras = [];
+    for (const [key, value] of params) {
+      if (Object.hasOwn(spec.parameters, key)) overrides.push(`${key}=${value}`);
+      else extras.push(`  parameter Real ${key}=${value};`);
+    }
+    for (const key of Object.keys(spec.parameters))
+      if (!Object.hasOwn(data.parameters || {}, key)) throw new Error("範例需要保留參數 " + key);
+    const name = modelName(data);
+    return [`model ${name}`, ...extras, `  extends Buildings.Examples.Tutorial.${spec.key}(\n    ${overrides.join(",\n    ")});`,
+      `  annotation(experiment(StartTime=${spec.startTime}, StopTime=${data.stopTime}, Interval=${outputInterval(duration)}, Tolerance=${spec.tolerance}));`,
+      `end ${name};\n`].join("\n");
+  }
+
   function modelName(data) {
+    if (tutorials.has(data.tutorial)) return "Studio" + data.tutorial.replace(".", "");
     if (data.components.some(part => part && system2Types.includes(part.type))) return "SpaceCoolingSystem2";
     return data.components.some(part => part && part.type === "mixingVolume") ? "SpaceCoolingSystem1" : "CircuitPrototype";
   }
 
   const intervals = 500, tolerance = 1e-8;
+  function outputInterval(duration) {
+    // OMC truncates duration / Interval (10800 / 21.6 rounds down to 499 intervals).
+    const step = duration / intervals;
+    return duration / step < intervals ? step * (1 - Number.EPSILON) : step;
+  }
 
   // Buildings 14.0.0. Set only guesses and scales on inherited variables.
   // In Buildings.Media.Air the mass fractions are water and dry air, in that order.
@@ -560,6 +630,7 @@ const CircuitEngine = (() => {
       if (netParents.get(key) !== key) netParents.set(key, findNet(netParents.get(key)));
       return netParents.get(key);
     }
+    if (data.tutorial !== undefined) return tutorialCode(data);
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     // Build the connector nets before declarations so all aliases of a room's
     // heat port can use the same temperature guess, even on branched wires.
@@ -762,10 +833,7 @@ const CircuitEngine = (() => {
     if ([...weatherOutputs.values()].some(count => count > 1))
       throw new Error("同一個天氣總線不可連接多個天氣資料來源。");
     if (data.components.length && Number.isFinite(data.stopTime) && data.stopTime > 0) {
-      // OMC truncates StopTime / Interval (10800 / 21.6 rounds down to 499 intervals).
-      let step = data.stopTime / intervals;
-      if (data.stopTime / step < intervals) step *= 1 - Number.EPSILON;
-      lines.push(`  annotation(experiment(StartTime=0, StopTime=${data.stopTime}, Interval=${step}, Tolerance=${tolerance}));`);
+      lines.push(`  annotation(experiment(StartTime=0, StopTime=${data.stopTime}, Interval=${outputInterval(data.stopTime)}, Tolerance=${tolerance}));`);
     }
     lines.push(`end ${name};`);
     if (simulation) {
@@ -925,7 +993,8 @@ const CircuitEngine = (() => {
     signal?.throwIfAborted();
     const code = generate(data, true);
     const name = modelName(data);
-    const needsBuildings = data.components.some(part => part && types[part.type].className.startsWith("Buildings."));
+    const spec = tutorials.get(data.tutorial);
+    const needsBuildings = !!spec || data.components.some(part => part && types[part.type].className.startsWith("Buildings."));
     if (allowDownloads) releaseSession();
     const session = preparedSession;
     preparedSession = null;
@@ -933,12 +1002,12 @@ const CircuitEngine = (() => {
     const loadBuildings = needsBuildings && !session?.buildings;
     if (loadBuildings) commands.push('installPackage(Buildings, "14.0.0")', "loadModel(Buildings)");
     commands.push(`loadString(${JSON.stringify(code)})`,
-      `simulate(${name}, stopTime=${data.stopTime}, numberOfIntervals=${intervals}, tolerance=${tolerance}, method="dassl", outputFormat="csv")`);
+      `simulate(${name}, ${spec ? "startTime=" + spec.startTime + ", " : ""}stopTime=${data.stopTime}, numberOfIntervals=${intervals}, tolerance=${spec?.tolerance ?? tolerance}, method="dassl", outputFormat="csv")`);
     const stages = [...(session ? [] : ["載入 Modelica 函式庫"]),
       ...(loadBuildings ? ["準備 Buildings 函式庫", "載入 Buildings 函式庫"] : []),
       "載入模型", "編譯與執行模擬"];
     const worker = session?.worker ||
-      new Worker(new URL("./vendor/omc_worker.js?v=4", document.baseURI), {type: "module"});
+      new Worker(new URL("./vendor/omc_worker.js?v=6", document.baseURI), {type: "module"});
     let timer, initTimer, abort, complete = false;
     let projected = !!session?.projected;
     let currentStage = "初始化引擎";
@@ -1012,7 +1081,7 @@ const CircuitEngine = (() => {
                 compilerFailure(`OpenModelica 模擬失敗：\n${msg.error || msg.result || "未產生結果"}`); return;
               }
               report("讀取模擬結果");
-              worker.postMessage({cmd: "vfsGet", id: 1, path: `${name}_res.csv`});
+              worker.postMessage({cmd: "vfsGet", id: 1, path: `${name}_res.csv`, consume: !!spec});
             }
           } else if (msg.kind === "vfsResult") {
             if (!msg.bytes) { reject(new Error("無法讀取模擬結果檔。")); return; }
@@ -1045,7 +1114,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, tutorials, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

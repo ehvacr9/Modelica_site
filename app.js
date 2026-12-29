@@ -164,8 +164,8 @@ function activateTab(tabId, choices) {
   }
   if (choices === primaryTabs) {
     const editing = tabId === "model-parameters";
-    $("parameter-component").hidden = !editing;
-    $("inspector-hint").hidden = editing;
+    $("parameter-component").hidden = !editing || !!model.tutorial;
+    $("inspector-hint").hidden = editing || !!model.tutorial;
     if (editing) {
       if (selected) refreshParameterPreview();
       else renderProperties();
@@ -209,8 +209,10 @@ function updateView() {
   stopLayoutAnimation();
   $("canvas-world").style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
   $("zoom-level").textContent = `${Number((view.scale * 100).toPrecision(3))}%`;
-  $("canvas").style.backgroundSize = `${WireRouter.gridSize * view.scale}px ${WireRouter.gridSize * view.scale}px`;
-  const halfGrid = WireRouter.gridSize * view.scale / 2;
+  const spacing = WireRouter.gridSize * view.scale;
+  const grid = model.tutorial ? Math.max(12, spacing) : spacing;
+  $("canvas").style.backgroundSize = `${grid}px ${grid}px`;
+  const halfGrid = grid / 2;
   $("canvas").style.backgroundPosition = `${view.x - halfGrid}px ${view.y - halfGrid}px`;
 }
 
@@ -233,6 +235,15 @@ function fitView() {
   const canvas = $("canvas");
   fitOnShow = !canvas.clientWidth || !canvas.clientHeight;
   if (fitOnShow) return;
+  const diagram = $("tutorial-canvas");
+  if (diagram) {
+    const w = diagram.width.baseVal.value, h = diagram.height.baseVal.value;
+    view.scale = Math.min(canvas.clientWidth/w, canvas.clientHeight/h, 2);
+    view.x = (canvas.clientWidth - w*view.scale)/2;
+    view.y = (canvas.clientHeight - h*view.scale)/2;
+    updateView();
+    return;
+  }
   const router = WireRouter.create(model.components, model.wires);
   const routes = model.wires.map((wire, index) =>
     wire.route && router.validManual(index, wire.route) ? wire.route : router.route(index));
@@ -1309,6 +1320,7 @@ function propertyField(item, label, control) {
 }
 
 function buildPropertyFields() {
+  if (model.tutorial) return TutorialView.inspect();
   $("parameter-picker").hidden = true;
   const container = $("properties");
   if (!propertyStates.has(model)) propertyStates.set(model, new Map());
@@ -1686,16 +1698,28 @@ function buildPropertyFields() {
 
 function render(refreshProperties = true) {
   const canvas = $("canvas-world");
-  canvas.querySelectorAll(".node").forEach(node => node.remove());
+  canvas.querySelectorAll(".node, #tutorial-canvas").forEach(node => node.remove());
+  const spec = CircuitEngine.tutorials.get(model.tutorial);
+  $("tutorial-start").hidden = !spec;
+  $("tutorial-start").textContent = spec ? "起始時間 " + spec.startTime + " 秒" : "";
+  $("parameter-component").hidden = !!spec || $("parameters").hidden;
+  $("inspector-hint").hidden = !!spec || !$("parameters").hidden;
+  for (const id of ["delete","optimize-layout","toggle-port-names","toggle-medium-links"]) $(id).disabled = !!spec;
+  if (spec) canvas.append(TutorialView.draw(spec.key,true));
   for (const item of model.components) canvas.append(makeNode(item));
-  $("empty").hidden = model.components.length > 0;
+  $("empty").hidden = !!spec || model.components.length > 0;
   $("count").textContent = `${model.components.length} 個元件 · ${model.wires.length} 條連線`;
+  if (spec) {
+    const {nodes,edges} = TutorialView.diagram(spec.key);
+    $("count").textContent = spec.key + " · " + nodes.length + " 個元件 · " + edges.length + " 條連線";
+  }
   drawWires();
   if (refreshProperties) renderProperties();
   updateCode();
 }
 
 function addComponent(type, x, y) {
+  if (model.tutorial) return notify("教學連線圖為唯讀，請先清空畫布再新增元件。", true);
   const baseId = type === "medium" ? "MediumA" : type === "waterMedium" ? "MediumW" : type;
   let index = 1;
   let id = ["medium", "waterMedium"].includes(type) ? baseId : `${type}${index}`;
@@ -1882,7 +1906,7 @@ function loadSystem2() {
 }
 
 function installModel(sample) {
-  const layout = CircuitLayout.optimize(sample.components, sample.wires);
+  const layout = sample.tutorial ? sample : CircuitLayout.optimize(sample.components, sample.wires);
   if (!layout) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
     return;
@@ -2217,7 +2241,9 @@ function showResults(result) {
   document.querySelectorAll(".workspace-sort").forEach(button => { button.disabled = false; });
   sortWorkspace();
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
-  const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) : -1;
+  const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) :
+    model.tutorial ? ["vol.T", "zon.T", "walCap.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
+      .map(name => result.names.indexOf(name)).find(index => index >= 0) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);
   else syncVariableSelection();
@@ -2760,6 +2786,7 @@ document.addEventListener("keydown", event => {
 $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
   propertyStates.delete(model);
+  if (model.tutorial) { delete model.tutorial; model.stopTime = 1; $("stop-time").value = 1; }
   model.components = []; model.wires = []; delete model.parameters; delete model.parameterDescriptions;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
@@ -2920,6 +2947,7 @@ function addParameterRow(name = "", value = "", description = "") {
     return field;
   }
   const nameField = inputCell("Name", "＋ 新增參數", name);
+  if (model.tutorial && Object.hasOwn(CircuitEngine.tutorials.get(model.tutorial).parameters, name)) nameField.readOnly = true;
   nameField.onbeforeinput = event => {
     if (event.inputType === "insertLineBreak") event.preventDefault();
   };
@@ -2933,7 +2961,7 @@ function addParameterRow(name = "", value = "", description = "") {
   remove.textContent = "×";
   remove.setAttribute("aria-label","刪除參數");
   remove.onclick = () => { row.remove(); refreshParameterPreview(); };
-  note.after(remove);
+  if (!nameField.readOnly) note.after(remove);
   return row;
 }
 
@@ -3087,6 +3115,7 @@ function applyParameters() {
     return false;
   }
 }
+TutorialView.init();
 $("sample").addEventListener("click", () => $("example-dialog").showModal());
 $("close-example").addEventListener("click", () => $("example-dialog").close());
 $("example-dialog").addEventListener("keydown", event => event.stopPropagation());
@@ -3112,10 +3141,11 @@ $("load-system2").addEventListener("click", () => loadExample("system2-dialog", 
 $("load-example").addEventListener("click", () => loadExample("example-dialog", loadSystem1));
 $("stop-time").addEventListener("change", event => {
   const value = Number(event.target.value);
-  if (!event.target.value || !Number.isFinite(value) || value <= 0 || value > 1e6) {
-    notify("結束時間必須大於 0 且不超過 1000000 秒。", true); event.target.value = model.stopTime; return;
+  const start = CircuitEngine.tutorials.get(model.tutorial)?.startTime || 0;
+  if (!event.target.value || !Number.isFinite(value) || value <= start || value - start > 1e6) {
+    notify("結束時間必須大於 " + start + " 且不超過 " + (start + 1e6) + " 秒。", true); event.target.value = model.stopTime; return;
   }
-  if (model.stopTime !== value) { model.stopTime = value; invalidate(); }
+  if (model.stopTime !== value) { model.stopTime = value; if (model.tutorial) renderProperties(); invalidate(); }
 });
 $("simulate").addEventListener("click", async () => {
   if (simulationController) return;
@@ -3299,7 +3329,7 @@ $("load").addEventListener("change", async event => {
           !Object.hasOwn(candidate.parameters || {}, name) || typeof description !== "string" || description.length > 500)))
       throw new Error("參數說明格式無效。");
     await post("/api/model", candidate);
-    if (typeof candidate.stopTime !== "number" || !Number.isFinite(candidate.stopTime) || candidate.stopTime <= 0 || candidate.stopTime > 1e6 ||
+    if (typeof candidate.stopTime !== "number" || !Number.isFinite(candidate.stopTime) || candidate.stopTime <= 0 || (!candidate.tutorial && candidate.stopTime > 1e6) ||
         candidate.components.some(item => !Number.isFinite(item.x) || !Number.isFinite(item.y) || Math.abs(item.x) > positionLimit || Math.abs(item.y) > positionLimit)) {
       throw new Error("元件位置或模擬時間無效。");
     }

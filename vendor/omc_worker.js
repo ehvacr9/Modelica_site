@@ -279,7 +279,7 @@ async function doEval(src, keepErrors) {
 let buildingsMount = "";
 async function prepareBuildings() {
   try {
-    const {archiveURL, externalsURL, mount, projectBuildings} = await import("./buildings.js?v=1");
+    const {archiveURL, externalsURL, mount, projectBuildings} = await import("./buildings.js?v=2");
     const [bytes, externals] = await Promise.all([resourceCache.get(archiveURL),resourceCache.get(externalsURL)]);
     if (!bytes || !externals) return false;
     const written = OmcModule.omc_vfs_load_zip(mount + "Resources/Library/wasm32-wasip1/omc-1", externals);
@@ -351,6 +351,11 @@ self.onmessage = async (e) => {
       // back through the WASI surface and hand the bytes to the page's file engine.
       let bytes;
       try { bytes = wasiReadFile(msg.path); } catch (e) { bytes = undefined; }
+      // Tutorial runs have distinct result names. Release each CSV after reading
+      // so a series of examples does not keep every result in the worker VFS.
+      if (bytes && msg.consume && /^Studio\w+_res\.csv$/.test(msg.path)) {
+        try { wasi_remove(msg.path); } catch { /* best effort */ }
+      }
       const transfer = bytes ? [bytes.buffer] : [];
       self.postMessage({ kind: "vfsResult", id: msg.id, bytes: bytes || null }, transfer);
     } else if (msg.cmd === "vfsList") {
