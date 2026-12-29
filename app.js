@@ -2718,8 +2718,8 @@ const exampleDescriptions = {
 function addParameterRow(name = "", value = "", description = "") {
   const row = $("parameter-rows").insertRow();
   function inputCell(title, hint, initial) {
-    const field = document.createElement(title === "Name" ? "input" : "textarea");
-    if (field instanceof HTMLTextAreaElement) field.rows = 1;
+    const field = document.createElement("textarea");
+    field.rows = 1;
     field.setAttribute("aria-label", title);
     field.spellcheck = false;
     field.placeholder = hint;
@@ -2727,13 +2727,16 @@ function addParameterRow(name = "", value = "", description = "") {
     field.title = field.value;
     field.oninput = () => {
       field.title = field.value;
-      if (field instanceof HTMLTextAreaElement) fitParameterText(field);
+      fitParameterText(field);
       if (!row.nextElementSibling && field.value.trim()) addParameterRow();
     };
     row.insertCell().append(field);
     return field;
   }
-  inputCell("Name", "＋ 新增參數", name);
+  const nameField = inputCell("Name", "＋ 新增參數", name);
+  nameField.onbeforeinput = event => {
+    if (event.inputType === "insertLineBreak") event.preventDefault();
+  };
   inputCell("Expression", "例如 10[W/m^2/K]", value);
   const output = document.createElement("output");
   output.setAttribute("aria-label","Value");
@@ -2811,7 +2814,7 @@ const inspectorDraft = new Map();
 function parameterCandidate(preview = false) {
   const parameters = Object.create(null), descriptions = Object.create(null);
   for (const row of $("parameter-rows").rows) {
-    const [name, value, description] = [...row.querySelectorAll("input, textarea")].map(field => field.value.trim());
+    const [name, value, description] = [...row.querySelectorAll("textarea")].map(field => field.value.trim());
     if (!name && !value && !description) continue;
     // Keep existing formulas visible while the user fills in a new row.
     if (preview && (!name || !value) && !Object.hasOwn(model.parameters || {}, name)) continue;

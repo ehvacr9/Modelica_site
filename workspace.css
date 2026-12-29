@@ -575,18 +575,17 @@ h3 { font-size: 14px; margin: 9px 0; }
 #parameters td:nth-child(3) { background: #f0f3f6; color: #34495c; }
 #parameters output { display: block; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #parameters td:last-child { padding-right: 32px; color: #536676; }
-#parameter-rows input { text-overflow: ellipsis; }
-#parameter-rows input:focus { text-overflow: clip; }
 #parameter-rows textarea[aria-invalid="true"] { color: #a52723; }
-#parameter-rows tr:not(:last-child) :is(input, textarea)::placeholder { color: transparent; }
+#parameter-rows tr:not(:last-child) textarea::placeholder { color: transparent; }
 #parameter-rows tr:is(:hover,:focus-within) { background: #f3f9ff; }
 #parameter-rows td { position: relative; }
-#parameter-rows :is(input, textarea) { display: block; width: 100%; height: 38px; padding: 0; border: none; color: inherit; background: transparent; font: inherit; font-variant-numeric: tabular-nums; }
 #parameter-rows textarea {
+  display: block; width: 100%; border: none; color: inherit; background: transparent;
+  font: inherit; font-variant-numeric: tabular-nums;
   field-sizing: content; height: auto; min-height: 38px; padding: 9px 0;
   line-height: 20px; resize: none; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap;
 }
-#parameter-rows :is(input, textarea):focus { outline: 2px solid #0876c9; outline-offset: 2px; }
+#parameter-rows textarea:focus { outline: 2px solid #0876c9; outline-offset: 2px; }
 #parameter-rows button { position: absolute; right: 6px; top: 4px; height: 30px; border: none; background: transparent; font-size: 20px; color: #63778a; cursor: pointer; }
 #parameter-rows tr:last-child button { display: none; }
 @media (hover: hover) {

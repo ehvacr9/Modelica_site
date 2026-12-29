@@ -685,7 +685,7 @@ document.getElementById("app").addEventListener("load", async event => {
     try {
       app.loadSystem2();
       $("model-parameters").click();
-      const eps = [...$("parameter-rows").rows].find(row => row.querySelector("input").value === "eps");
+      const eps = [...$("parameter-rows").rows].find(row => row.cells[0].firstChild.value === "eps");
       eps.cells[1].firstChild.value = "4/5";
       eps.cells[3].firstChild.value = "自訂效率";
       $("tab-modeling").click();

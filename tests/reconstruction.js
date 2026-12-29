@@ -31,7 +31,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.addParameterRow();
   }
   const parameterValue = name => [...$("parameter-rows").rows].find(row =>
-    row.querySelector("input").value === name).cells[1].firstChild;
+    row.cells[0].firstChild.value === name).cells[1].firstChild;
   function discardParameters() {
     $("parameters").dispatchEvent(new app.KeyboardEvent("keydown", {key:"Escape"}));
     $("tab-modeling").click();
@@ -306,7 +306,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
     $("model-parameters").click();
     change($("parameter-component"), "vol");
-    const [name,value] = $("parameter-rows").lastElementChild.querySelectorAll("input, textarea");
+    const [name,value] = $("parameter-rows").lastElementChild.querySelectorAll("textarea");
     enter(name,"roomSize");
     assert(parameterValue("V").closest("tr").cells[2].textContent === "180 m³", "新增參數時應保留公式結果");
     enter(value,"100+120");
@@ -328,7 +328,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(app.eval('CircuitEngine.evaluateParameter(model,"roomSize")') === 250 && field("value").value === "roomSize","未套用新綁定");
     $("model-parameters").click();
     enter(parameterValue("roomSize"),"300");
-    const other = $("parameter-rows").lastElementChild.querySelectorAll("input, textarea");
+    const other = $("parameter-rows").lastElementChild.querySelectorAll("textarea");
     enter(other[0],"other");
     enter(other[1],"roomSize*2");
     field("value").focus();
@@ -348,7 +348,7 @@ document.getElementById("app").addEventListener("load", async event => {
   test("parameter page validates before simulation and supports binding or direct input", () => {
     loadLiteralRoom();
     $("model-parameters").click();
-    const [name, value] = $("parameter-rows").querySelectorAll("input, textarea");
+    const [name, value] = $("parameter-rows").querySelectorAll("textarea");
     const enter = (input, text) => { input.value = text; input.dispatchEvent(new app.Event("input")); };
     enter(name, "roomSize");
     enter(value, "missing");
@@ -367,7 +367,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(state().components.find(p=>p.id==="vol").value === "roomSize" &&
       $("code").textContent.includes("V=roomSize"), "未綁定參數");
     $("model-parameters").click();
-    enter($("parameter-rows").querySelectorAll("input, textarea")[1], "250");
+    enter($("parameter-rows").querySelectorAll("textarea")[1], "250");
     $("tab-modeling").click();
     assert(app.eval('CircuitEngine.evaluateParameter(model,"V")') === 250, "參數修改未同步");
     change(field("value"), "200");
@@ -422,22 +422,25 @@ document.getElementById("app").addEventListener("load", async event => {
         handle.dispatchEvent(new app.PointerEvent(type,{pointerId:7,clientX:x}));
       assert(Math.abs(width(1)-before-140) <= 1 && width(3) === other, "拖曳公式欄不應擠壓說明欄");
       const formula = parameterValue("QCoiC_flow_nominal");
+      const name = formula.closest("tr").cells[0].firstChild;
       const description = formula.closest("tr").cells[3].firstChild;
-      for (const i of [1,3]) {
+      for (const i of [0,1,3]) {
         for (let step=0; step<60; step++)
           handles[i].dispatchEvent(new app.KeyboardEvent("keydown",{key:"ArrowLeft"}));
       }
-      for (const field of [formula,description]) {
+      for (const field of [name,formula,description]) {
         assert(field.clientHeight > 38 && field.scrollHeight <= field.clientHeight + 1 &&
           field.scrollWidth <= field.clientWidth + 1, "窄欄應自動換行並完整顯示 " + field.value);
       }
+      fit(0);
+      assert(name.clientHeight === 38 && name.value === "QCoiC_flow_nominal", "名稱換行不得改變參數名稱");
       const narrow = width(3);
       fit(1);
       assert(formula.clientHeight === 38, "拉寬公式後應縮回單行");
       handles[3].dispatchEvent(new app.KeyboardEvent("keydown",{key:"ArrowRight"}));
       assert(width(3) === narrow+16, "說明欄鍵盤調整失敗");
       fit(3);
-      for (const row of [...$("parameter-rows").rows].slice(0,-1)) for (const index of [1,3]) {
+      for (const row of [...$("parameter-rows").rows].slice(0,-1)) for (const index of [0,1,3]) {
         const input = row.cells[index].firstChild;
         assert(input.scrollWidth <= input.clientWidth + 1, "自動調寬後文字仍被截斷 " + input.value);
       }
@@ -456,7 +459,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
     $("model-parameters").click();
     const row = $("parameter-rows").lastElementChild;
-    const [name, expression, description] = row.querySelectorAll("input, textarea");
+    const [name, expression, description] = row.querySelectorAll("textarea");
     const enter = (input, text) => {
       input.value = text;
       input.dispatchEvent(new app.Event("input", {bubbles:true}));
