@@ -258,6 +258,22 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
+  test("System2 only aligns inherited guesses and air state scales", () => {
+    try {
+      app.loadSystem2();
+      const code = $("code").textContent;
+      assert(code.includes("heatPort(T(start=T_start))") &&
+        code.includes("prePow(port(T(start=T_start)))") &&
+        code.split("h_internal(nominal=Medium.h_default)").length === 4,
+        "風機與流體來源應使用元件起始溫度及介質焓尺度");
+      const coil = code.split("model StudioWetCoilEffectivenessNTU")[1].split("end StudioWetCoilEffectivenessNTU")[0];
+      assert(!coil.includes("state_a1_inflow") && !coil.includes("state_b1_inflow") &&
+        coil.includes("state_a2_inflow") && coil.includes("state_b2_inflow") &&
+        code.split("X(nominal={0.01, 1})").length === 7 && !code.includes("Xi_outflow"),
+        "僅調整空氣狀態的組成尺度，保留流體端口原始尺度");
+    } finally { app.loadSystem1(); }
+  });
+
   test("component annotations show actual generated bindings and follow edits", () => {
     try {
       app.loadSystem2();
@@ -1355,7 +1371,8 @@ document.getElementById("app").addEventListener("load", async event => {
       "System1 範例缺少元件、連線或模擬時間");
     assert(code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedTemperature TOut(T=263.15);") &&
       code.includes("Modelica.Thermal.HeatTransfer.Components.ThermalConductor theCon(G=333.3333333333333, port_b(T(start=vol.T_start)));") &&
-      code.includes("Buildings.Fluid.MixingVolumes.MixingVolume vol(") &&
+      code.includes("extends Buildings.Fluid.MixingVolumes.MixingVolume(") &&
+      code.includes("StudioMixingVolume vol(") &&
       code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow preHea(Q_flow=QRooInt_flow, port(T(start=vol.T_start)));") &&
       code.includes("connect(TOut.port, theCon.port_a);") &&
       code.includes("connect(theCon.port_b, vol.heatPort);") &&

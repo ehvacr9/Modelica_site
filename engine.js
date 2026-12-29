@@ -518,6 +518,37 @@ const CircuitEngine = (() => {
 
   const intervals = 500, tolerance = 1e-8;
 
+  // Buildings 14.0.0. Set only guesses and scales on inherited variables.
+  // In Buildings.Media.Air the mass fractions are water and dry air, in that order.
+  // Leave Xi_outflow on fluid ports untouched: its nominal affects DASSL state scaling.
+  const airScales = ports => ports.map(port => `state_${port}_inflow(X(nominal={0.01, 1}))`);
+  const sourceScale = ["h_internal(nominal=Medium.h_default)"];
+  const aliasModifiers = {
+    mixingVolume: ["hOut_internal(nominal=Medium.h_default)"],
+    airFan: ["heatPort(T(start=T_start))", "prePow(port(T(start=T_start)))"],
+    outside: sourceScale,
+    waterSource: sourceScale,
+    waterSink: sourceScale,
+    heatRecovery: airScales(["a1", "b1", "a2", "b2"]),
+    coolingCoil: airScales(["a2", "b2"])
+  };
+
+  function derivedClasses(data, lines) {
+    const names = new Set([...data.components.map(part => part?.id), ...Object.keys(data.parameters || {})]);
+    const classes = new Map();
+    for (const part of data.components) {
+      const type = part?.type;
+      if (!Object.hasOwn(aliasModifiers, type) || classes.has(type)) continue;
+      const base = types[type].className;
+      let name = "Studio" + base.split(".").pop();
+      while (names.has(name)) name += "_";
+      names.add(name);
+      classes.set(type, name);
+      lines.push(`  model ${name}`, `    extends ${base}(\n      ${aliasModifiers[type].join(",\n      ")});`, `  end ${name};`);
+    }
+    return classes;
+  }
+
   function generate(data, simulation = false) {
     if (!data || !Array.isArray(data.components) || !Array.isArray(data.wires) ||
         data.components.length > 100 || data.wires.length > 300) throw new Error("元件或連線格式無效，或超出數量上限。");
@@ -554,6 +585,7 @@ const CircuitEngine = (() => {
     const lines = [`model ${name}`];
     const expressions = expressionContext(data);
     const numeric = value => expressions.evaluate(value);
+    const classes = derivedClasses(data, lines);
     const inRange = (value, min, max) => {
       const result = numeric(value);
       return result >= min && result <= max;
@@ -675,7 +707,7 @@ const CircuitEngine = (() => {
       } else if (part.type === "waterSink") {
         modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId})`;
       }
-      lines.push(`  ${definition.className} ${part.id}${modifier};`);
+      lines.push(`  ${classes.get(part.type) || definition.className} ${part.id}${modifier};`);
     }
     lines.push("equation");
     for (const [index, wire] of data.wires.entries()) {

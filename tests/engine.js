@@ -389,6 +389,18 @@ test("generates air ports and a two-port temperature sensor without mixing conne
   model.components[2].id = "system";
   fails(() => CircuitEngine.generate(model));
 });
+test("shares inherited volume defaults without shadowing user names", () => {
+  const model = {components: [
+    {id:"MediumA",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},
+    {id:"StudioMixingVolume",type:"mixingVolume",value:180},
+    {id:"room2",type:"mixingVolume",value:100}
+  ], parameters:{StudioMixingVolume_:42}, wires:[], stopTime:10800};
+  const code = CircuitEngine.generate(model);
+  assert(code.split("extends Buildings.Fluid.MixingVolumes.MixingVolume(").length === 2 &&
+    code.includes("hOut_internal(nominal=Medium.h_default)") &&
+    code.includes("StudioMixingVolume__ StudioMixingVolume(") &&
+    code.includes("StudioMixingVolume__ room2("), "衍生類別應共用並避開元件及參數名稱");
+});
 test("generates the SpaceCooling System1 room and heat-transfer network", () => {
   const model = {components: [
     {id:"MediumA",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},
@@ -411,7 +423,8 @@ test("generates the SpaceCooling System1 room and heat-transfer network", () => 
     code.includes("parameter Modelica.Units.SI.Volume V=180") &&
     code.includes("mA_flow_nominal=V*1.2*6/3600") &&
     code.includes("QRooInt_flow=1000") &&
-    code.includes("Buildings.Fluid.MixingVolumes.MixingVolume vol(") &&
+    code.includes("extends Buildings.Fluid.MixingVolumes.MixingVolume(") &&
+    code.includes("StudioMixingVolume vol(") &&
     code.includes("energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial") &&
     code.includes("mSenFac=3") && code.includes("redeclare package Medium = MediumA"),
     "熱傳元件型別或參數錯誤");
