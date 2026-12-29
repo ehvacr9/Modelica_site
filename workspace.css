@@ -593,3 +593,6 @@ h3 { font-size: 14px; margin: 9px 0; }
 #parameter-picker button { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 8px; color: #174f79; border: none; background: white; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 #parameter-picker button:hover, #parameter-picker [aria-selected=true] { background: #e4f2ff; }
 #parameter-picker span { color: #556b7d; }
+
+.properties-form .bound-value { display: block; margin-top: 4px; color: #12618e; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#parameter-component { width: 100%; min-width: 0; padding: 8px 4px; border: 1px solid #bccbd6; background: white; color: #174f79; border-radius: 5px; font: inherit; font-size: 13px; }

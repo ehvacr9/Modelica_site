@@ -140,11 +140,15 @@ function clearResults() {
 }
 
 function activateTab(tabId, choices, discard = false) {
+  const leavingParameters = choices === primaryTabs && !$("parameters").hidden;
   if (choices === primaryTabs) {
     if (tabId === "model-parameters") {
       if (!$("parameters").hidden) return true;
       openParameters();
-    } else if (!discard && !$("parameters").hidden && !applyParameters()) return false;
+    } else if (!$("parameters").hidden) {
+      if (!discard && !applyParameters()) return false;
+      inspectorDraft.clear();
+    }
   }
   for (const [id, panel] of choices) {
     const active = id === tabId;
@@ -154,6 +158,15 @@ function activateTab(tabId, choices, discard = false) {
     $(panel).hidden = !active;
   }
   if (choices === primaryTabs) {
+    const editing = tabId === "model-parameters";
+    $("parameter-component").hidden = !editing;
+    $("inspector-hint").hidden = editing;
+    if (editing) {
+      if (selected) refreshParameterPreview();
+      else renderProperties();
+    } else if (leavingParameters) {
+      renderProperties();
+    }
     $("model-settings").hidden = tabId === "tab-plotting";
     $("result-sidebar").hidden = tabId !== "tab-plotting";
     if (tabId !== "tab-plotting") pauseReplay();
@@ -972,6 +985,7 @@ function parameterInputValue(text) {
 function attachParameterPicker(input, item, field) {
   const menu = $("parameter-picker");
   input.autocomplete = "off";
+  input.spellcheck = false;
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-controls", menu.id);
   let active = -1;
@@ -984,16 +998,19 @@ function attachParameterPicker(input, item, field) {
   function show() {
     close();
     menu.replaceChildren();
-    const names = new Set(Object.keys(model.parameters || {}));
+    let source;
+    try { source = $("parameters").hidden ? model : parameterCandidate(); }
+    catch (error) { showParameterError(error); return; }
+    const names = new Set(Object.keys(source.parameters || {}));
     for (const [name,type,key] of [["V","mixingVolume","value"],["mA_flow_nominal","mixingVolume","mFlow"],["QRooInt_flow","fixedHeatFlow","value"]]) {
       if (item.type !== type || field !== key) names.add(name);
     }
     for (const name of names) {
       let value;
       try {
-        value = CircuitEngine.evaluateParameter(model,name);
-        if (!Object.hasOwn(model.parameters || {}, name)) {
-          const trial = {...model, components:model.components.map(part => part === item ? {...part,[field]:name} : part)};
+        value = CircuitEngine.evaluateParameter(source,name);
+        if (!Object.hasOwn(source.parameters || {}, name)) {
+          const trial = {...source, components:source.components.map(part => part.id === item.id ? {...part,[field]:name} : part)};
           CircuitEngine.evaluateParameter(trial,name);
         }
       } catch { continue; }
@@ -1025,6 +1042,7 @@ function attachParameterPicker(input, item, field) {
   }
   input.setAttribute("aria-expanded","false");
   input.addEventListener("focus", show);
+  input.addEventListener("refresh-options", show);
   input.addEventListener("click", () => { if (menu.hidden) show(); });
   input.addEventListener("blur", close);
   input.addEventListener("input", close);
@@ -1051,10 +1069,13 @@ function bindNumber(input, item, field, valid, message, optional = false) {
   const update = event => {
     const empty = input.value.trim() === "", value = parameterInputValue(input.value);
     let problem = "";
+    const editing = !$("parameters").hidden;
+    let candidate, previousValue;
     try {
       if (empty && !optional) throw new Error(message);
-      const candidate = structuredClone(model);
+      candidate = editing ? parameterCandidate() : structuredClone(model);
       const target = candidate.components.find(part => part.id === item.id);
+      previousValue = target[field];
       if (empty) delete target[field];
       else {
         target[field] = value;
@@ -1068,7 +1089,7 @@ function bindNumber(input, item, field, valid, message, optional = false) {
       input.title = problem;
       if (event.type === "change") {
         notify(problem, true);
-        input.value = item[field] ?? "";
+        input.value = (candidate ? previousValue : item[field]) ?? "";
         input.setCustomValidity("");
         input.removeAttribute("aria-invalid");
         input.title = "";
@@ -1078,10 +1099,16 @@ function bindNumber(input, item, field, valid, message, optional = false) {
     input.setCustomValidity("");
     input.removeAttribute("aria-invalid");
     input.title = "";
+    if (editing) {
+      if (!inspectorDraft.has(item)) inspectorDraft.set(item, new Map());
+      inspectorDraft.get(item).set(field, empty ? undefined : value);
+      syncInspectorField(candidate.components.find(part => part.id === item.id), field);
+      refreshParameterPreview();
+      return;
+    }
     if (empty && item[field] === undefined || !empty && item[field] === value) return;
     if (empty) delete item[field];
     else item[field] = value;
-    if (!$("parameters").hidden) syncInspectorField(item, field);
     for (const setting of CircuitEngine.editableParameters[item.type] || []) {
       if (setting.fallback !== field || item[setting.field] !== undefined) continue;
       const dependent = $("properties").querySelector(`[data-field="${setting.field}"]`);
@@ -1095,6 +1122,14 @@ function bindNumber(input, item, field, valid, message, optional = false) {
 }
 
 function renderProperties() {
+  buildPropertyFields();
+  if (!$("parameters").hidden) {
+    updateComponentChoices();
+    refreshParameterPreview();
+  }
+}
+
+function buildPropertyFields() {
   $("parameter-picker").hidden = true;
   const container = $("properties");
   container.replaceChildren();
@@ -1104,7 +1139,10 @@ function renderProperties() {
     const icon = document.createElement("span"); icon.textContent = "◇";
     const title = document.createElement("strong"); title.textContent = "尚未選取元件";
     const hint = document.createElement("p"); hint.textContent = "點擊元件查看其屬性";
-    if (roomSettingsAvailable()) {
+    if (!$("parameters").hidden) {
+      hint.textContent = model.components.length ? "從上方選擇元件，再點選數值欄位。" : "請先加入元件或載入範例。";
+      container.append(hint);
+    } else if (roomSettingsAvailable()) {
       const quick = document.createElement("button");
       quick.className = "button subtle";
       quick.textContent = "調整常用參數";
@@ -2518,7 +2556,6 @@ function applyFlowSettings(candidate) {
     const signal = candidate.components.find(item => item.id === input.dataset.control);
     const read = (field, original) => {
       if (!field.value.trim()) {
-        field.focus();
         throw new Error("請填寫" + group.label + "質量流率。");
       }
       return field.value.trim() === field.defaultValue ? original : parameterInputValue(field.value);
@@ -2614,13 +2651,11 @@ function applyQuickSettings(candidate) {
     let value = parameterInputValue(input.value);
     if (input.hasAttribute("data-celsius")) {
       if (!Number.isFinite(value) || value <= -273.15) {
-        input.focus();
         throw new Error("請輸入大於 −273.15 °C 的溫度。");
       }
       value = Number((value + 273.15).toFixed(12));
     }
     if (value === "") {
-      input.focus();
       throw new Error("請填寫常用參數。");
     }
     part[input.dataset.key] = value;
@@ -2642,7 +2677,7 @@ function addParameterRow(name = "", value = "") {
   const remove = document.createElement("button");
   remove.textContent = "×";
   remove.setAttribute("aria-label","刪除參數");
-  remove.onclick = () => { row.remove(); syncParameterText(); };
+  remove.onclick = () => { row.remove(); syncParameterText(); refreshParameterPreview(); };
   row.append(remove);
   $("parameter-rows").append(row);
   return row;
@@ -2666,7 +2701,24 @@ $("parameters-text").oninput = () => {
   }
 };
 
+function updateComponentChoices() {
+  const list = $("parameter-component");
+  list.replaceChildren(new Option("選擇元件", ""));
+  for (const part of model.components) {
+    list.add(new Option(part.id + " · " + definitions[part.type].name, part.id));
+  }
+  list.value = selected || "";
+  list.disabled = !model.components.length;
+}
+$("parameter-component").onchange = event => {
+  selected = event.target.value || null;
+  for (const node of $("canvas-world").querySelectorAll(".node"))
+    node.classList.toggle("selected", node.dataset.componentId === selected);
+  renderProperties();
+};
+
 function openParameters() {
+  updateComponentChoices();
   showQuickSettings();
   const flows = new Set([...$("quick-settings").querySelectorAll("[data-flow]")].map(input => input.dataset.flow));
   const custom = Object.entries(model.parameters || {}).filter(([name]) => !flows.has(name));
@@ -2681,23 +2733,78 @@ function openParameters() {
 }
 $("cancel-parameters").onclick = () => activateTab("tab-modeling", primaryTabs, true);
 $("save-parameters").onclick = () => activateTab("tab-modeling",primaryTabs);
+// Keep numeric inspector edits on the same draft as the center panel until it is applied.
+const inspectorDraft = new Map();
+function parameterCandidate() {
+  const parameters = Object.create(null);
+  for (const line of $("parameters-text").value.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const match = /^\s*([A-Za-z][A-Za-z0-9_]{0,39})\s*=\s*(.+?)\s*$/.exec(line);
+    if (!match || Object.hasOwn(parameters, match[1]))
+      throw new Error("請每行輸入唯一的「名稱=表達式」。");
+    parameters[match[1]] = parameterInputValue(match[2]);
+  }
+  const candidate = {...model, components:structuredClone(model.components), parameters};
+  model.components.forEach((item,index) => {
+    const changes = inspectorDraft.get(item);
+    if (!changes) return;
+    for (const [key,value] of changes) {
+      if (value === undefined) delete candidate.components[index][key];
+      else candidate.components[index][key] = value;
+    }
+  });
+  applyQuickSettings(candidate);
+  applyFlowSettings(candidate);
+  for (const {name, label} of flowGroups) {
+    if ($("quick-settings").querySelector('[data-flow="' + name + '"]') && Object.hasOwn(parameters, name) &&
+        CircuitEngine.evaluateParameter(candidate, name) <= 0) throw new Error(label + "額定流率必須大於 0。");
+  }
+  return candidate;
+}
+
+function showParameterError(error) {
+  $("parameters-error").textContent = error.message;
+  $("parameters-error").hidden = false;
+}
+
+function refreshParameterPreview() {
+  const fields = $("properties").querySelectorAll('input[role="combobox"]');
+  $("parameters-error").hidden = true;
+  let candidate, part;
+  try {
+    candidate = parameterCandidate();
+    part = candidate.components.find(entry => entry.id === selected);
+  } catch (error) {
+    showParameterError(error);
+  }
+  for (const input of fields) {
+    const key = input.dataset.field;
+    const value = part?.[key];
+    if (part && input !== document.activeElement) input.value = value ?? "";
+    let output = input.nextElementSibling;
+    if (!output?.classList.contains("bound-value")) {
+      output = document.createElement("output");
+      output.className = "bound-value";
+      input.after(output);
+    }
+    output.hidden = typeof value !== "string";
+    if (!output.hidden) {
+      try { output.textContent = "= " + displayParameter(CircuitEngine.evaluateParameter(candidate, value)); }
+      catch { output.textContent = "參數待確認"; }
+    }
+    if (input.getAttribute("aria-expanded") === "true") input.dispatchEvent(new Event("refresh-options"));
+  }
+  if (candidate) {
+    try { CircuitEngine.generate(candidate); }
+    catch (error) { showParameterError(error); }
+  }
+}
+$("parameters").addEventListener("input", refreshParameterPreview);
+
 function applyParameters() {
   try {
-    const parameters = Object.create(null);
-    for (const line of $("parameters-text").value.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const match = /^\s*([A-Za-z][A-Za-z0-9_]{0,39})\s*=\s*(.+?)\s*$/.exec(line);
-      if (!match || Object.hasOwn(parameters, match[1]))
-        throw new Error("請每行輸入唯一的「名稱=表達式」。");
-      parameters[match[1]] = parameterInputValue(match[2]);
-    }
-    const candidate = {...model, components:structuredClone(model.components), parameters};
-    applyQuickSettings(candidate);
-    applyFlowSettings(candidate);
-    for (const {name, label} of flowGroups) {
-      if ($("quick-settings").querySelector('[data-flow="' + name + '"]') && Object.hasOwn(parameters, name) &&
-          CircuitEngine.evaluateParameter(candidate, name) <= 0) throw new Error(label + "額定流率必須大於 0。");
-    }
+    const candidate = parameterCandidate();
+    const {parameters} = candidate;
     CircuitEngine.generate(candidate);
     if (JSON.stringify(model.components) === JSON.stringify(candidate.components) &&
         Object.keys(parameters).length === Object.keys(model.parameters || {}).length &&
@@ -2705,11 +2812,10 @@ function applyParameters() {
     model.components = candidate.components;
     if (Object.keys(parameters).length) model.parameters = parameters;
     else delete model.parameters;
-    render(); invalidate();
+    render(false); invalidate();
     return true;
   } catch (error) {
-    $("parameters-error").textContent = error.message;
-    $("parameters-error").hidden = false;
+    showParameterError(error);
     $("parameters").scrollTop = 0;
     return false;
   }

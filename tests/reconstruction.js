@@ -262,6 +262,50 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(field("value").value === "220" && JSON.stringify(bounds()) === JSON.stringify(before), "切回建模後狀態改變");
   });
 
+  test("parameter drafts can be selected, edited and discarded from the inspector without leaving the page", () => {
+    const enter = (input, value) => {
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new app.Event("input", {bubbles:true}));
+    };
+    app.loadSystem1();
+    $("model-parameters").click();
+    change($("parameter-component"), "vol");
+    const [name,value] = $("parameter-rows").querySelectorAll("input");
+    enter(name,"roomSize");
+    enter(value,"100+120");
+    const volume = field("value");
+    volume.focus();
+    assert($("parameter-option-roomSize")?.textContent.includes("220"), "未列出新參數");
+    $("parameter-option-roomSize").click();
+    assert(!$("parameters").hidden && volume.value === "roomSize" &&
+      volume.nextElementSibling.textContent === "= 220", "無法在參數頁代入公式");
+    enter(value,"250");
+    assert(volume.nextElementSibling.textContent === "= 250", "右側計算值未更新");
+    enter(value,"badValue");
+    assert(!$("parameters-error").hidden && volume.nextElementSibling.textContent === "參數待確認", "無效公式仍顯示舊值");
+    enter(value,"250");
+    change($("parameter-component"),"preHea");
+    change($("parameter-component"),"vol");
+    assert(field("value").value === "roomSize" && field("value").nextElementSibling.textContent === "= 250", "切換元件遺失代入值");
+    $("tab-modeling").click();
+    assert(app.eval('CircuitEngine.evaluateParameter(model,"V")') === 250 && field("value").value === "roomSize","未套用新綁定");
+    $("model-parameters").click();
+    enter($("parameters-text"),"roomSize=300\nother=roomSize*2");
+    field("value").focus();
+    $("parameter-option-other").click();
+    assert(field("value").nextElementSibling.textContent === "= 600", "批次編輯未即時同步");
+    $("cancel-parameters").click();
+    assert(field("value").value === "roomSize" && state().parameters.roomSize === 250 &&
+      !Object.hasOwn(state().parameters,"other"), "放棄變更未還原綁定");
+    app.loadSystem2();
+    select("fan");
+    $("model-parameters").click();
+    enter($("quick-settings").querySelector("[data-flow=mA_flow_nominal]"),"0.72");
+    assert(field("value").nextElementSibling.textContent === "= 0.72", "共用流率未同步");
+    $("cancel-parameters").click();
+  });
+
   test("parameter page validates before simulation and supports binding or direct input", () => {
     app.loadSystem1();
     $("model-parameters").click();

@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261229-7">
+  <link rel="stylesheet" href="./workspace.css?v=20261229-8">
 </head>
 <body>
   <header class="topbar">
@@ -43,7 +43,7 @@
           <div class="parameter-heading"><h2>模型參數</h2>
             <div class="module-actions"><button id="cancel-parameters" class="button subtle">放棄變更</button><button id="save-parameters" class="button primary">套用並建模</button></div>
           </div>
-          <p class="muted">切換分頁或執行模擬時會自動套用。建模時點選數值欄位即可代入參數。</p>
+          <p class="muted">點選右側屬性的數值欄位即可代入參數。切換分頁或執行模擬時會自動套用。</p>
           <p id="parameters-error" role="alert" hidden></p>
           <div class="parameter-columns">
             <section class="parameter-card">
@@ -79,7 +79,8 @@
       </section>
     </section>
     <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
-    <aside id="inspector-panel" class="inspector" aria-label="屬性與變數工作區"><div id="model-settings"><div class="section-label">元件屬性</div><h2>屬性設定</h2><p class="muted">選取畫布中的元件以編輯。</p><div id="properties" class="properties-empty"><span>◇</span><strong>尚未選取元件</strong><p>點擊元件查看其屬性</p></div></div>
+    <aside id="inspector-panel" class="inspector" aria-label="屬性與變數工作區"><div id="model-settings"><div class="section-label">元件屬性</div><h2>屬性設定</h2><p class="muted" id="inspector-hint">選取畫布中的元件以編輯。</p>
+      <select id="parameter-component" aria-label="選擇要代入參數的元件" hidden></select><div id="properties" class="properties-empty"><span>◇</span><strong>尚未選取元件</strong><p>點擊元件查看其屬性</p></div></div>
       <div id="result-sidebar" hidden>
       <section class="replay-panel" aria-label="模擬結果重播">
         <div class="section-label">模擬結果</div><h2>結果重播</h2>
@@ -181,6 +182,6 @@
   <script src="./engine.js?v=20261229-1"></script>
   <script src="./router.js?v=20261229-4"></script>
   <script src="./layout.js?v=20261229-6"></script>
-  <script src="./app.js?v=20261229-7"></script>
+  <script src="./app.js?v=20261229-8"></script>
 </body>
 </html>
