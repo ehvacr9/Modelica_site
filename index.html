@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261209-23">
+  <link rel="stylesheet" href="./workspace.css?v=20261229-2">
 </head>
 <body>
   <header class="topbar">
@@ -148,9 +148,12 @@
   </dialog>
   <dialog id="parameters-dialog" class="modules-dialog" aria-labelledby="parameters-heading">
     <h2 id="parameters-heading">模型參數</h2>
-    <p class="muted">每行輸入一個實數參數，例如 eps=min(0.8, 1)。支援數值、參數名稱、四則運算、次方、部分數學函式及 Modelica 常數。</p>
-    <label for="parameters-text">參數名稱與值</label>
-    <textarea id="parameters-text" rows="8" style="width:100%" spellcheck="false"></textarea>
+    <div id="quick-settings"></div>
+    <details id="parameter-advanced">
+      <summary>自訂參數與公式</summary>
+      <label for="parameters-text">每行一個名稱與數值或公式，例如 eps=min(0.8, 1)</label>
+      <textarea id="parameters-text" rows="5" spellcheck="false"></textarea>
+    </details>
     <p id="parameters-error" role="alert" hidden></p>
     <div class="module-actions"><button id="save-parameters" class="button primary">儲存</button><button id="cancel-parameters" class="button subtle">取消</button></div>
   </dialog>
@@ -165,6 +168,6 @@
   <script src="./engine.js?v=20261229-1"></script>
   <script src="./router.js?v=20261209-13"></script>
   <script src="./layout.js?v=20261209-10"></script>
-  <script src="./app.js?v=20261229-1"></script>
+  <script src="./app.js?v=20261229-2"></script>
 </body>
 </html>

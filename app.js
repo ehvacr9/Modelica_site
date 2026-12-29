@@ -955,7 +955,13 @@ function renderProperties() {
     const icon = document.createElement("span"); icon.textContent = "◇";
     const title = document.createElement("strong"); title.textContent = "尚未選取元件";
     const hint = document.createElement("p"); hint.textContent = "點擊元件查看其屬性";
-    container.append(icon, title, hint);
+    if (roomSettingsAvailable()) {
+      const quick = document.createElement("button");
+      quick.className = "button subtle";
+      quick.textContent = "調整常用參數";
+      quick.onclick = () => $("model-parameters").click();
+      container.append(quick, hint);
+    } else container.append(icon, title, hint);
     return;
   }
   container.className = "properties-form";
@@ -991,7 +997,6 @@ function renderProperties() {
     render();
     invalidate();
   });
-  const kindLabel = document.createElement("label"); kindLabel.textContent = "Modelica 類型";
   const kind = document.createElement("div"); kind.className = "detail modelica-class";
   kind.textContent = item.type === "waterMedium" ? item.mediumClass ?? def.modelicaClass : def.modelicaClass;
   kind.title = kind.textContent;
@@ -1000,11 +1005,20 @@ function renderProperties() {
   infoButton.className = "button subtle component-info-button";
   infoButton.textContent = "元件說明";
   infoButton.addEventListener("click", () => showComponentPreview(item.type));
-  container.append(infoButton, label, detail, kindLabel, kind);
+  const typeDetails = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "Modelica 類型";
+  typeDetails.append(summary, kind);
+  container.append(infoButton, label, detail, typeDetails);
   const groups = new Map(["General", "Nominal", "Initialization", "Dynamics"].map(group => [group, []]));
   const appendProperty = (group, ...elements) => groups.get(group || "General").push(...elements);
   function finishPropertyGroups() {
-    if (![...groups.values()].some(elements => elements.length)) return;
+    for (const [name, fields] of groups) if (!fields.length) groups.delete(name);
+    if (!groups.size) return;
+    if (groups.size === 1) {
+      container.append(...groups.values().next().value);
+      return;
+    }
     const tablist = document.createElement("div");
     tablist.className = "property-tabs";
     tablist.setAttribute("role", "tablist");
@@ -1020,13 +1034,7 @@ function renderProperties() {
       panel.id = `property-panel-${group}`;
       panel.setAttribute("role", "tabpanel");
       panel.setAttribute("aria-labelledby", tab.id);
-      if (elements.length) panel.append(...elements);
-      else {
-        const empty = document.createElement("p");
-        empty.className = "property-group-empty";
-        empty.textContent = "此分類目前沒有可編輯參數。";
-        panel.append(empty);
-      }
+      panel.append(...elements);
       tablist.append(tab);
       tabs.push(tab);
       panels.push(panel);
@@ -2260,7 +2268,78 @@ $("clear").addEventListener("click", () => {
   model.components = []; model.wires = []; delete model.parameters;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
+function roomSettingsAvailable() {
+  return model.components.some(part => part.id === "vol" && part.type === "mixingVolume");
+}
+
+function showQuickSettings() {
+  const root = $("quick-settings");
+  root.replaceChildren();
+  if (!roomSettingsAvailable()) return;
+  const sections = [
+    ["房間", [
+      ["vol", "mixingVolume", "房間容積", "m³"],
+      ["preHea", "fixedHeatFlow", "室內熱源", "W"],
+      ["theCon", "thermalConductor", "牆體熱導", "W/K"],
+      ["TOut", "fixedTemperature", "室外溫度", "K"]
+    ]],
+    ["空調", [
+      ["souWat", "waterSource", "冷水供水溫度", "K"],
+      ["hex", "heatRecovery", "熱回收效率", "0–1", "effectiveness"],
+      ["mAir_flow", "realConstant", "送風質量流率", "kg/s"],
+      ["mWat_flow", "realConstant", "供水質量流率", "kg/s"]
+    ]]
+  ];
+  for (const [title, fields] of sections) {
+    const section = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = title;
+    section.append(legend);
+    for (const [id, type, name, unit, key = "value"] of fields) {
+      const part = model.components.find(item => item.id === id && item.type === type);
+      if (part?.[key] == null) continue;
+      const row = document.createElement("label");
+      const input = document.createElement("input"), suffix = document.createElement("span");
+      const raw = part[key], celsius = unit === "K" && typeof raw === "number";
+      const value = celsius ? raw - 273.15 : raw;
+      input.defaultValue = typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
+      input.dataset.part = id;
+      input.dataset.key = key;
+      input.title = id + " · " + raw + " " + unit;
+      input.spellcheck = false;
+      if (celsius) { input.dataset.celsius = "true"; input.inputMode = "decimal"; }
+      suffix.textContent = celsius ? "°C" : unit;
+      row.append(name, input, suffix);
+      section.append(row);
+    }
+    if (section.querySelector("input")) root.append(section);
+  }
+}
+
+function applyQuickSettings(candidate) {
+  for (const input of $("quick-settings").querySelectorAll("input")) {
+    // Keep full precision and original expressions when the display value is unchanged.
+    if (input.value.trim() === input.defaultValue) continue;
+    const part = candidate.components.find(item => item.id === input.dataset.part);
+    let value = parameterInputValue(input.value);
+    if (input.dataset.celsius) {
+      if (!Number.isFinite(value) || value <= -273.15) {
+        input.focus();
+        throw new Error("請輸入大於 −273.15 °C 的溫度。");
+      }
+      value = Number((value + 273.15).toFixed(12));
+    }
+    if (value === "") {
+      input.focus();
+      throw new Error("請填寫常用參數。");
+    }
+    part[input.dataset.key] = value;
+  }
+}
+
 $("model-parameters").addEventListener("click", () => {
+  showQuickSettings();
+  $("parameter-advanced").open = !$("quick-settings").childElementCount || !!model.parameters;
   $("parameters-text").value = Object.entries(model.parameters || {}).map(([name, value]) => `${name}=${value}`).join("\n");
   $("parameters-error").hidden = true;
   $("parameters-dialog").showModal();
@@ -2277,8 +2356,10 @@ $("save-parameters").addEventListener("click", () => {
         throw new Error("請每行輸入唯一的「名稱=表達式」。");
       parameters[match[1]] = parameterInputValue(match[2]);
     }
-    const candidate = {...model, parameters};
+    const candidate = {...model, components:structuredClone(model.components), parameters};
+    applyQuickSettings(candidate);
     CircuitEngine.generate(candidate);
+    model.components = candidate.components;
     if (Object.keys(parameters).length) model.parameters = parameters;
     else delete model.parameters;
     $("parameters-dialog").close();

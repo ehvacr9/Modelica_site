@@ -460,7 +460,29 @@ h3 { font-size: 14px; margin: 9px 0; }
 .property-tabs button { border: 1px solid #c8c8c8; border-radius: 4px; background: #fff; padding: 5px 7px; color: #444; font-size: 11px; }
 .property-tabs button[aria-selected="true"] { border-color: #0876c9; background: #eaf5fc; color: #005a9e; }
 .property-tabs button:focus-visible { outline: 2px solid #0876c9; outline-offset: 1px; }
-.property-group-empty { margin-top: 10px; color: #66778d; font-size: 11px; }
+.properties-form summary, #parameter-advanced summary { cursor: pointer; color: #345f80; }
+.properties-form summary { margin-top: 8px; font-size: 12px; }
+#parameters-dialog { background: white; width: 460px; }
+#parameters-heading { margin-bottom: 12px; font-size: 19px; }
+#quick-settings fieldset { min-width: 0; margin: 0 0 16px; border: 0; padding: 0; }
+#quick-settings legend { padding: 0; color: #005a9e; font-size: 13px; font-weight: 600; }
+#quick-settings label {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, 36%) 42px;
+  align-items: center; gap: 8px; margin-top: 7px; font-size: 14px;
+}
+#quick-settings span { font-size: 12px; color: #546675; }
+#quick-settings input, #parameters-text {
+  box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid #bccbd6;
+  padding: 7px 9px; border-radius: 5px; color: inherit; background: #fafcfe;
+}
+#quick-settings input { font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+#quick-settings input:focus, #parameters-text:focus { outline: 2px solid #0876c9; background: white; }
+#parameter-advanced { border-top: 1px solid #dde5eb; padding-top: 12px; }
+#parameter-advanced label { display: block; margin: 10px 0 5px; font-size: 13px; }
+#parameters-text { resize: vertical; }
+#parameters-error { color: #a52723; }
+#parameters-dialog .module-actions { margin-top: 18px; justify-content: flex-end; }
+#parameters-dialog .button { min-width: 76px; }
 .workspace-panel { border-top-color: #d8d8d8; margin-top: 15px; padding-top: 13px; }
 .workspace-table-wrap { height: 240px; max-height: none; border-color: #d8d8d8; border-radius: 6px; }
 .workspace-height-resizer { height: 16px; cursor: row-resize; touch-action: none; }

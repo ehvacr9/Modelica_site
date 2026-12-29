@@ -236,6 +236,32 @@ document.getElementById("app").addEventListener("load", async event => {
     $("cancel-parameters").click();
   });
 
+  test("SpaceCooling quick settings preserve precision and validate before saving", () => {
+    const quick = id => $("quick-settings").querySelector('[data-part="' + id + '"]');
+    app.loadSystem1();
+    const original = state();
+    $("model-parameters").click();
+    assert(quick("TOut").value === "-10" && !$("parameter-advanced").open, "室外溫度或預設分類不正確");
+    quick("vol").value = "200";
+    quick("TOut").value = "-300";
+    $("save-parameters").click();
+    assert($("parameters-dialog").open && JSON.stringify(state()) === JSON.stringify(original), "錯誤輸入不得部分套用");
+    quick("TOut").value = "20";
+    $("save-parameters").click();
+    const value = id => state().components.find(part => part.id === id).value;
+    assert(value("TOut") === 293.15 && value("vol") === 200 && value("theCon") === 10000/30, "溫度轉換或精度錯誤");
+    app.loadSystem2();
+    $("model-parameters").click();
+    assert(!quick("TOut") && quick("souWat").value === "12", "空調欄位錯誤");
+    quick("hex").value = "0.7";
+    $("cancel-parameters").click();
+    $("model-parameters").click();
+    assert(quick("hex").value === "0.8", "取消不應變更效率");
+    quick("hex").value = "0.75";
+    $("save-parameters").click();
+    assert($("code").textContent.includes("eps=0.75"), "效率未更新");
+  });
+
   test("parameter tabs group editable fields and preserve selection after updates", () => {
     clean();
     app.addComponent("mixingVolume", 0, 0);
@@ -265,9 +291,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(field("useQFlowNominal").closest('[role="tabpanel"]').id === "property-panel-Nominal" &&
       field("energyDynamics").closest('[role="tabpanel"]').id === "property-panel-Dynamics",
       "載入範例應使用相同的參數分類");
-    doc.getElementById("property-tab-Initialization").click();
-    assert(doc.getElementById("property-panel-Initialization").textContent.includes("沒有可編輯參數"),
-      "空分類應提供提示");
+    assert(!doc.getElementById("property-tab-Initialization"), "不應顯示空白分類");
   });
 
   test("model and component expressions update safely through the UI", () => {
