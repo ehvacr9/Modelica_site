@@ -844,10 +844,10 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("parameters").hidden && state().parameters.QRooInt_flow === "500+1000",
       "無法明確定義室內熱增益參數");
     select("preHea");
-    assert($("code").textContent.includes("preHea(Q_flow=1000)"), "未綁定時不應更改熱源");
+    assert($("code").textContent.includes("preHea(Q_flow=1000, port(T(start=vol.T_start)))"), "未綁定時不應更改熱源");
     change(field("value"), "QRooInt_flow");
     assert(state().components.find(item => item.id === "preHea").value === "QRooInt_flow" &&
-      $("code").textContent.includes("preHea(Q_flow=QRooInt_flow)"), "熱源無法引用模型參數");
+      $("code").textContent.includes("preHea(Q_flow=QRooInt_flow, port(T(start=vol.T_start)))"), "熱源無法引用模型參數");
     $("model-parameters").click();
     setParameters("");
     $("tab-modeling").click();

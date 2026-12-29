@@ -516,6 +516,8 @@ const CircuitEngine = (() => {
     return data.components.some(part => part && part.type === "mixingVolume") ? "SpaceCoolingSystem1" : "CircuitPrototype";
   }
 
+  const intervals = 500, tolerance = 1e-8;
+
   function generate(data, simulation = false) {
     if (!data || !Array.isArray(data.components) || !Array.isArray(data.wires) ||
         data.components.length > 100 || data.wires.length > 300) throw new Error("元件或連線格式無效，或超出數量上限。");
@@ -526,6 +528,18 @@ const CircuitEngine = (() => {
       return netParents.get(key);
     }
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
+    // Build the connector nets before declarations so all aliases of a room's
+    // heat port can use the same temperature guess, even on branched wires.
+    for (const wire of data.wires) {
+      if (!wire?.from || !wire?.to) throw new Error("連線包含不存在的元件或端點。");
+      netParents.set(findNet(wire.from.id + "." + wire.from.port), findNet(wire.to.id + "." + wire.to.port));
+    }
+    const roomStarts = new Map();
+    for (const volume of volumes) {
+      const net = findNet(volume.id + ".p");
+      // Multiple volumes on the same net may have independent initial conditions.
+      roomStarts.set(net, roomStarts.has(net) ? null : volume.id + ".T_start");
+    }
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
     const roomModel = volumes.length > 0;
     const bindings = resolveMedia(data);
@@ -609,7 +623,14 @@ const CircuitEngine = (() => {
         if (Math.abs(actual) > 1e12 ||
             (["thermalConductor", "fixedTemperature"].includes(part.type) && actual <= 0))
           throw new Error(`${part.id} 的參數無效。`);
-        modifier = `(${componentAnnotation(data, part)})`;
+        const modifiers = [componentAnnotation(data, part)];
+        if (part.type === "thermalConductor" || part.type === "fixedHeatFlow") {
+          for (const port of definition.ports) {
+            const start = roomStarts.get(findNet(part.id + "." + port));
+            if (start) modifiers.push(`${definition.connectors[port]}(T(start=${start}))`);
+          }
+        }
+        modifier = `(${modifiers.join(", ")})`;
       } else if (part.type === "mixingVolume") {
         const value = part.value;
         const actual = automaticVolume ? expressions.resolve("V") : numeric(value);
@@ -621,7 +642,7 @@ const CircuitEngine = (() => {
         }
         const roomFlow = automaticAirFlow ? "mA_flow_nominal" : part.mFlow !== undefined ? part.mFlow :
           defaultRoomFlow(part, automaticVolume);
-        modifier = `(\n    redeclare package Medium = ${binding.mediumId},\n    m_flow_nominal=${roomFlow},\n    V=${automaticVolume ? "V" : value},${part.nPorts ? `\n    nPorts=${part.nPorts},` : ""}\n    energyDynamics=${dynamicSetting()},\n    mSenFac=${settings.get("mSenFac")}${initializationSettings()}\n  )`;
+        modifier = `(\n    redeclare package Medium = ${binding.mediumId},\n    m_flow_nominal=${roomFlow},\n    V=${automaticVolume ? "V" : value},${part.nPorts ? `\n    nPorts=${part.nPorts},` : ""}\n    energyDynamics=${dynamicSetting()},\n    T(start=${part.id}.T_start),\n    mSenFac=${settings.get("mSenFac")}${initializationSettings()}\n  )`;
       } else if (part.type === "temperatureSensor") {
         if (numeric(part.value) <= 0 || numeric(part.value) > 1e12)
           throw new Error(`${part.id} 的額定質量流率無效。`);
@@ -683,7 +704,6 @@ const CircuitEngine = (() => {
       const pair = [a, b].sort().join("|");
       if (a === b || pairs.has(pair)) throw new Error("連線不可重複或連接至自身。");
       pairs.add(pair); aliases.forEach(alias => connected.add(alias));
-      netParents.set(findNet(aliases[0]), findNet(aliases[1]));
       lines.push(`  connect(${a}, ${b});`);
     }
     const netOutputs = new Map(), weatherOutputs = new Map();
@@ -707,6 +727,12 @@ const CircuitEngine = (() => {
       throw new Error("同一條控制訊號線不可連接多個輸出。");
     if ([...weatherOutputs.values()].some(count => count > 1))
       throw new Error("同一個天氣總線不可連接多個天氣資料來源。");
+    if (data.components.length && Number.isFinite(data.stopTime) && data.stopTime > 0) {
+      // OMC truncates StopTime / Interval (10800 / 21.6 rounds down to 499 intervals).
+      let step = data.stopTime / intervals;
+      if (data.stopTime / step < intervals) step *= 1 - Number.EPSILON;
+      lines.push(`  annotation(experiment(StartTime=0, StopTime=${data.stopTime}, Interval=${step}, Tolerance=${tolerance}));`);
+    }
     lines.push(`end ${name};`);
     if (simulation) {
       const missing = [];
@@ -873,7 +899,7 @@ const CircuitEngine = (() => {
     const loadBuildings = needsBuildings && !session?.buildings;
     if (loadBuildings) commands.push('installPackage(Buildings, "14.0.0")', "loadModel(Buildings)");
     commands.push(`loadString(${JSON.stringify(code)})`,
-      `simulate(${name}, stopTime=${data.stopTime}, numberOfIntervals=500, outputFormat="csv")`);
+      `simulate(${name}, stopTime=${data.stopTime}, numberOfIntervals=${intervals}, tolerance=${tolerance}, method="dassl", outputFormat="csv")`);
     const stages = [...(session ? [] : ["載入 Modelica 函式庫"]),
       ...(loadBuildings ? ["準備 Buildings 函式庫", "載入 Buildings 函式庫"] : []),
       "載入模型", "編譯與執行模擬"];

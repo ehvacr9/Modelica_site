@@ -402,6 +402,9 @@ test("generates the SpaceCooling System1 room and heat-transfer network", () => 
     {from:{id:"preHea",port:"p"},to:{id:"vol",port:"p"},branch:{parent:1,fraction:0.75}}
   ], stopTime:10800};
   const code = CircuitEngine.generate(model, true);
+  const interval = Number(code.match(/experiment\(StartTime=0, StopTime=10800, Interval=([^,]+), Tolerance=1e-8\)/)?.[1]);
+  assert(Math.floor(10800 / interval) === 500, "桌面版截斷後應保留 500 個輸出區間");
+  assert(code.includes("    T(start=vol.T_start),"), "房間溫度起始值應沿用 T_start");
   assert(code.includes("model SpaceCoolingSystem1") &&
     code.includes('replaceable package MediumA = Buildings.Media.Air(p_default=101325, T_default=293.15, X_default={0.01, 0.99}) "Medium for air";') &&
     code.includes("inner Modelica.Fluid.System system;") &&
@@ -413,8 +416,8 @@ test("generates the SpaceCooling System1 room and heat-transfer network", () => 
     code.includes("mSenFac=3") && code.includes("redeclare package Medium = MediumA"),
     "熱傳元件型別或參數錯誤");
   assert(code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedTemperature TOut(T=263.15);") &&
-    code.includes("ThermalConductor theCon(G=333.3333333333333);") &&
-    code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow preHea(Q_flow=QRooInt_flow);") &&
+    code.includes("ThermalConductor theCon(G=333.3333333333333, port_b(T(start=vol.T_start)));") &&
+    code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow preHea(Q_flow=QRooInt_flow, port(T(start=vol.T_start)));") &&
     code.includes("connect(TOut.port, theCon.port_a);") &&
     code.includes("connect(theCon.port_b, vol.heatPort);") &&
     code.includes("connect(preHea.port, vol.heatPort);"),
@@ -685,6 +688,9 @@ test("reuses the compiler, reloads edited models and loads Buildings only when n
     assert(commands.filter(command => command.cmd === "init").length === 1 &&
       commands.filter(command => command.cmd === "reuse").length === 2, "只有第一次需要初始化");
     const expressions = commands.filter(command => command.cmd === "eval").map(command => command.src);
+    assert(expressions.filter(src => src.startsWith("simulate(") &&
+      src.includes('numberOfIntervals=500, tolerance=1e-8, method="dassl"')).length === 3,
+      "模擬應固定使用相同的 DASSL 精度與輸出區間");
     assert(expressions.filter(src => src.startsWith("loadModel(Modelica")).length === 1 &&
       expressions.filter(src => src === "loadModel(Buildings)").length === 1, "函式庫不應重複載入");
     assert(expressions.filter(src => src.startsWith("loadString(")).length === 3 &&

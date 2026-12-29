@@ -265,7 +265,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const label = id => doc.querySelector(`.node[aria-label$=" ${id}"] .node-label small`).textContent;
       const conductor = model.components.find(item => item.id === "theCon");
       const constant = model.components.find(item => item.id === "mAir_flow");
-      assert(label("theCon") === `G=${conductor.value}` && code.includes(`theCon(${label("theCon")})`) &&
+      assert(label("theCon") === `G=${conductor.value}` && code.includes(`theCon(${label("theCon")}, port_b(T(start=vol.T_start)))`) &&
         label("hex") === "eps=eps" && code.includes(label("hex")) &&
         label("mAir_flow") === `k=${constant.value}` && code.includes(`mAir_flow(${label("mAir_flow")})`) &&
         label("preHea") === "Q_flow=QRooInt_flow" && code.includes(label("preHea")) &&
@@ -1354,9 +1354,9 @@ document.getElementById("app").addEventListener("load", async event => {
       model.wires.every((_, index) => router.route(index)),
       "System1 範例缺少元件、連線或模擬時間");
     assert(code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedTemperature TOut(T=263.15);") &&
-      code.includes("Modelica.Thermal.HeatTransfer.Components.ThermalConductor theCon(G=333.3333333333333);") &&
+      code.includes("Modelica.Thermal.HeatTransfer.Components.ThermalConductor theCon(G=333.3333333333333, port_b(T(start=vol.T_start)));") &&
       code.includes("Buildings.Fluid.MixingVolumes.MixingVolume vol(") &&
-      code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow preHea(Q_flow=QRooInt_flow);") &&
+      code.includes("Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow preHea(Q_flow=QRooInt_flow, port(T(start=vol.T_start)));") &&
       code.includes("connect(TOut.port, theCon.port_a);") &&
       code.includes("connect(theCon.port_b, vol.heatPort);") &&
       code.includes("connect(preHea.port, vol.heatPort);") &&
