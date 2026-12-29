@@ -2593,7 +2593,7 @@ function updateParameterCells(candidate) {
       try { result = displayParameter(convertParameter(CircuitEngine.evaluateParameter(candidate, name), group, unit)); }
       catch { /* Validation below reports invalid expressions. */ }
     }
-    field.title = result ? field.value + (baseUnit ? " [" + baseUnit + "]" : "") : "";
+    field.title = result ? "公式（點選可編輯）\n" + field.value + (baseUnit ? " [" + baseUnit + "]" : "") : "";
     row.cells[1].dataset.formulaUnit = result && baseUnit !== unit ? "公式 " + baseUnit : "";
     row.cells[1].dataset.result = result;
   }
