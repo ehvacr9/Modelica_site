@@ -124,6 +124,7 @@ function invalidate() {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  updateCurveProgress = null;
   selectedVariables = new Set();
   variableColors.clear();
   $("select-all-variables").checked = false;
@@ -138,6 +139,9 @@ function clearResults() {
   $("workspace-variables").replaceChildren();
   $("workspace-empty").hidden = false;
   $("workspace-count").textContent = "0";
+  $("workspace-search").value = "";
+  $("workspace-search").disabled = true;
+  $("workspace-empty").textContent = "模擬完成後顯示變數";
 }
 
 function activateTab(tabId, choices) {
@@ -980,7 +984,7 @@ function makeNode(item) {
       node.removeEventListener("pointerup", end);
       node.removeEventListener("pointercancel", end);
       if (Math.abs(item.x) >= positionLimit - WireRouter.gridSize || Math.abs(item.y) >= positionLimit - WireRouter.gridSize) notify("元件已達畫布座標上限。", true);
-      if (moved) invalidate();
+      // Position and route changes do not alter the simulation equations.
     }
   });
   return node;
@@ -1837,38 +1841,47 @@ function installModel(sample) {
   render(); fitView(); invalidate();
 }
 
+// CSV has no units. Match the fields emitted by the supported Buildings models
+// against OpenModelica's ScalarVariable units, keeping unknown fields unlabelled.
+const resultFields = [
+  ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine"],
+  ["質量流率","kg/s","m_flow m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
+  ["體積流率","m³/s","VMachine_flow"], ["功率","W","P"],
+  ["熱流率","W","Q_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
+  ["熱容量流率","W/K","C1_flow C2_flow CMin_flow"], ["比焓","J/kg","h_outflow"],
+  ["內能","J","U"], ["質量","kg","m mXi[1]"], ["質量分率","1","Xi[1]"],
+  ["質量分率","kg/kg","X[1] X[2] Xi_outflow[1]"], ["效率","1","eta etaHyd etaMot eff.etaMot eff.eta_internal"],
+  ["比例","1","SHR dryFra eff.r_N y_actual"], ["熱導度","W/K","G"], ["溫差","K","dT"], ["房間體積","m³","V"],
+  ["溫度","K","TDryBul TBlaSky TDewPoi TWetBul"], ["輻射","W/m²","HDifHor HDirNor HGloHor HHorIR"],
+  ["比例","1","nOpa nTot relHum"], ["高度","m","ceiHei alt"], ["大氣壓力","Pa","pAtm"],
+  ["角度","rad","solAlt solDec solHouAng solZen winDir lat lon"], ["風速","m/s","winSpe"],
+  ["時間","s","solTim cloTim locTim.modTimAux"]
+];
+const resultMetadata = new Map(resultFields.flatMap(([quantity,unit,fields]) =>
+  fields.split(" ").map(field => [field, {quantity,unit}])));
+
 function variableQuantity(name) {
   if (name === "time") return {quantity: "時間", unit: "s"};
   const derivative = /^der\((.+)\)$/.exec(name);
   const parts = (derivative ? derivative[1] : name).split(".");
   const component = model.components.find(item => item.id === parts[0]);
   if (!component) return null;
-  const field = parts.slice(1).join(".");
-  let quantity = null;
-  if (["T", "port.T", "port_a.T", "port_b.T", "heatPort.T"].includes(field) &&
-      ["fixedTemperature", "mixingVolume", "thermalConductor", "fixedHeatFlow", "temperatureSensor"].includes(component.type))
-    quantity = {quantity: "溫度", unit: "K"};
-  if (["Q_flow", "port.Q_flow", "port_a.Q_flow", "port_b.Q_flow", "heatPort.Q_flow"].includes(field) &&
-      ["fixedTemperature", "mixingVolume", "thermalConductor", "fixedHeatFlow"].includes(component.type))
-    quantity = {quantity: "熱流率", unit: "W"};
-  else if (field === "dT" && component.type === "thermalConductor")
-    quantity = {quantity: "溫差", unit: "K"};
-  else if (field === "G" && component.type === "thermalConductor")
-    quantity = {quantity: "熱導度", unit: "W/K"};
-  else if (field === "m" && component.type === "mixingVolume")
-    quantity = {quantity: "空氣質量", unit: "kg"};
-  else if (field === "V" && component.type === "mixingVolume")
-    quantity = {quantity: "房間體積", unit: "m³"};
-  if (!quantity || !derivative) return quantity;
+  const field = parts.slice(1).join(".")
+    .replace(/^(?:port(?:_[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
+  const metadata = resultMetadata.get(field);
+  if (!metadata) return null;
+  const quantity = {unit:metadata.unit, quantity:weatherSignalNames[field] || metadata.quantity};
+  if (!derivative) return quantity;
   return {quantity: `${quantity.quantity}變化率`, unit: `${quantity.unit}/s`};
 }
 
-function drawPlot(result) {
+let updateCurveProgress = null;
+function drawPlot(result, times) {
   const svg = $("plot");
   svg.replaceChildren();
-  const times = result[0].points.map(p => p[0]);
-  const values = result.flatMap(series => series.points.map(point => point[1]));
-  const minT = Math.min(...times), maxT = Math.max(...times), minV = Math.min(...values), maxV = Math.max(...values);
+  const minT = times[0], maxT = times.at(-1);
+  const minV = Math.min(...result.map(series => series.min));
+  const maxV = Math.max(...result.map(series => series.max));
   const padding = minV === maxV ? Math.max(Math.abs(minV) * 0.05, 1) : 0;
   const bottomV = minV - padding, topV = maxV + padding;
   const spanT = maxT - minT || 1, spanV = topV - bottomV;
@@ -1891,37 +1904,54 @@ function drawPlot(result) {
     line.setAttribute("stroke", "#eef1f6"); svg.append(line);
   }
   $("plot-label").replaceChildren();
-  result.forEach((series, index) => {
-    const visible = [];
-    for (const point of series.points) {
-      if (point[0] <= replayTime) visible.push(point);
-      else {
-        const previous = visible.at(-1);
-        if (previous && point[0] > previous[0]) {
-          const ratio = (replayTime - previous[0]) / (point[0] - previous[0]);
-          visible.push([replayTime, previous[1] + ratio * (point[1] - previous[1])]);
-        }
-        break;
-      }
-    }
+  const x = t => (t - minT) / spanT * 590 + 5;
+  const y = v => 180 - (v - bottomV) / spanV * 170;
+  const xs = times.map(x);
+  const curves = result.map((series, index) => {
     const color = series.color || curvePalette[index % curvePalette.length];
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    line.setAttribute("points", visible.map(([t, v]) => `${(t - minT) / spanT * 590 + 5},${180 - (v - bottomV) / spanV * 170}`).join(" "));
-    line.setAttribute("fill", "none"); line.setAttribute("stroke", color); line.setAttribute("stroke-width", "2.5"); line.setAttribute("vector-effect", "non-scaling-stroke"); svg.append(line);
-    if (visible.length) {
-      const [t, v] = visible.at(-1);
-      const marker = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      marker.setAttribute("cx", String((t - minT) / spanT * 590 + 5));
-      marker.setAttribute("cy", String(180 - (v - bottomV) / spanV * 170));
-      marker.setAttribute("r", "3"); marker.setAttribute("fill", color); svg.append(marker);
-    }
+    const line = document.createElementNS(svg.namespaceURI, "polyline");
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", color);
+    line.setAttribute("stroke-width", "2.5");
+    line.setAttribute("vector-effect", "non-scaling-stroke");
+    const marker = document.createElementNS(svg.namespaceURI, "circle");
+    marker.setAttribute("r", "3");
+    marker.setAttribute("fill", color);
+    svg.append(line, marker);
     const legend = document.createElement("span");
     legend.className = "plot-series"; legend.setAttribute("role", "listitem");
     const swatch = document.createElement("span");
     swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
     legend.append(swatch, document.createTextNode(`${series.variable}　${series.min.toPrecision(4)} – ${series.max.toPrecision(4)}`));
     $("plot-label").append(legend);
+    const ys = series.values.map(y);
+    const points = ys.map((v, i) => xs[i] + "," + v);
+    return {line, marker, ys, points};
   });
+  // All series share a time axis. Keep the last sample at duplicate event times.
+  updateCurveProgress = () => {
+    let low = 0, high = times.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (times[mid] <= replayTime) low = mid + 1;
+      else high = mid;
+    }
+    const last = Math.max(0, low - 1);
+    const ratio = low < times.length ? (replayTime - times[last]) / (times[low] - times[last]) : 0;
+    const cx = x(replayTime);
+    for (const curve of curves) {
+      const {line, marker, ys, points} = curve;
+      if (curve.count !== low) {
+        curve.count = low;
+        curve.prefix = points.slice(0, low).join(" ");
+      }
+      const cy = ratio ? ys[last] + ratio * (ys[low] - ys[last]) : ys[last];
+      line.setAttribute("points", low < times.length ? curve.prefix + " " + cx + "," + cy : curve.prefix);
+      marker.setAttribute("cx", cx);
+      marker.setAttribute("cy", cy);
+    }
+  };
+  updateCurveProgress();
   svg.setAttribute("aria-label", `${result.map(series => series.variable).join("、")}：隨時間變化圖`);
   $("plot-range").replaceChildren();
   for (const text of [`${minT.toPrecision(3)} s`, `時間 (s)`, `${maxT.toPrecision(3)} s`]) {
@@ -1947,20 +1977,47 @@ function syncVariableSelection() {
     button.title = `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
     button.parentElement.querySelector(".workspace-check").checked = selected;
   });
-  const all = $("select-all-variables"), count = simulationResult?.names.length || 0;
-  all.disabled = count === 0;
-  all.checked = count > 0 && selectedVariables.size === count;
-  all.indeterminate = selectedVariables.size > 0 && selectedVariables.size < count;
+  syncVisibleSelection();
 }
 
+function visibleIndices() {
+  return [...$("workspace-variables").rows].filter(row => !row.hidden).map(row => Number(row.dataset.variableRow));
+}
+
+function syncVisibleSelection() {
+  const all = $("select-all-variables"), visible = visibleIndices(), count = visible.length;
+  const checked = visible.filter(index => selectedVariables.has(index)).length;
+  all.disabled = count === 0;
+  all.checked = count > 0 && checked === count;
+  all.indeterminate = checked > 0 && checked < count;
+}
+
+$("workspace-search").addEventListener("input", event => {
+  const query = event.target.value.trim().toLowerCase().split(/\s+/);
+  const rows = $("workspace-variables").rows;
+  let count = 0;
+  for (const row of rows) {
+    row.hidden = !query.every(term => row.dataset.search.includes(term));
+    if (!row.hidden) count++;
+  }
+  $("workspace-count").textContent = count === rows.length ? String(count) : count + " / " + rows.length;
+  $("workspace-empty").textContent = "找不到符合的變數";
+  $("workspace-empty").hidden = count > 0;
+  $("workspace-table-wrap").scrollTop = 0;
+  syncVisibleSelection();
+});
+
 $("select-all-variables").addEventListener("change", event => {
-  selectedVariables = event.target.checked && simulationResult ?
-    new Set(simulationResult.names.map((_, index) => index)) : new Set();
+  for (const index of visibleIndices()) {
+    if (event.target.checked) selectedVariables.add(index);
+    else selectedVariables.delete(index);
+  }
   syncVariableSelection();
   drawSelectedVariables();
 });
 
 function drawSelectedVariables() {
+  updateCurveProgress = null;
   if (!simulationResult || selectedVariables.size === 0) {
     $("plot-label").replaceChildren();
     $("plot").replaceChildren();
@@ -1976,10 +2033,10 @@ function drawSelectedVariables() {
       color: variableColors.get(index),
       min: Math.min(...values),
       max: Math.max(...values),
-      points: times.map((time, i) => [time, values[i]])
+      values
     };
   });
-  drawPlot(series);
+  drawPlot(series, times);
 }
 
 function updateReplayControls() {
@@ -2008,7 +2065,7 @@ function pauseReplay() {
 
 function redrawReplay() {
   updateReplayControls();
-  if (simulationResult) drawSelectedVariables();
+  updateCurveProgress?.();
 }
 
 $("replay-play").addEventListener("click", () => {
@@ -2046,6 +2103,9 @@ $("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 
 function showResults(result) {
   simulationResult = result;
+  $("workspace-search").value = "";
+  $("workspace-search").disabled = false;
+  $("workspace-table-wrap").scrollTop = 0;
   selectedVariables = new Set();
   variableColors.clear();
   replayTime = result.columns[result.timeIndex].at(-1);
@@ -2088,17 +2148,20 @@ function showResults(result) {
     const unitCell = document.createElement("td");
     const metadata = variableQuantity(name);
     unitCell.textContent = metadata ? metadata.unit : "—";
+    unitCell.title = metadata ? metadata.quantity + "（" + metadata.unit + "）" : "未知單位";
+    const part = model.components.find(item => item.id === name.replace(/^der\(/,"").split(".")[0]);
+    row.dataset.search = [name, definitions[part?.type]?.name, metadata?.quantity, metadata?.unit].join(" ").toLowerCase();
     row.append(nameCell, valueCell, unitCell); body.append(row);
   });
   $("workspace-count").textContent = String(result.names.length);
   $("workspace-empty").hidden = true;
   document.querySelectorAll(".workspace-sort").forEach(button => { button.disabled = false; });
   sortWorkspace();
-  syncVariableSelection();
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
   const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);
+  else syncVariableSelection();
   $("result-state").textContent = "模擬完成";
 }
 
@@ -2630,7 +2693,7 @@ document.addEventListener("keydown", event => {
     $("simulation-settings-toggle").focus();
     return;
   }
-  if ((event.key === "Delete" || event.key === "Backspace") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+  if (canvasActive && !editable && (event.key === "Delete" || event.key === "Backspace")) {
     event.preventDefault(); removeSelected();
   }
   if (event.key === "Escape") { pending = null; $("wire-hint").textContent = "就緒"; render(); }
@@ -2992,7 +3055,7 @@ $("stop-time").addEventListener("change", event => {
   if (!event.target.value || !Number.isFinite(value) || value <= 0 || value > 1e6) {
     notify("結束時間必須大於 0 且不超過 1000000 秒。", true); event.target.value = model.stopTime; return;
   }
-  model.stopTime = value; invalidate();
+  if (model.stopTime !== value) { model.stopTime = value; invalidate(); }
 });
 $("simulate").addEventListener("click", async () => {
   if (simulationController) return;

@@ -86,6 +86,8 @@
 .simulation-settings-field span { color: #626262; font-size: 12px; }
 .simulation-settings-panel p { margin-top: 10px; color: #656565; font-size: 11px; line-height: 1.5; }
 .workspace-panel { border-top: 1px solid #edf0f5; margin-top: 24px; padding-top: 18px; min-height: 220px; }
+#workspace-search { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid #c5cbd1; border-radius: 5px; font: inherit; color: inherit; }
+#workspace-search:focus { outline: 2px solid #0078d4; outline-offset: 1px; }
 .workspace-title { display: flex; align-items: center; justify-content: space-between; }
 .workspace-table-wrap { max-height: 300px; overflow: auto; margin-top: 12px; border: 1px solid #edf0f5; border-radius: 7px; }
 .workspace-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11px; }
@@ -192,7 +194,7 @@
 .plotting-panel .plot-empty { padding-top: 120px; }
 .plotting-panel #plot-area { padding-top: 30px; }
 .plotting-panel #plot { height: 310px; margin-top: 0; display: block; }
-.plot-legend { display: flex; flex-wrap: wrap; gap: 7px 14px; margin-bottom: 12px; color: #526174; font-size: 12px; }
+.plot-legend { max-height: 22vh; overflow: auto; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 7px 14px; margin-bottom: 12px; color: #526174; font-size: 12px; }
 .plot-series { display: inline-flex; align-items: center; gap: 5px; }
 .plot-series-swatch { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
 .plot-chart { display: flex; gap: 8px; min-width: 0; }

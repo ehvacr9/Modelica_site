@@ -303,6 +303,51 @@ document.getElementById("app").addEventListener("load", async event => {
     app.eval("variableSort = null");
   });
 
+  test("System2 filters by unit and component, preserving hidden selections and replay", () => {
+    app.loadSystem2();
+    const names = ["time","vol.T","fan.P","fan.m_flow","cooCoi.port_b2.p","weaBus.HGloHor",
+      "hex.CMin_flow","cooCoi.sta_a1.T","der(senTemSupAir.T)","fan.VMachine_flow","vol.unknown"];
+    app.showResults({names,timeIndex:0,columns:names.map((_,i)=>[i,i+1])});
+    $("tab-plotting").click();
+    const rows = [...$("workspace-variables").rows];
+    assert(rows.map(row=>row.cells[2].textContent).join("|") === "s|K|W|kg/s|Pa|W/m²|W/K|K|K/s|m³/s|—",
+      "流體、氣象及導數單位應符合模型定義");
+    const legend = $("plot-label").firstChild;
+    input("replay-progress","3500");
+    assert($("plot-label").firstChild === legend, "重播不需重建圖例");
+    input("workspace-search","風機 kg/s");
+    assert(rows.filter(row=>!row.hidden).length === 1 && !rows[3].hidden, "應支援元件及單位複合搜尋");
+    $("select-all-variables").click();
+    assert(rows[1].querySelector("input").checked && rows[3].querySelector("input").checked &&
+      $("replay-progress").value === "3500", "搜尋全選不得更改隱藏曲線及時間");
+    $("select-all-variables").click();
+    input("workspace-search","missing");
+    assert(!$("workspace-empty").hidden && $("select-all-variables").disabled, "查無結果應停用全選");
+    input("workspace-search","");
+    assert($("workspace-count").textContent === String(names.length) &&
+      rows[1].querySelector("input").checked && !rows[3].querySelector("input").checked, "清除搜尋應保留勾選");
+    app.loadSystem1();
+  });
+
+  test("dragging changes geometry only and result view blocks hidden canvas deletion", () => {
+    $("tab-modeling").click();
+    $("tab-model-view").click();
+    app.loadSystem1();
+    app.showResults({names:["time","vol.T"], timeIndex:0, columns:[[0,1],[293,294]]});
+    const node = doc.querySelector('.node[data-component-id="vol"]');
+    const before = app.eval('model.components.find(p=>p.id==="vol").x');
+    node.setPointerCapture = () => {};
+    for (const type of ["pointerdown","pointermove","pointerup"])
+      node.dispatchEvent(new app.PointerEvent(type,{bubbles:true,button:0,pointerId:8,clientX:type==="pointerdown"?0:96}));
+    assert(app.eval('model.components.find(p=>p.id==="vol").x') !== before &&
+      $("result-state").textContent === "模擬完成", "拖動元件不應清除結果");
+    $("tab-plotting").click();
+    doc.dispatchEvent(new app.KeyboardEvent("keydown",{key:"Delete",bubbles:true}));
+    assert(app.eval('model.components.some(p=>p.id==="vol")') && !$("replay-play").disabled,
+      "結果頁不可刪除隱藏畫布上的元件");
+    app.loadSystem1();
+  });
+
   const waitForSimulation = async () => {
     for (let i = 0; i < 100 && $("simulate").disabled; i++)
       await new Promise(resolve => setTimeout(resolve, 10));
