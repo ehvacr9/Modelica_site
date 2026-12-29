@@ -1180,21 +1180,15 @@ document.getElementById("app").addEventListener("load", async event => {
     }
   });
 
-  test("component symbols retain their proportions through rotation", () => {
-    const cases = [
-      ["waterSource", ".icon-control", 1], ["waterSink", ".icon-dark", 1],
-      ["airFan", ".icon-fan", 1], ["mixingVolume", ".icon-dark", 1],
-      ["fixedTemperature", ".icon-temperature", 72 / 64],
-      ["prescribedTemperature", ".icon-temperature", 72 / 64],
-      ["heatRecovery", ".icon-exchanger", 72 / 58], ["coolingCoil", ".icon-exchanger", 72 / 58]
-    ];
-    for (const [type, selector, aspect] of cases) for (const rotation of [0, 90, 180, 270]) {
+  test("all component symbols fill the same centered 72 × 72 area through rotation", () => {
+    for (const type of Object.keys(app.eval("definitions"))) for (const rotation of [0, 90, 180, 270]) {
       const svg = app.symbol(type, rotation);
       $("component-library").append(svg);
       try {
         const matrix = svg.querySelector("g").transform.baseVal.consolidate().matrix;
-        const bounds = svg.querySelector(selector).getBBox();
-        assert(Math.abs(bounds.width / bounds.height - aspect) < 0.01 &&
+        const bounds = svg.getBBox();
+        assert(Math.abs(bounds.x - 24) < 0.01 && Math.abs(bounds.y) < 0.01 &&
+          Math.abs(bounds.width - 72) < 0.01 && Math.abs(bounds.height - 72) < 0.01 &&
           Math.abs(Math.hypot(matrix.a, matrix.b) - 1) < 0.001 &&
           Math.abs(Math.hypot(matrix.c, matrix.d) - 1) < 0.001 &&
           Math.abs(matrix.a * matrix.c + matrix.b * matrix.d) < 0.001,

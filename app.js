@@ -258,36 +258,39 @@ function symbol(type, rotation = 0) {
   }
   const group = document.createElementNS(ns, "g");
   group.setAttribute("transform", `translate(60 36) rotate(${symbolRotation}) translate(-60 -36)`);
+  // Shared 72 × 72 drawing area centered on the routing origin (60, 36).
+  const square = "M 24 0 H 96 V 72 H 24 Z";
+  const roundedSquare = "M 28 0 H 92 Q 96 0 96 4 V 68 Q 96 72 92 72 H 28 Q 24 72 24 68 V 4 Q 24 0 28 0 Z";
   const shapes = {
     fixedTemperature: [
-      {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-temperature"},
+      {d: square, className: "icon-temperature"},
       {d: "M 42 46 V 59 M 42 52 L 51 46 M 42 52 L 51 59", className: "icon-detail"},
       {d: "M 24 36 H 80 M 76 29 L 85 36 L 76 43 M 85 36 H 96", className: "icon-flow"}
     ],
     thermalConductor: [
-      {d: "M 24 12 H 96 V 60 H 24 Z", className: "icon-conductor"},
-      {d: "M 24 12 V 60 M 96 12 V 60", className: "icon-detail"}
+      {d: square, className: "icon-conductor"},
+      {d: "M 24 0 V 72 M 96 0 V 72", className: "icon-detail"}
     ],
     mixingVolume: [
       {d: "M 24 36 C 24 12 39 0 60 0 C 78 0 93 9 96 18 V 54 C 93 63 78 72 60 72 C 39 72 24 60 24 36 Z", className: "icon-dark"},
       {d: "M 30 40.5 C 39 31.5 49.5 49.5 60 40.5 S 81 31.5 90 40.5", className: "icon-light-line"}
     ],
     fixedHeatFlow: [
-      {d: "M 24 24 H 72 M 24 48 H 72", className: "icon-flow"},
-      {d: "M 66 17 L 78 24 L 66 31 Z M 66 41 L 78 48 L 66 55 Z M 82 14 H 96 V 58 H 82 Z", className: "icon-terminal"}
+      {d: "M 24 18 H 72 M 24 54 H 72", className: "icon-flow"},
+      {d: "M 64 10 L 78 18 L 64 26 Z M 64 46 L 78 54 L 64 62 Z M 82 0 H 96 V 72 H 82 Z", className: "icon-terminal"}
     ],
     prescribedTemperature: [
-      {d: "M 24 4 H 96 V 68 H 24 Z", className: "icon-temperature"},
+      {d: square, className: "icon-temperature"},
       {d: "M 44 24 V 48 M 44 36 L 56 24 M 44 36 L 56 48", className: "icon-detail"}
     ],
     realConstant: [
-      {d: "M 24 8 H 96 V 64 H 24 Z", className: "icon-control"},
+      {d: square, className: "icon-control"},
       {d: "M 38 48 V 20 M 38 48 H 82 M 44 30 H 76", className: "icon-control-line"}
     ],
     temperatureSensor: [
       {d: "M 24 36 H 96", className: "icon-pipe"},
-      {d: "M 54 0 H 66 V 37 A 9 9 0 1 1 54 37 Z", className: "icon-sensor"},
-      {d: "M 44 20 H 51 M 44 27 H 51", className: "icon-detail"}
+      {d: "M 54 0 H 66 V 54 A 10 10 0 1 1 54 54 Z", className: "icon-sensor"},
+      {d: "M 44 12 H 51 M 44 20 H 51 M 44 28 H 51", className: "icon-detail"}
     ],
     airFan: [
       {d:"M 24 29 H 96 V 43 H 24 Z",className:"icon-pipe-body"},
@@ -295,15 +298,15 @@ function symbol(type, rotation = 0) {
       {d:"M 50 19 L 76 36 L 50 53 Z",className:"icon-white"}
     ],
     heatRecovery: [
-      {d:"M 24 7 H 96 V 65 H 24 Z",className:"icon-exchanger"},
+      {d:square,className:"icon-exchanger"},
       {d:"M 24 24 H 96 M 24 48 H 96",className:"icon-light-line"},
       {d:"M 45 20 L 51 24 L 45 28 M 75 44 L 69 48 L 75 52",className:"icon-light-line"}
     ],
     coolingCoil: [
-      {d:"M 24 7 H 96 V 65 H 24 Z",className:"icon-exchanger"},
+      {d:square,className:"icon-exchanger"},
       {d:"M 24 24 H 96",className:"icon-cold-line"},
       {d:"M 24 48 H 96",className:"icon-air-line"},
-      {d:"M 38 12 V 60 M 60 12 V 60 M 82 12 V 60",className:"icon-light-line"},
+      {d:"M 38 6 V 66 M 60 6 V 66 M 82 6 V 66",className:"icon-light-line"},
       {d:"M 45 20 L 51 24 L 45 28",className:"icon-cold-line"},
       {d:"M 75 44 L 69 48 L 75 52",className:"icon-air-line"}
     ],
@@ -320,20 +323,20 @@ function symbol(type, rotation = 0) {
       {d:"M 48 24 V 48 M 48 30 H 64 Q 70 30 70 36 Q 70 42 64 42 H 48",className:"icon-light-line"}
     ],
     weatherReader: [
-      {d:"M 24 7 H 96 V 65 H 24 Z",className:"icon-weather"},
+      {d:square,className:"icon-weather"},
       {d:"M 35 23 A 10 10 0 1 0 55 23 A 10 10 0 1 0 35 23 Z",className:"icon-sun"},
       {d:"M 36 48 Q 27 47 30 38 Q 32 31 42 33 Q 48 22 60 28 Q 68 25 74 33 Q 87 32 88 41 Q 88 48 79 48 Z",className:"icon-cloud"}
     ],
     weatherBus: [
-      {d:"M 24 36 L 28 20 H 92 L 96 36 L 92 52 H 28 Z",className:"icon-bus"},
-      {d:"M 35 29 H 37 M 59 29 H 61 M 83 29 H 85 M 47 42 H 49 M 71 42 H 73",className:"icon-bus-dots"}
+      {d:"M 24 36 L 33 0 H 87 L 96 36 L 87 72 H 33 Z",className:"icon-bus"},
+      {d:"M 39 23 H 41 M 59 23 H 61 M 79 23 H 81 M 49 49 H 51 M 69 49 H 71",className:"icon-bus-dots"}
     ],
     medium: [
-      {d: "M 32 5 H 88 Q 92 5 92 9 V 63 Q 92 67 88 67 H 32 Q 28 67 28 63 V 9 Q 28 5 32 5 Z", className: "icon-medium-background"},
+      {d: roundedSquare, className: "icon-medium-background"},
       {d: "M 36 20 A 5 5 0 1 0 46 20 A 5 5 0 1 0 36 20 Z M 56 15 A 5 5 0 1 0 66 15 A 5 5 0 1 0 56 15 Z M 76 25 A 5 5 0 1 0 86 25 A 5 5 0 1 0 76 25 Z M 53 34 A 5 5 0 1 0 63 34 A 5 5 0 1 0 53 34 Z M 34 48 A 5 5 0 1 0 44 48 A 5 5 0 1 0 34 48 Z M 55 54 A 5 5 0 1 0 65 54 A 5 5 0 1 0 55 54 Z M 75 49 A 5 5 0 1 0 85 49 A 5 5 0 1 0 75 49 Z", className: "icon-medium-atom"}
     ],
     waterMedium: [
-      {d: "M 32 5 H 88 Q 92 5 92 9 V 63 Q 92 67 88 67 H 32 Q 28 67 28 63 V 9 Q 28 5 32 5 Z", className: "icon-medium-background"},
+      {d: roundedSquare, className: "icon-medium-background"},
       {d: "M 55 36 L 75 20 M 55 36 L 75 52", className: "icon-medium-bond"},
       {d: "M 35 36 A 16 16 0 1 0 67 36 A 16 16 0 1 0 35 36 Z", className: "icon-medium-dark-atom"},
       {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
