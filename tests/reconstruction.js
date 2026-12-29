@@ -624,6 +624,30 @@ document.getElementById("app").addEventListener("load", async event => {
       "室外邊界應能設定第三個端口");
   });
 
+  function checkRoomPhysics(result, heat) {
+    const series = name => result.columns[result.names.indexOf(name)];
+    const time = series("time"), room = series("vol.T");
+    // Sealed System1: 180 m³ of moist air at 1.2 kg/m³, 1% water, mSenFac=3.
+    const capacity = 180 * 1.2 * 3 * (0.99 * 1006 + 0.01 * 1860);
+    const conductance = 10000 / 30, equilibrium = 263.15 + heat / conductance;
+    assert(time[0] === 0 && time.at(-1) === 10800 && time.length >= 501, "System1 時間範圍不完整");
+    for (const [i,t] of time.entries()) {
+      const exact = equilibrium + (293.15 - equilibrium) * Math.exp(-conductance*t/capacity);
+      assert(Math.abs(room[i] - exact) < 0.002, "System1 熱平衡解析解不符，時間 " + t);
+    }
+  }
+
+  function checkSystemFlows(result, air, water) {
+    const final = name => result.columns[result.names.indexOf(name)].at(-1);
+    assert(final("time") === 10800 && result.columns[result.timeIndex].length >= 501, "System2 時間範圍不完整");
+    assert(Math.abs(final("fan.m_flow") - air) < 1e-6 &&
+      Math.abs(final("cooCoi.m2_flow") - air) < 1e-6, "風機或盤管空氣流率不符");
+    // Some builds eliminate the constant water flow from CSV. Recover it at steady state.
+    const dh = final("cooCoi.port_b1.h_outflow") - final("souWat.ports[1].h_outflow");
+    assert(Math.abs(final("cooCoi.Q1_flow") / dh - water) < 1e-5, "盤管水側流率不符");
+    assert(Math.abs(final("cooCoi.Q1_flow") + final("cooCoi.Q2_flow")) < 1e-5, "盤管兩側熱量不平衡");
+  }
+
   let failures = 0;
   for (const [name, run] of tests) {
     try { await run(); output.textContent += `PASS ${name}\n`; }
@@ -660,6 +684,7 @@ document.getElementById("app").addEventListener("load", async event => {
           }
         }
         if (example === "System1") {
+          checkRoomPhysics(first, 1000);
           const volumeModel = structuredClone(expected);
           volumeModel.parameters = {V:180};
           volumeModel.components.find(part => part.id === "vol").value = "V";
@@ -681,6 +706,7 @@ document.getElementById("app").addEventListener("load", async event => {
           const result = await engine.simulate(parameterModel, stage => {
             output.dataset.simulationStatus = `室內熱增益參數: ${stage}`;
           });
+          checkRoomPhysics(result, 1500);
           const roomIndex = first.names.indexOf("vol.T"), changedIndex = result.names.indexOf("vol.T");
           assert(roomIndex >= 0 && changedIndex >= 0, "缺少房間溫度結果");
           const before = first.columns[roomIndex], after = result.columns[changedIndex];
@@ -711,6 +737,27 @@ document.getElementById("app").addEventListener("load", async event => {
           assert(Math.abs(fanFlow[fanFlow.length - 1] - base.parameters.mA_flow_nominal) < 1e-8,
             "風機穩定後流率未等於綁定的設定值");
           output.textContent += "PASS 額定空氣流率參數: OpenModelica 模擬結果一致\n";
+          checkSystemFlows(first, base.parameters.mA_flow_nominal, base.parameters.mWat_flow_nominal);
+          const edited = structuredClone(base);
+          edited.parameters = {mA_flow_nominal:"0.35*2", mWat_flow_nominal:"0.2+0.2"};
+          const changed = await engine.simulate(edited, log);
+          checkSystemFlows(changed, 0.7, 0.4);
+          const direct = structuredClone(edited);
+          for (const part of direct.components) for (const key of ["value","mFlow","waterFlow"]) {
+            if (part[key] === "mA_flow_nominal") part[key] = 0.7;
+            if (part[key] === "mWat_flow_nominal") part[key] = 0.4;
+          }
+          delete direct.parameters;
+          const numeric = await engine.simulate(direct, log);
+          for (const name of ["time","vol.T","senTemSupAir.T","fan.m_flow","cooCoi.Q2_flow"]) {
+            const a = changed.columns[changed.names.indexOf(name)], b = numeric.columns[numeric.names.indexOf(name)];
+            assert(a.length === b.length && a.every((v,i) => Math.abs(v-b[i]) < 1e-6*(1+Math.abs(v))),
+              name + " 修改後的參數與直接輸入結果不符");
+          }
+          const override = structuredClone(base);
+          override.components.find(part => part.id === "mAir_flow").value = 0.35;
+          checkSystemFlows(await engine.simulate(override, log), 0.35, base.parameters.mWat_flow_nominal);
+          output.textContent += "PASS 空氣與冷水流率修改、直接輸入與獨立控制\n";
           const inputModel = structuredClone(base);
           inputModel.components.find(part => part.id === "MediumW").mediumClass =
             "Buildings.Media.Specialized.Water.TemperatureDependentDensity";
