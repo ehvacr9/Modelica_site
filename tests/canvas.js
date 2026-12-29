@@ -444,6 +444,45 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
+  test("example labels clear symbols, other labels and wire segments", () => {
+    for (const show of [false,true]) for (const load of [app.loadSystem1, app.loadSystem2]) {
+      $("toggle-port-names").checked = show;
+      $("toggle-port-names").dispatchEvent(new app.Event("change"));
+      load();
+      const data = app.eval("model"), router = app.eval("WireRouter").create(data.components,data.wires);
+      const boxes = data.components.map(p => [p.x+24,p.y,p.x+96,p.y+72,p.id]);
+      data.wires.forEach((wire,i) => {
+        const route = router.route(i);
+        for (let j=1; j<route.length; j++) {
+          const a = route[j-1], b = route[j];
+          boxes.push([Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x),Math.max(a.y,b.y),wire.from.id+"→"+wire.to.id]);
+        }
+      });
+      if (show) {
+        const origin = $("canvas-world").getBoundingClientRect(), scale = app.eval("view.scale");
+        for (const port of doc.querySelectorAll(".node .port-name")) {
+          const rect = port.getBoundingClientRect();
+          const left = (rect.left-origin.left)/scale, top = (rect.top-origin.top)/scale;
+          const right = left+rect.width/scale, bottom = top+rect.height/scale;
+          for (const [x,y,r,b,id] of boxes)
+            assert(x>=right+2 || y>=bottom+2 || r<=left-2 || b<=top-2, port.parentNode.title+" 與 "+id+" 重疊");
+          boxes.push([left,top,right,bottom,port.parentNode.title]);
+        }
+      }
+      for (const p of data.components) {
+        const label = doc.querySelector('[data-component-id="'+p.id+'"] .node-label');
+        const left = p.x+label.offsetLeft-label.offsetWidth/2, top = p.y+label.offsetTop;
+        const right = left+label.offsetWidth, bottom = top+label.offsetHeight;
+        assert(label.offsetWidth > 0, "標籤未顯示");
+        for (const [x,y,r,b,id] of boxes)
+          assert(x>=right+3 || y>=bottom+3 || r<=left-3 || b<=top-3, p.id+" 標籤與 "+id+" 重疊");
+        boxes.push([left,top,right,bottom,p.id]);
+      }
+    }
+    $("toggle-port-names").click();
+    app.loadSystem1();
+  });
+
   test("System2 previews and loads an editable complete model", () => {
     const before = app.eval("JSON.stringify(model)");
     const confirm = app.confirm;

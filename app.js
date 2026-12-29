@@ -139,7 +139,14 @@ function clearResults() {
   $("workspace-count").textContent = "0";
 }
 
-function activateTab(tabId, choices) {
+function activateTab(tabId, choices, discard = false) {
+  if (choices === primaryTabs) {
+    if (tabId === "model-parameters") {
+      if (!$("parameters").hidden) return true;
+      openParameters();
+    } else if (!discard && !$("parameters").hidden && !applyParameters()) return false;
+    document.querySelector(".layout").classList.toggle("editing-parameters", tabId === "model-parameters");
+  }
   for (const [id, panel] of choices) {
     const active = id === tabId;
     $(id).classList.toggle("active", active);
@@ -156,9 +163,11 @@ function activateTab(tabId, choices) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
     if (tabId === "tab-code-view") updateCode();
   }
+  if ((tabId === "tab-modeling" || tabId === "tab-model-view") && !$("model-view").hidden) drawWires();
+  return true;
 }
 
-const primaryTabs = [["tab-modeling", "modeling"], ["tab-plotting", "plotting"]];
+const primaryTabs = [["model-parameters", "parameters"], ["tab-modeling", "modeling"], ["tab-plotting", "plotting"]];
 const viewTabs = [["tab-model-view", "model-view"], ["tab-code-view", "code-view"]];
 function wireTabs(choices) {
   for (const [id] of choices) {
@@ -169,8 +178,7 @@ function wireTabs(choices) {
       const index = choices.findIndex(([name]) => name === id);
       const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 :
         (index + (event.key === "ArrowRight" ? 1 : -1) + choices.length) % choices.length;
-      activateTab(choices[next][0], choices);
-      $(choices[next][0]).focus();
+      if (activateTab(choices[next][0], choices)) $(choices[next][0]).focus();
     });
   }
 }
@@ -214,7 +222,7 @@ function nodeSizes() {
   return Object.fromEntries([...$("canvas-world").querySelectorAll(".node")].map(node => {
     const label = node.querySelector(".node-label");
     return [node.dataset.componentId, {width: node.offsetWidth, height: node.offsetHeight,
-      label: {width: label.offsetWidth, height: label.offsetHeight}}];
+      label: {width: label.offsetWidth, height: label.offsetHeight, x: label.offsetLeft, y: label.offsetTop}}];
   }));
 }
 
@@ -354,6 +362,67 @@ function symbol(type, rotation = 0) {
   return svg;
 }
 
+// Work in unscaled canvas coordinates so zooming never changes label placement.
+function placeLabels(routes) {
+  const showPorts = $("toggle-port-names").checked;
+  if ((!showPorts && !$("toggle-component-names").checked) || !$("canvas").clientWidth) return;
+  const obstacles = model.components.map(p => [p.x + 24, p.y, p.x + 96, p.y + 72]);
+  for (const route of routes) {
+    if (!route) continue;
+    for (let i = 1; i < route.length; i++) {
+      const a = route[i-1], b = route[i];
+      obstacles.push([Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x),Math.max(a.y,b.y)]);
+    }
+  }
+  const parts = new Map(model.components.map(p => [p.id,p]));
+  const nodes = [...$("canvas-world").querySelectorAll(".node")];
+  const ports = showPorts ? nodes.flatMap(node => {
+    const part = parts.get(node.dataset.componentId);
+    return [...node.querySelectorAll(".port-name")].map(label => {
+      const pos = WireRouter.port(part, label.dataset.port);
+      return {label, pos, w:label.offsetWidth, h:label.offsetHeight};
+    });
+  }) : [];
+  const entries = nodes.map(node => {
+    const label = node.querySelector(".node-label");
+    return {part:parts.get(node.dataset.componentId), label, w:label.offsetWidth, h:label.offsetHeight};
+  });
+  function choose(x0, y0, w, h, offsets) {
+    let best, score = Infinity;
+    for (const [dx,dy] of offsets) {
+      const x = x0 + dx - w/2, y = y0 + dy;
+      let hits = 0;
+      for (const [left,top,right,bottom] of obstacles) {
+        if (left < x+w+5 && right > x-5 && top < y+h+5 && bottom > y-5) hits++;
+      }
+      if (hits < score) { best = {dx,dy,box:[x,y,x+w,y+h]}; score = hits; }
+      if (!hits) break;
+    }
+    obstacles.push(best.box);
+    return best;
+  }
+  for (const {label,pos,w,h} of ports) {
+    const offsets = [];
+    for (const gap of [8, 22, 38]) for (const side of [-1,1]) {
+      const x = pos.dx ? pos.dx * (w/2 + gap) : side * (w/2 + 8);
+      const y = pos.dy ? pos.dy * (h/2 + gap) : side * (h/2 + 7);
+      offsets.push([x,y-h/2]);
+    }
+    const best = choose(pos.x, pos.y, w, h, offsets);
+    label.style.left = "calc(50% + " + best.dx + "px)";
+    label.style.top = "calc(50% + " + best.dy + "px)";
+  }
+  for (const {part,label,w,h} of entries) {
+    if (!part || !w) continue;
+    const offsets = [[0,78],[0,-h-6],[0,96],[0,-h-24]];
+    for (const shift of [w/2+10,-w/2-10]) offsets.push([shift,78],[shift,-h-6]);
+    for (const shift of [w/2+48,-w/2-48]) offsets.push([shift,36-h/2]);
+    const best = choose(part.x+60, part.y, w, h, offsets);
+    label.style.left = (60 + best.dx) + "px";
+    label.style.top = best.dy + "px";
+  }
+}
+
 function drawWires() {
   const svg = $("wires");
   svg.replaceChildren();
@@ -368,6 +437,7 @@ function drawWires() {
       adjusted.push(`${wire.from.id}.${wire.from.port} ↔ ${wire.to.id}.${wire.to.port}`);
     return route;
   });
+  placeLabels(routes);
   const geometry = WireRouter.crossings(model.wires, routes);
   const ns = "http://www.w3.org/2000/svg";
   for (const [type, usedBy] of [
@@ -817,10 +887,8 @@ function makeNode(item) {
     button.title = fullName;
     button.setAttribute("aria-label", `連接 ${fullName}`);
     const label = document.createElement("span");
-    const dx = position.x - (item.x + 60), dy = position.y - (item.y + 36);
-    label.className = `port-name ${Math.abs(dx) >= Math.abs(dy) ?
-      dx < 0 ? "port-name-left" : "port-name-right" :
-      dy < 0 ? "port-name-top" : "port-name-bottom"}`;
+    label.className = "port-name";
+    label.dataset.port = port;
     label.textContent = connector || item.id;
     button.append(label);
     button.addEventListener("pointerdown", event => event.stopPropagation());
@@ -902,7 +970,84 @@ function parameterInputValue(text) {
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
+function attachParameterPicker(input, item, field) {
+  const menu = $("parameter-picker");
+  input.autocomplete = "off";
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-controls", menu.id);
+  let active = -1;
+  function close() {
+    active = -1;
+    menu.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  function show() {
+    close();
+    menu.replaceChildren();
+    const names = new Set(Object.keys(model.parameters || {}));
+    for (const [name,type,key] of [["V","mixingVolume","value"],["mA_flow_nominal","mixingVolume","mFlow"],["QRooInt_flow","fixedHeatFlow","value"]]) {
+      if (item.type !== type || field !== key) names.add(name);
+    }
+    for (const name of names) {
+      let value;
+      try {
+        value = CircuitEngine.evaluateParameter(model,name);
+        if (!Object.hasOwn(model.parameters || {}, name)) {
+          const trial = {...model, components:model.components.map(part => part === item ? {...part,[field]:name} : part)};
+          CircuitEngine.evaluateParameter(trial,name);
+        }
+      } catch { continue; }
+      const option = document.createElement("button");
+      option.type = "button";
+      option.tabIndex = -1;
+      option.id = "parameter-option-" + name;
+      option.setAttribute("role","option");
+      const number = document.createElement("span");
+      number.textContent = displayParameter(value);
+      option.append(name, number);
+      option.onpointerdown = event => event.preventDefault();
+      option.onclick = () => {
+        close();
+        input.value = name;
+        input.dispatchEvent(new Event("change", {bubbles:true}));
+      };
+      menu.append(option);
+    }
+    if (!menu.childElementCount) return;
+    const rect = input.getBoundingClientRect();
+    const width = Math.min(innerWidth - 16, Math.max(rect.width, 245));
+    menu.style.width = width + "px";
+    menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + "px";
+    menu.hidden = false;
+    menu.style.top = (rect.bottom + menu.offsetHeight + 8 < innerHeight ? rect.bottom + 4 :
+      Math.max(4, rect.top - menu.offsetHeight - 4)) + "px";
+    input.setAttribute("aria-expanded","true");
+  }
+  input.setAttribute("aria-expanded","false");
+  input.addEventListener("focus", show);
+  input.addEventListener("click", () => { if (menu.hidden) show(); });
+  input.addEventListener("blur", close);
+  input.addEventListener("input", close);
+  input.addEventListener("keydown", event => {
+    if (event.key === "Escape") { close(); event.stopPropagation(); return; }
+    if (event.key === "Enter" && active >= 0) {
+      event.preventDefault(); menu.children[active].click(); return;
+    }
+    if (!["ArrowDown","ArrowUp"].includes(event.key)) return;
+    if (menu.hidden) show();
+    const count = menu.childElementCount;
+    if (!count) return;
+    event.preventDefault();
+    active = event.key === "ArrowDown" ? (active + 1) % count : active <= 0 ? count - 1 : active - 1;
+    [...menu.children].forEach((option,i) => option.setAttribute("aria-selected",String(i === active)));
+    input.setAttribute("aria-activedescendant",menu.children[active].id);
+    menu.children[active].scrollIntoView({block:"nearest"});
+  });
+}
+
 function bindNumber(input, item, field, valid, message, optional = false) {
+  attachParameterPicker(input, item, field);
   input.dataset.field = field;
   const update = event => {
     const empty = input.value.trim() === "", value = parameterInputValue(input.value);
@@ -950,6 +1095,7 @@ function bindNumber(input, item, field, valid, message, optional = false) {
 }
 
 function renderProperties() {
+  $("parameter-picker").hidden = true;
   const container = $("properties");
   container.replaceChildren();
   const item = model.components.find(part => part.id === selected);
@@ -1400,7 +1546,7 @@ function loadSystem1() {
   const sample = {
     diagramVersion: 2,
     components: [
-      {id: "MediumA", type: "medium", pDefault: 101325, tDefault: 293.15, xWater: 0.01, x: 480, y: 0},
+      {id: "MediumA", type: "medium", pDefault: 101325, tDefault: 293.15, xWater: 0.01, x: 480, y: -48},
       {id: "TOut", type: "fixedTemperature", value: 263.15, rotation: 90, x: 0, y: 120},
       {id: "theCon", type: "thermalConductor", value: 10000 / 30, rotation: 270, x: 240, y: 120},
       {id: "vol", type: "mixingVolume", value: 180, rotation: 270, x: 480, y: 120},
@@ -1409,7 +1555,7 @@ function loadSystem1() {
     wires: [
       {from: {id: "TOut", port: "p"}, to: {id: "theCon", port: "p"}},
       {from: {id: "theCon", port: "n"}, to: {id: "vol", port: "p"}},
-      {from: {id: "preHea", port: "p"}, to: {id: "vol", port: "p"}, branch: {parent: 1, fraction: 0.75}}
+      {from: {id: "preHea", port: "p"}, to: {id: "vol", port: "p"}, branch: {parent: 1, fraction: 0.5}}
     ],
     stopTime: 10800
   };
@@ -1458,25 +1604,25 @@ function system2Model(shared = true) {
       component("preHea", "fixedHeatFlow", 960, -168, {value:1000, rotation:180}),
       component("out", "outside", 0, 360, {rotation:90}),
       component("hex", "heatRecovery", 240, 360, {value:system2AirFlow, effectiveness:0.8}),
-      component("senTemHXOut", "temperatureSensor", 480, 360, {value:system2AirFlow}),
+      component("senTemHXOut", "temperatureSensor", 480, 348, {value:system2AirFlow}),
       component("cooCoi", "coolingCoil", 720, 360, {value:system2AirFlow, waterFlow:system2WaterFlow,
         coolingCapacity:system2CoilLoad, waterTemperature:285.15, airTemperature:298.35, airHumidity:0.0135, rotation:90}),
-      component("senTemSupAir", "temperatureSensor", 960, 360, {value:system2AirFlow}),
-      component("fan", "airFan", 1200, 360, {value:system2AirFlow}),
-      component("souWat", "waterSource", 720, 720, {value:285.15}),
-      component("sinWat", "waterSink", 480, 600),
-      component("mAir_flow", "realConstant", 1200, 168, {value:system2AirFlow, rotation:180}),
-      component("mWat_flow", "realConstant", 480, 960, {value:system2WaterFlow, rotation:0})
+      component("senTemSupAir", "temperatureSensor", 960, 348, {value:system2AirFlow}),
+      component("fan", "airFan", 1200, 348, {value:system2AirFlow}),
+      component("souWat", "waterSource", 720, 696, {value:285.15}),
+      component("sinWat", "waterSink", 480, 528),
+      component("mAir_flow", "realConstant", 1200, 204, {value:system2AirFlow, rotation:180}),
+      component("mWat_flow", "realConstant", 240, 696, {value:system2WaterFlow, rotation:90})
     ],
     wires: [
       wire("weaDat","p","weaBus","p"),
       {...wire("out","signal","weaDat","p"), branch:{parent:0,fraction:0.5}},
       wire("weaBus","n","TOut","n"), wire("TOut","p","theCon","p"),
       wire("theCon","n","vol","p"),
-      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:19/62}},
+      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:21/62}},
       wire("fan","n","vol","fluid1"),
       {...wire("vol","fluid2","hex","fluid1"),
-        route:[{x:1512,y:72},{x:1512,y:84},{x:396,y:84},{x:396,y:408},{x:336,y:408}]},
+        route:[{x:1512,y:72},{x:1512,y:144},{x:396,y:144},{x:396,y:408},{x:336,y:408}]},
       wire("out","p","hex","p"), wire("out","n","hex","fluid2"),
       wire("souWat","p","cooCoi","p"),
       wire("cooCoi","n","sinWat","p"),
@@ -2013,7 +2159,7 @@ for (const [id, className, invert] of [
 ]) {
   const toggle = $(id);
   const update = () => $("canvas-world").classList.toggle(className, invert ? !toggle.checked : toggle.checked);
-  toggle.addEventListener("change", update);
+  toggle.addEventListener("change", () => { update(); drawWires(); });
   update();
 }
 
@@ -2264,7 +2410,7 @@ document.addEventListener("pointerdown", event => {
   if (menu.open && !menu.contains(event.target)) menu.open = false;
 }, true);
 document.addEventListener("keydown", event => {
-  if (simulationController) return;
+  if (simulationController || !$("parameters").hidden) return;
   const editable = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) ||
     document.activeElement.isContentEditable;
   const canvasActive = !$("modeling").hidden && !$("model-view").hidden && !document.querySelector("dialog[open]");
@@ -2448,18 +2594,61 @@ function applyQuickSettings(candidate) {
   }
 }
 
-$("model-parameters").addEventListener("click", () => {
+function addParameterRow(name = "", value = "") {
+  const row = document.createElement("div");
+  row.className = "parameter-row";
+  for (const [title, hint, initial] of [["參數名稱","例如 roomTemp",name],["數值或公式","例如 273.15 + 25",value]]) {
+    const field = document.createElement("input");
+    field.setAttribute("aria-label", title);
+    field.spellcheck = false;
+    field.placeholder = hint;
+    field.value = initial;
+    field.oninput = syncParameterText;
+    row.append(field);
+  }
+  const remove = document.createElement("button");
+  remove.textContent = "×";
+  remove.setAttribute("aria-label","刪除參數");
+  remove.onclick = () => { row.remove(); syncParameterText(); };
+  row.append(remove);
+  $("parameter-rows").append(row);
+  return row;
+}
+
+function syncParameterText() {
+  $("parameters-text").value = [...$("parameter-rows").children].map(row => {
+    const [name, value] = [...row.querySelectorAll("input")].map(field => field.value.trim());
+    return name || value ? name + "=" + value : "";
+  }).filter(Boolean).join("\n");
+}
+
+$("add-parameter").onclick = () => addParameterRow().firstChild.focus();
+$("parameters-text").oninput = () => {
+  $("parameter-rows").replaceChildren();
+  for (const line of $("parameters-text").value.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const index = line.indexOf("=");
+    if (index < 0) addParameterRow(line);
+    else addParameterRow(line.slice(0,index).trim(), line.slice(index+1).trim());
+  }
+};
+
+function openParameters() {
   showQuickSettings();
-  const custom = Object.entries(model.parameters || {}).filter(([name]) =>
-    ![...$("quick-settings").querySelectorAll("[data-flow]")].some(input => input.dataset.flow === name));
-  $("parameter-advanced").open = !$("quick-settings").childElementCount || custom.length > 0;
+  const flows = new Set([...$("quick-settings").querySelectorAll("[data-flow]")].map(input => input.dataset.flow));
+  const custom = Object.entries(model.parameters || {}).filter(([name]) => !flows.has(name));
+  $("quick-card").hidden = !$("quick-settings").childElementCount;
+  $("parameter-advanced").open = false;
+  $("parameter-rows").replaceChildren();
+  for (const [name,value] of custom) addParameterRow(name,value);
+  if (!custom.length) addParameterRow();
   $("parameters-text").value = custom.map(([name, value]) => `${name}=${value}`).join("\n");
   $("parameters-error").hidden = true;
-  $("parameters-dialog").showModal();
-});
-$("cancel-parameters").addEventListener("click", () => $("parameters-dialog").close());
-$("parameters-dialog").addEventListener("keydown", event => event.stopPropagation());
-$("save-parameters").addEventListener("click", () => {
+  $("parameters").scrollTop = 0;
+}
+$("cancel-parameters").onclick = () => activateTab("tab-modeling", primaryTabs, true);
+$("save-parameters").onclick = () => activateTab("tab-modeling",primaryTabs);
+function applyParameters() {
   try {
     const parameters = Object.create(null);
     for (const line of $("parameters-text").value.split(/\r?\n/)) {
@@ -2477,16 +2666,21 @@ $("save-parameters").addEventListener("click", () => {
           CircuitEngine.evaluateParameter(candidate, name) <= 0) throw new Error(label + "額定流率必須大於 0。");
     }
     CircuitEngine.generate(candidate);
+    if (JSON.stringify(model.components) === JSON.stringify(candidate.components) &&
+        Object.keys(parameters).length === Object.keys(model.parameters || {}).length &&
+        Object.entries(parameters).every(([name,value]) => model.parameters?.[name] === value)) return true;
     model.components = candidate.components;
     if (Object.keys(parameters).length) model.parameters = parameters;
     else delete model.parameters;
-    $("parameters-dialog").close();
     render(); invalidate();
+    return true;
   } catch (error) {
     $("parameters-error").textContent = error.message;
     $("parameters-error").hidden = false;
+    $("parameters").scrollTop = 0;
+    return false;
   }
-});
+}
 $("sample").addEventListener("click", () => $("example-dialog").showModal());
 $("close-example").addEventListener("click", () => $("example-dialog").close());
 $("example-dialog").addEventListener("keydown", event => event.stopPropagation());
@@ -2523,10 +2717,10 @@ $("stop-time").addEventListener("change", event => {
 $("simulate").addEventListener("click", async () => {
   if (simulationController) return;
   if (moduleOperation) { notify("請等待資源包下載或清除完成。", true); return; }
+  if (!activateTab("tab-modeling", primaryTabs)) return;
   const button = $("simulate"), current = revision;
   const controller = new AbortController();
   simulationController = controller;
-  activateTab("tab-modeling", primaryTabs);
   $("simulation-settings-menu").open = false;
   clearResults();
   document.querySelector("main").inert = true;
@@ -2658,6 +2852,7 @@ function downloadFile(content, type, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 $("export-model").addEventListener("click", () => {
+  if (!$("parameters").hidden && !activateTab("tab-modeling", primaryTabs)) return;
   $("export-error").hidden = true;
   $("export-dialog").showModal();
 });
@@ -2680,6 +2875,7 @@ $("confirm-export").addEventListener("click", () => {
   }
 });
 $("load").addEventListener("change", async event => {
+  if (!$("parameters").hidden && !activateTab("tab-modeling", primaryTabs)) { event.target.value = ""; return; }
   const file = event.target.files[0];
   if (!file) return;
   try {

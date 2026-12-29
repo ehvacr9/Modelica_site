@@ -63,9 +63,10 @@ const CircuitLayout = (() => {
     const bounds = parts.map(part => {
       const size = sizes[part.id] || {}, width = size.width || 120, height = size.height || 72;
       const label = size.label || {}, labelWidth = label.width || 0, labelHeight = label.height || 0;
-      return {left: Math.min(part.x, part.x + (width - labelWidth) / 2), top: part.y,
-        right: Math.max(part.x + width, part.x + (width + labelWidth) / 2),
-        bottom: part.y + height + labelHeight};
+      const center = part.x + (label.x ?? width / 2), top = part.y + (label.y ?? height);
+      return {left: Math.min(part.x, center - labelWidth / 2), top: Math.min(part.y, top),
+        right: Math.max(part.x + width, center + labelWidth / 2),
+        bottom: Math.max(part.y + height, top + labelHeight)};
     });
     const points = routes.flatMap(route => route || []);
     const minX = Math.min(...bounds.map(box => box.left), ...points.map(point => point.x));

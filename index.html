@@ -7,12 +7,12 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261229-3">
+  <link rel="stylesheet" href="./workspace.css?v=20261229-6">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
-    <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="model-parameters" class="button subtle" aria-haspopup="dialog" aria-controls="parameters-dialog">模型參數</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
+    <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label><details id="simulation-settings-menu" class="simulation-settings-menu"><summary id="simulation-settings-toggle" class="button subtle" aria-label="模擬設定" aria-controls="simulation-settings-panel" title="設定模擬結束時間">⚙</summary><div id="simulation-settings-panel" class="simulation-settings-panel" aria-labelledby="simulation-settings-heading"><h3 id="simulation-settings-heading">模擬設定</h3><label for="stop-time">結束時間</label><div class="simulation-settings-field"><input id="stop-time" type="number" min="0.000001" step="any" value="1"><span>秒</span></div><p>設定本次 OpenModelica 暫態模擬的停止時間。</p></div></details><button id="simulate" class="button primary">▶　執行模擬</button></div>
   </header>
   <main class="layout">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
@@ -33,10 +33,33 @@
     <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="調整左側元件庫寬度" aria-valuemin="180" aria-valuemax="360" aria-valuenow="180" tabindex="0"></div>
     <section class="workspace">
       <div class="primary-tabs" role="tablist" aria-label="工作區">
+        <button id="model-parameters" class="tab" role="tab" aria-selected="false" aria-controls="parameters" tabindex="-1">參數</button>
         <button id="tab-modeling" class="tab active" role="tab" aria-selected="true" aria-controls="modeling">建模</button>
         <button id="tab-plotting" class="tab" role="tab" aria-selected="false" aria-controls="plotting" tabindex="-1">結果</button>
         <span class="pill" id="result-state" role="status">尚未執行</span>
       </div>
+      <section id="parameters" role="tabpanel" aria-labelledby="model-parameters" hidden>
+        <div class="parameter-content">
+          <div class="parameter-heading"><h2>模型參數</h2>
+            <div class="module-actions"><button id="cancel-parameters" class="button subtle">放棄變更</button><button id="save-parameters" class="button primary">套用並建模</button></div>
+          </div>
+          <p class="muted">切換分頁或執行模擬時會自動套用。建模時點選數值欄位即可代入參數。</p>
+          <p id="parameters-error" role="alert" hidden></p>
+          <div class="parameter-columns">
+            <section class="parameter-card">
+              <div class="parameter-heading"><h3>自訂參數</h3><button class="button subtle" id="add-parameter">＋ 新增參數</button></div>
+              <div class="parameter-row parameter-legend"><span>名稱</span><span>數值或公式</span></div>
+              <div id="parameter-rows"></div>
+              <details id="parameter-advanced">
+                <summary>批次編輯</summary>
+                <label for="parameters-text">每行一個名稱與數值或公式，例如 eps=min(0.8, 1)</label>
+                <textarea id="parameters-text" rows="5" spellcheck="false"></textarea>
+              </details>
+            </section>
+            <section class="parameter-card" id="quick-card"><h3>常用設定</h3><div id="quick-settings"></div></section>
+          </div>
+        </div>
+      </section>
       <section id="modeling" role="tabpanel" aria-labelledby="tab-modeling">
         <div class="modeling-toolbar">
           <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="自動整理佈局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 自動整理佈局</button></div>
@@ -146,17 +169,7 @@
     <p class="muted">資源包佔用的是您裝置的瀏覽器儲存空間，不會增加開發者 GitHub 儲存庫或網站主機的容量。清除網站資料或瀏覽器回收空間後需重新下載；網站頁面本身仍需連線載入。</p>
     <div class="module-actions"><button id="download-modules" class="button success" disabled>下載資源包</button><button id="clear-modules" class="button danger" disabled>清除（釋出空間）</button><button id="close-modules" class="button subtle">關閉</button></div>
   </dialog>
-  <dialog id="parameters-dialog" class="modules-dialog" aria-labelledby="parameters-heading">
-    <h2 id="parameters-heading">模型參數</h2>
-    <div id="quick-settings"></div>
-    <details id="parameter-advanced">
-      <summary>自訂參數與公式</summary>
-      <label for="parameters-text">每行一個名稱與數值或公式，例如 eps=min(0.8, 1)</label>
-      <textarea id="parameters-text" rows="5" spellcheck="false"></textarea>
-    </details>
-    <p id="parameters-error" role="alert" hidden></p>
-    <div class="module-actions"><button id="save-parameters" class="button primary">儲存</button><button id="cancel-parameters" class="button subtle">取消</button></div>
-  </dialog>
+  <div id="parameter-picker" role="listbox" aria-label="可代入參數" hidden></div>
   <dialog id="weather-tap-dialog" class="modules-dialog" aria-labelledby="weather-tap-heading">
     <h2 id="weather-tap-heading">選擇天氣訊號</h2>
     <label for="weather-tap-select">實數訊號抽頭</label>
@@ -167,7 +180,7 @@
   <div id="message" class="message" role="status" hidden></div>
   <script src="./engine.js?v=20261229-1"></script>
   <script src="./router.js?v=20261229-4"></script>
-  <script src="./layout.js?v=20261209-10"></script>
-  <script src="./app.js?v=20261229-5"></script>
+  <script src="./layout.js?v=20261229-6"></script>
+  <script src="./app.js?v=20261229-6"></script>
 </body>
 </html>

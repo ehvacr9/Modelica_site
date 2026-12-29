@@ -143,8 +143,9 @@ document.getElementById("app").addEventListener("load", async event => {
         } else clickPort(wire.to);
       }
       if (example === "System2") {
-        dragSegment(7, {x:900, y:348}, 0, -264);
-        dragSegment(7, {x:348, y:240}, 48, 0);
+        const route = app.eval("WireRouter.create(model.components, model.wires).route(7)");
+        dragSegment(7, {x:900, y:route[1].y}, 0, 144 - route[1].y);
+        dragSegment(7, {x:route[2].x, y:240}, 396 - route[2].x, 0);
       }
       const actual = state();
       const {components:ignoredComponents, wires:ignoredWires, ...actualSettings} = actual;
@@ -192,7 +193,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "V=200";
     $("save-parameters").click();
-    assert(!$("parameters-dialog").open && state().parameters.V === 200,
+    assert($("parameters").hidden && state().parameters.V === 200,
       "無法明確定義房間體積");
     select("vol");
     assert($("code").textContent.includes("mA_flow_nominal=180*1.2*6/3600") &&
@@ -204,11 +205,11 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "V=-1";
     $("save-parameters").click();
-    assert($("parameters-dialog").open && !$("parameters-error").hidden && state().parameters.V === 200,
+    assert(!$("parameters").hidden && !$("parameters-error").hidden && state().parameters.V === 200,
       "不應接受超出房間體積範圍的參數");
     $("parameters-text").value = "";
     $("save-parameters").click();
-    assert($("parameters-dialog").open && !$("parameters-error").hidden, "移除仍在使用的參數應被拒絕");
+    assert(!$("parameters").hidden && !$("parameters-error").hidden, "移除仍在使用的參數應被拒絕");
     $("cancel-parameters").click();
   });
 
@@ -217,7 +218,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "mA_flow_nominal=0.7";
     $("save-parameters").click();
-    assert(!$("parameters-dialog").open && state().parameters.mA_flow_nominal === 0.7,
+    assert($("parameters").hidden && state().parameters.mA_flow_nominal === 0.7,
       "無法明確定義額定空氣流率");
     const original = state().components.find(item => item.id === "vol").mFlow;
     assert($("code").textContent.includes(`m_flow_nominal=${original},`),
@@ -233,13 +234,42 @@ document.getElementById("app").addEventListener("load", async event => {
     const nominal = $("quick-settings").querySelector("[data-flow=mA_flow_nominal]");
     nominal.value = "-1";
     $("save-parameters").click();
-    assert($("parameters-dialog").open && !$("parameters-error").hidden &&
+    assert(!$("parameters").hidden && !$("parameters-error").hidden &&
       state().parameters.mA_flow_nominal === 0.7, "不應接受超出房間流率範圍的參數");
     nominal.value = "";
     $("save-parameters").click();
-    assert($("parameters-dialog").open && !$("parameters-error").hidden,
+    assert(!$("parameters").hidden && !$("parameters-error").hidden,
       "移除仍在使用的參數應被拒絕");
     $("cancel-parameters").click();
+  });
+
+  test("parameter page validates before simulation and supports binding or direct input", () => {
+    app.loadSystem1();
+    $("model-parameters").click();
+    const [name, value] = $("parameter-rows").querySelectorAll("input");
+    const enter = (input, text) => { input.value = text; input.dispatchEvent(new app.Event("input")); };
+    enter(name, "roomSize");
+    enter(value, "missing");
+    $("simulate").click();
+    assert(!$("parameters").hidden && !$("parameters-error").hidden && !$("simulation-dialog").open,
+      "無效參數不得啟動模擬");
+    enter(value, "100+120");
+    $("tab-modeling").click();
+    select("vol");
+    const volume = field("value");
+    volume.focus();
+    const option = $("parameter-option-roomSize");
+    assert(!$("parameter-picker").hidden && option && option.textContent.includes("220") &&
+      !$("parameter-option-V"), "參數選單應顯示計算值並排除自身");
+    option.click();
+    assert(state().components.find(p=>p.id==="vol").value === "roomSize" &&
+      $("code").textContent.includes("V=roomSize"), "未綁定參數");
+    $("model-parameters").click();
+    enter($("parameter-rows").querySelectorAll("input")[1], "250");
+    $("tab-modeling").click();
+    assert(app.eval('CircuitEngine.evaluateParameter(model,"V")') === 250, "參數修改未同步");
+    change(field("value"), "200");
+    assert(state().components.find(p=>p.id==="vol").value === 200, "無法解除參數綁定");
   });
 
   test("System2 shared air and water flows, operating overrides and legacy opt-in", () => {
@@ -286,7 +316,7 @@ document.getElementById("app").addEventListener("load", async event => {
     quick("vol").value = "200";
     quick("TOut").value = "-300";
     $("save-parameters").click();
-    assert($("parameters-dialog").open && JSON.stringify(state()) === JSON.stringify(original), "錯誤輸入不得部分套用");
+    assert(!$("parameters").hidden && JSON.stringify(state()) === JSON.stringify(original), "錯誤輸入不得部分套用");
     quick("TOut").value = "20";
     $("save-parameters").click();
     const value = id => state().components.find(part => part.id === id).value;
@@ -342,7 +372,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "eps=min(4/5, sin(Modelica.Constants.pi/2))";
     $("save-parameters").click();
-    assert(!$("parameters-dialog").open && state().parameters.eps === "min(4/5, sin(Modelica.Constants.pi/2))", "模型參數未儲存");
+    assert($("parameters").hidden && state().parameters.eps === "min(4/5, sin(Modelica.Constants.pi/2))", "模型參數未儲存");
     change(field("effectiveness"), "eps");
     change(field("value"), "mA_flow_nominal");
     change(field("dp1"), "10000/30");
@@ -363,7 +393,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "eps=missing";
     $("save-parameters").click();
-    assert($("parameters-dialog").open && !$("parameters-error").hidden &&
+    assert(!$("parameters").hidden && !$("parameters-error").hidden &&
       state().parameters.eps === "min(4/5, sin(Modelica.Constants.pi/2))",
       "無效參數不應覆蓋模型");
     $("cancel-parameters").click();
@@ -374,7 +404,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "QRooInt_flow=500+1000";
     $("save-parameters").click();
-    assert(!$("parameters-dialog").open && state().parameters.QRooInt_flow === "500+1000",
+    assert($("parameters").hidden && state().parameters.QRooInt_flow === "500+1000",
       "無法明確定義室內熱增益參數");
     select("preHea");
     assert($("code").textContent.includes("preHea(Q_flow=1000)"), "未綁定時不應更改熱源");
@@ -384,7 +414,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "";
     $("save-parameters").click();
-    assert($("parameters-dialog").open && !$("parameters-error").hidden &&
+    assert(!$("parameters").hidden && !$("parameters-error").hidden &&
       state().parameters.QRooInt_flow === "500+1000", "移除仍在使用的參數應被拒絕");
     $("cancel-parameters").click();
   });
@@ -404,7 +434,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "mA_flow_nominal=0.36";
     $("save-parameters").click();
-    assert(!$("parameters-dialog").open, "應能先將共用流率改為明確參數");
+    assert($("parameters").hidden, "應能先將共用流率改為明確參數");
     app.addComponent("mixingVolume", 1920, 0);
     assert(state().components.filter(part => part.type === "mixingVolume").length === 2,
       "明確定義共用參數後應能新增房間");
@@ -432,7 +462,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("model-parameters").click();
     $("parameters-text").value = "MediumA=1\nmixingVolume1=2\nrealConstant1=3";
     $("save-parameters").click();
-    assert(!$("parameters-dialog").open, "無法建立測試模型參數");
+    assert($("parameters").hidden, "無法建立測試模型參數");
     app.addComponent("mixingVolume", 240, 120);
     assert(state().components.some(part => part.type === "medium" && part.id === "MediumA2") &&
       state().components.some(part => part.type === "mixingVolume" && part.id === "mixingVolume2"),
