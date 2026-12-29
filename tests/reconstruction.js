@@ -534,7 +534,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(Object.keys(app.eval("definitions")).every(type => types.has(type)), "未涵蓋全部元件");
   });
 
-  test("single compatible medium links open its settings without changing the model or tab", () => {
+  test("medium fields show the binding only in the dropdown", () => {
     app.loadSystem2();
     const before = JSON.stringify(state());
     for (const id of ["fan","out","vol","senTemHXOut","souWat","sinWat","cooCoi","hex"]) {
@@ -542,15 +542,10 @@ document.getElementById("app").addEventListener("load", async event => {
       const keys = ["cooCoi","hex"].includes(id) ? ["medium1Id","medium2Id"] : ["mediumId"];
       for (const key of keys) {
         const menu = field(key);
-        const link = menu.closest(".property-field").querySelector(".medium-settings-link");
         const expected = ["souWat","sinWat"].includes(id) || (id === "cooCoi" && key === "medium1Id") ? "MediumW" : "MediumA";
         assert(menu.matches("select") && menu.options.length === 2 && menu.value === "" &&
-          menu.options[1].value === expected && link.textContent === expected &&
-          link.parentNode.textContent.includes("自動關聯"), id + " 應僅顯示適用的介質");
-        link.click();
-        assert(field("id").value === expected && $("properties").querySelector("details").open &&
-          doc.querySelector(".node.selected")?.dataset.componentId === expected, "介質屬性及畫布應同步");
-        select(id);
+          menu.options[1].value === expected && menu.options[0].textContent === "自動（" + expected + "）" &&
+          !menu.nextElementSibling, id + " 應只透過選單顯示介質");
       }
     }
     assert(JSON.stringify(state()) === before, "查看介質不應改動模型");
@@ -562,17 +557,15 @@ document.getElementById("app").addEventListener("load", async event => {
     select("MediumW");
     app.removeSelected();
     select("cooCoi");
-    assert(field("medium1Id").options.length === 2 && field("medium1Id").value === "MediumW2" &&
-      field("medium1Id").parentNode.textContent.includes("手動指定"),
+    assert(field("medium1Id").options.length === 2 && field("medium1Id").value === "MediumW2",
       "刪除未使用介質後須保留手動指定狀態");
     change(field("medium1Id"), "");
-    assert(field("medium1Id").value === "" && field("medium1Id").parentNode.textContent.includes("自動關聯"),
+    assert(field("medium1Id").value === "" && field("medium1Id").selectedOptions[0].textContent === "自動（MediumW2）",
       "只剩一個介質時仍可切回自動");
     app.loadSystem1();
     $("model-parameters").click();
     select("vol");
-    field("mediumId").closest(".property-field").querySelector(".medium-settings-link").click();
-    assert(!$("parameters").hidden && $("parameter-component").value === "MediumA", "參數分頁應同步切換介質屬性");
+    assert(!field("mediumId").nextElementSibling && $("parameter-component").value === "vol", "參數頁只顯示介質選單");
     $("tab-modeling").click();
   });
 
@@ -592,9 +585,7 @@ document.getElementById("app").addEventListener("load", async event => {
     change(field("medium1Id"), "MediumW2");
     change(field("medium2Id"), "MediumA2");
     select("fan");
-    field("mediumId").closest(".property-field").querySelector(".medium-settings-link").click();
-    assert(field("id").value === "MediumA2", "多介質連結應開啟實際跟隨的介質");
-    select("fan");
+    assert(!field("mediumId").nextElementSibling, "多介質選單下方不應重複顯示關聯");
     assert(field("mediumId").selectedOptions[0].textContent.includes("MediumA2"), "自動模式應顯示實際引用");
     change(field("mediumId"), "MediumA");
     assert(field("mediumId").value === "" && $("message").textContent.includes("介質不一致"), "衝突應取消變更");

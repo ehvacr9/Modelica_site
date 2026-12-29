@@ -1372,13 +1372,9 @@ function buildPropertyFields() {
     const label = document.createElement("label");
     label.textContent = caption;
     const choices = model.components.filter(part => part.type === type);
-    const link = document.createElement("button");
-    link.type = "button";
-    link.className = "medium-settings-link";
     const select = document.createElement("select");
     select.dataset.field = key;
-    const wrapper = propertyField(item, label, select);
-    groups.get("介質設定").push(wrapper);
+    groups.get("介質設定").push(propertyField(item, label, select));
 
     // A saved manual binding stays pinned even when only one package remains.
     let resolved = choices[0].id;
@@ -1387,22 +1383,6 @@ function buildPropertyFields() {
       if (item[key]) delete automatic.components.find(part => part.id === item.id)[key];
       resolved = CircuitEngine.resolveMedia(automatic).get(item.id)[key];
     }
-    const active = item[key] ?? resolved;
-    link.textContent = active;
-    link.title = "開啟 " + active + " 的介質設定";
-    link.setAttribute("aria-label", caption + "，" + link.title);
-    link.addEventListener("click", () => {
-      selectInspectorComponent(active);
-      const section = $("properties").querySelector(".property-section");
-      section.open = true;
-      section.querySelector("summary").focus({preventScroll:true});
-    });
-    const row = document.createElement("div");
-    row.className = "medium-binding";
-    const mode = document.createElement("span");
-    mode.textContent = item[key] ? "手動指定" : "自動關聯";
-    row.append(link, mode);
-    wrapper.append(row);
 
     select.add(new Option("自動（" + resolved + "）", ""));
     for (const medium of choices)
