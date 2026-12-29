@@ -519,7 +519,7 @@ document.getElementById("app").addEventListener("load", async event => {
         types.add(part.type);
         select(part.id);
         const sections = [...$("properties").querySelectorAll(".property-section")];
-        assert(sections.length >= 2 && sections[0].open && sections.slice(1).every(section => !section.open) &&
+        assert(sections.length >= 2 && sections[0].open && sections.slice(1).every(section => section.open === (section.firstChild.textContent === "介質設定")) &&
           sections.every(section => /[一-鿿]/.test(section.firstChild.textContent) && section.childElementCount > 1),
           part.id + " 分類或預設狀態錯誤");
         for (const control of $("properties").querySelectorAll(".property-field [data-field]")) {
@@ -647,20 +647,78 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
   });
 
+  test("different air media are resolved before adding a room port", () => {
+    clean();
+    app.addComponent("mixingVolume", 0, 0);
+    app.addComponent("temperatureSensor", 360, 0);
+    app.addComponent("medium", 360, -192);
+    select("temperatureSensor1");
+    change(field("mediumId"), "MediumA2");
+    const original = JSON.stringify(state());
+    const add = () => {
+      app.connect({id:"temperatureSensor1",port:"p"});
+      doc.querySelector('[aria-label="新增並連接 mixingVolume1.ports[1]"]').click();
+    };
+    const dialog = $("medium-conflict-dialog");
+    add();
+    assert(dialog.open && dialog.textContent.includes("mixingVolume1") &&
+      dialog.textContent.includes("temperatureSensor1") && JSON.stringify(state()) === original,
+      "尚未選擇介質前不可改變模型");
+    $("medium-conflict-cancel").click();
+    assert(!dialog.open && JSON.stringify(state()) === original, "取消必須保留端口數與介質");
+    add();
+    dialog.querySelector('[value="MediumA"]').click();
+    assert(state().wires.length === 1 && state().components.find(p=>p.id==="mixingVolume1").nPorts === 1 &&
+      field("mediumId").value === "MediumA", "應能選擇原先隱含的介質並新增端口");
+  });
+
+  test("wire and branch conflicts merge only the chosen water circuit", () => {
+    clean();
+    app.addComponent("waterSource", 0, 0);
+    app.addComponent("waterSink", 480, 0);
+    app.addComponent("waterMedium", 480, -180);
+    app.addComponent("waterSink", 240, 240);
+    select("waterSource1");
+    change(field("mediumId"), "MediumW2");
+    change(field("mediumId"), "MediumW");
+    select("waterSink1");
+    change(field("mediumId"), "MediumW2");
+    const dialog = $("medium-conflict-dialog");
+    app.connect({id:"waterSource1",port:"p"});
+    app.connect({id:"waterSink1",port:"p"});
+    assert(dialog.open && !dialog.textContent.includes("waterSink2"), "不同迴路不可被包含在警告內");
+    dialog.querySelector('[value="MediumW2"]').click();
+    assert(state().wires.length === 1 && state().components.find(p=>p.id==="waterSource1").mediumId === "MediumW2",
+      "兩個已指定的介質應可統一");
+    app.connect({id:"waterSink2",port:"p"});
+    const route = app.eval("WireRouter.create(model.components,model.wires).route(0)");
+    app.connectToWire(0,route,app.eval("WireRouter").pointAt(route,0.5));
+    assert(dialog.open && dialog.textContent.includes("waterSource1") && dialog.textContent.includes("waterSink2"),
+      "分支應檢查原有整個迴路");
+    dialog.querySelector('[value="MediumW"]').click();
+    assert(state().wires[1]?.branch?.parent === 0 &&
+      !app.eval("CircuitEngine.generate(model)").includes("redeclare package Medium = MediumW2"),
+      "分支與介質應一併更新 " + $("message").textContent);
+  });
+
   test("property sections keep independent state across edits and component changes", () => {
     clean();
     app.addComponent("mixingVolume", 0, 0);
     const headings = () => [...$("properties").querySelectorAll("details > summary")];
     const opened = () => headings().filter(el => el.parentNode.open).map(el => el.textContent).join("|");
-    assert(opened() === "房間參數" && field("value").closest("details") === field("mFlow").closest("details"),
+    assert(opened() === "房間參數|介質設定" && field("value").closest("details") === field("mFlow").closest("details"),
       "房間參數應預設展開");
     headings().find(node => node.textContent === "模擬模式").click();
-    assert(opened() === "房間參數|模擬模式", "應能同時展開多個分類");
+    assert(opened() === "房間參數|介質設定|模擬模式", "應能同時展開多個分類");
     change(field("energyDynamics"), "SteadyState");
-    assert(opened() === "房間參數|模擬模式", "編輯後應保留展開狀態");
+    assert(opened() === "房間參數|介質設定|模擬模式", "編輯後應保留展開狀態");
     select("MediumA");
     select("mixingVolume1");
-    assert(opened() === "房間參數|模擬模式", "切換元件後應保留展開狀態");
+    assert(opened() === "房間參數|介質設定|模擬模式", "切換元件後應保留展開狀態");
+    headings().find(node => node.textContent === "介質設定").click();
+    select("MediumA");
+    select("mixingVolume1");
+    assert(!opened().includes("介質設定"), "使用者收合介質設定後應保留狀態");
     change(field("startTemperature"), "273.15+25");
     change(field("startPressure"), 101000);
     assert($("code").textContent.includes("T_start=273.15+25, p_start=101000"),
@@ -670,7 +728,7 @@ document.getElementById("app").addEventListener("load", async event => {
       "清空初始化值應恢復介質預設");
     app.loadSystem2();
     select("cooCoi");
-    assert(opened() === "設計參數" && headings().map(node => node.textContent).join("|") ===
+    assert(opened() === "設計參數|介質設定" && headings().map(node => node.textContent).join("|") ===
       "設計參數|介質設定|壓力損失|模擬模式|顯示設定|Modelica 資訊", "盤管設定分類錯誤");
     assert(field("value").nextElementSibling.textContent === "= 0.6461233", "建模頁應顯示代入結果");
     const help = field("coolingCapacity").closest(".property-field").querySelector(".property-help");

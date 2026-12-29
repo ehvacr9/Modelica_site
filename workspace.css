@@ -21,6 +21,10 @@
 #export-dialog label { display: block; margin-top: 16px; font-weight: 600; }
 #export-format { display: block; width: 100%; max-width: 100%; margin-top: 6px; padding: 8px; font: inherit; }
 #export-dialog .export-error { color: #a4262c; margin-top: 8px; }
+#medium-conflict-options { display: grid; gap: 10px; margin: 14px 0; }
+#medium-conflict-options .button { display: grid; gap: 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; padding: 10px 12px; }
+#medium-conflict-options strong { color: #0066a8; }
+#medium-conflict-options span { font-size: 12px; color: #526174; }
 #export-dialog .module-actions { margin-top: 16px; }
 .sidebar { display: flex; flex-direction: column; min-width: 0; }
 .layout { --sidebar-width: 235px; --inspector-width: 240px; grid-template-columns: var(--sidebar-width) 8px minmax(0, 1fr) 8px var(--inspector-width); }

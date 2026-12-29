@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261229-28">
+  <link rel="stylesheet" href="./workspace.css?v=20261229-32">
 </head>
 <body>
   <header class="topbar">
@@ -157,6 +157,12 @@
     <div class="module-actions"><button id="download-modules" class="button success" disabled>下載資源包</button><button id="clear-modules" class="button danger" disabled>清除（釋出空間）</button><button id="close-modules" class="button subtle">關閉</button></div>
   </dialog>
   <div id="parameter-picker" role="listbox" aria-label="可代入參數" hidden></div>
+  <dialog id="medium-conflict-dialog" class="modules-dialog" aria-labelledby="medium-conflict-heading" aria-describedby="medium-conflict-description">
+    <h2 id="medium-conflict-heading">連線兩端的介質不同</h2>
+    <p id="medium-conflict-description">請選擇合併後的流體迴路要使用的介質。選擇後會同步更新兩側元件並完成連線。</p>
+    <div id="medium-conflict-options"></div>
+    <div class="module-actions"><button id="medium-conflict-cancel" type="button" class="button subtle" autofocus>取消連線</button></div>
+  </dialog>
   <dialog id="weather-tap-dialog" class="modules-dialog" aria-labelledby="weather-tap-heading">
     <h2 id="weather-tap-heading">選擇天氣訊號</h2>
     <label for="weather-tap-select">實數訊號抽頭</label>
@@ -168,6 +174,6 @@
   <script src="./engine.js?v=20261229-31"></script>
   <script src="./router.js?v=20261229-4"></script>
   <script src="./layout.js?v=20261229-24"></script>
-  <script src="./app.js?v=20261229-31"></script>
+  <script src="./app.js?v=20261229-32"></script>
 </body>
 </html>

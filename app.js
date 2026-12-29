@@ -708,7 +708,72 @@ function drawWires() {
   $("wire-warning").textContent = warnings.join(" ");
 }
 
-function connect(endpoint) {
+const mediumDialog = $("medium-conflict-dialog");
+mediumDialog.addEventListener("keydown", event => event.stopPropagation());
+mediumDialog.addEventListener("close", () => {
+  if (!mediumDialog.open) $("medium-conflict-options").replaceChildren();
+});
+$("medium-conflict-cancel").onclick = () => mediumDialog.close();
+
+function submitWire(wire, addedPortCount) {
+  const wires = [...model.wires, wire];
+  const components = model.components.map(part => ({...part}));
+  if (addedPortCount) components.find(part => part.id === wire.to.id).nPorts = addedPortCount;
+  const candidate = {...model, components, wires};
+  // Compare the effective packages before joining the circuits, including
+  // inherited defaults. A merged graph alone would silently change those.
+  const before = CircuitEngine.resolveMedia(model);
+  const previous = node => before.get(node.part.id)[node.field.key];
+  const conflict = CircuitEngine.mediumCircuits(candidate).find(group =>
+    group.some(node => previous(node) !== previous(group[0])));
+
+  function commit(medium) {
+    if (conflict) {
+      for (const {part, field, id} of conflict) {
+        if (id !== undefined) part[field.key] = medium;
+      }
+    }
+    try {
+      CircuitEngine.generate(candidate);
+      if (wire.branch && !WireRouter.create(components, wires).route(wires.length - 1))
+        throw new Error("無法從元件端點繞線至此位置，請移開元件或選擇其他位置。");
+    } catch (error) {
+      notify(error.message, true);
+      return;
+    }
+    model.components = components;
+    model.wires = wires;
+    invalidate();
+  }
+
+  if (!conflict) {
+    commit();
+    return;
+  }
+  const options = $("medium-conflict-options");
+  options.replaceChildren();
+  for (const medium of new Set(conflict.map(previous))) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button subtle";
+    button.value = medium;
+    const title = document.createElement("strong");
+    title.textContent = "使用 " + medium;
+    const users = document.createElement("span");
+    users.textContent = "目前使用：" + conflict.filter(node => previous(node) === medium)
+      .map(({part, field}) => field.key === "mediumId" ? part.id : part.id + " " + field.label).join("、");
+    button.append(title, users);
+    button.onclick = () => {
+      mediumDialog.close();
+      commit(medium);
+      render();
+    };
+    options.append(button);
+  }
+  mediumDialog.showModal();
+}
+
+function connect(endpoint, addedPortCount) {
   if (!pending) {
     pending = endpoint;
     $("wire-hint").textContent = "請選擇另一個端點或線段";
@@ -721,12 +786,7 @@ function connect(endpoint) {
     if (a === b) notify("請選擇不同的端點。", true);
     else if (exists) notify("這條連線已存在。", true);
     else {
-      const trial = [...model.wires, {from: pending, to: endpoint}];
-      try {
-        CircuitEngine.generate({...model, wires: trial});
-        model.wires = trial;
-        invalidate();
-      } catch (error) { notify(error.message, true); }
+      submitWire({from:pending, to:endpoint}, addedPortCount);
     }
     pending = null;
     $("wire-hint").textContent = "就緒";
@@ -821,15 +881,9 @@ function connectToWire(index, route, point) {
     notify("請點選線段內部；若要連接端點請直接點選元件端點。", true); return;
   }
   const wire = {from: pending, to: {...target}, branch: {parent: index, fraction: nearest.fraction}};
-  const trial = [...model.wires, wire], router = WireRouter.create(model.components, trial);
-  try { CircuitEngine.generate({...model, wires: trial}); }
-  catch (error) { notify(error.message, true); return; }
-  if (!router.route(trial.length - 1)) {
-    notify("無法從元件端點繞線至此位置，請移開元件或選擇其他位置。", true); return;
-  }
-  model.wires.push(wire);
+  submitWire(wire);
   pending = null; $("wire-hint").textContent = "就緒";
-  render(); invalidate();
+  render();
 }
 
 function moveComponentRoutes(item, originalRoutes, originalWires) {
@@ -934,14 +988,7 @@ function makeNode(item) {
     button.addEventListener("pointerdown", event => event.stopPropagation());
     button.addEventListener("click", event => {
       event.stopPropagation();
-      const previous = item.nPorts, wireCount = model.wires.length;
-      item.nPorts = count + 1;
-      connect({id:item.id, port:next});
-      if (model.wires.length === wireCount) {
-        if (previous === undefined) delete item.nPorts;
-        else item.nPorts = previous;
-        render();
-      }
+      connect({id:item.id, port:next}, count + 1);
     });
     node.append(button);
   }
@@ -1364,7 +1411,7 @@ function buildPropertyFields() {
       const summary = document.createElement("summary");
       summary.textContent = name;
       section.append(summary, ...fields);
-      section.open = openGroups ? openGroups.has(name) : name === primary;
+      section.open = openGroups ? openGroups.has(name) : name === primary || name === "介質設定";
       container.append(section);
     }
   }
