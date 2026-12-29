@@ -9,6 +9,13 @@ const WireRouter = (() => {
   function port(part, name) {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
+    if (/^pin[0-5]$/.test(name)) {
+      const i = Number(name.at(-1));
+      const side = [0,2,3,1,0,2][i];
+      const [dx,dy] = directions[(rotation / 90 + side) % 4];
+      const offset = i >= 4 ? 24 : 0;
+      return {x:part.x + 60 + dx*36 - dy*offset, y:part.y + 36 + dy*36 + dx*offset, dx, dy};
+    }
     const exchanger = ["heatRecovery", "coolingCoil"].includes(part.type);
     const outsidePort = part.type === "outside" && ["p", "n", "fluid3"].includes(name);
     const waterArrayPort = ["waterSource", "waterSink"].includes(part.type) && ["p", "fluid2", "fluid3"].includes(name);
@@ -290,6 +297,12 @@ const WireRouter = (() => {
       for (const pair of endpoints) for (const end of pair) if (end) {
         xs.add(end.stub.x); ys.add(end.stub.y);
       }
+      if (options.separate) {
+        for (const axis of [xs,ys]) {
+          const last = Math.max(...axis)+gridSize*3;
+          for (let v = Math.min(...axis)-gridSize*3; v<=last; v+=gridSize) axis.add(v);
+        }
+      }
       const x = [...xs].sort((a, b) => a - b), y = [...ys].sort((a, b) => a - b);
       const xIndex = new Map(x.map((v, i) => [v, i])), yIndex = new Map(y.map((v, i) => [v, i]));
       const width = x.length, size = width * y.length;
@@ -304,7 +317,11 @@ const WireRouter = (() => {
         for (let col = left + 1; col < right; col++)
           for (let row = top; row < bottom; row++) vertical[row * width + col] = 1;
       }
-      return {x, y, xIndex, yIndex, width, blocked, horizontal, vertical};
+      const used = new Uint8Array(size);
+      if (options.separate) for (const pair of endpoints) for (const end of pair) {
+        if (end) used[yIndex.get(end.stub.y)*width + xIndex.get(end.stub.x)] = 3;
+      }
+      return {x, y, xIndex, yIndex, width, blocked, horizontal, vertical, used};
     }
 
     function search(start, end, a, b) {
@@ -369,7 +386,14 @@ const WireRouter = (() => {
               (y[row] - end.y) * (b.stub.y - b.point.y) < 0) continue;
           const nextDirection = Math.floor(next / width) === row ? 0 : 1;
           const nextState = next * 3 + nextDirection;
-          const cost = current.cost + Math.abs(nx - x[col]) + Math.abs(ny - y[row]) +
+          // Previously routed lines may be crossed at right angles. Avoid
+          // sharing a lane or bending directly on a different line.
+          let penalty = 0;
+          if (options.separate && id !== first && grid.used[id]) {
+            const straight = direction === nextDirection;
+            penalty = straight && !(grid.used[id] & (1 << direction)) ? 36 : 100000;
+          }
+          const cost = current.cost + penalty + Math.abs(nx - x[col]) + Math.abs(ny - y[row]) +
             (direction !== 2 && direction !== nextDirection ? gridSize : 0);
           if (cost >= distance[nextState]) continue;
           distance[nextState] = cost; previous[nextState] = state;
@@ -406,13 +430,19 @@ const WireRouter = (() => {
           if (validManual(index, result)) directRoutes.push(result);
         }
       }
-      if (directRoutes.length) {
+      if (!options.separate && directRoutes.length) {
         directRoutes.sort((a, b) => a.length - b.length);
         cache.set(index, directRoutes[0]); return directRoutes[0];
       }
       const path = search(a.stub, b.stub, a, b);
       const result = path ? simplify([a.point, ...path, b.point]) : null;
       const valid = result && validManual(index, result) ? result : null;
+      if (valid && options.separate) {
+        for (let i=1;i<path.length;i++) {
+          const a=path[i-1], b=path[i], mask=a.y===b.y ? 1 : 2;
+          for (const p of [a,b]) grid.used[grid.yIndex.get(p.y)*grid.width+grid.xIndex.get(p.x)] |= mask;
+        }
+      }
       cache.set(index, valid); return valid;
     }
     function validManual(index, points) {
@@ -451,5 +481,35 @@ const WireRouter = (() => {
     }
     return {route, validManual};
   }
-  return {create, port, shiftSegment, moveEndpoint, crossings, pointAt, nearest, simplify, snap, onGrid, gridSize};
+  function prepareTutorial(model, {nodes,edges}) {
+    const {components,wires} = model;
+    // Orient each symbol toward the connectors on the original diagram.
+    const directions = new Map();
+    for (const [i,edge] of edges.entries()) {
+      for (const [end,offset] of [[wires[i].from,0],[wires[i].to,edge[2].length-2]]) {
+        const [,,x,y] = nodes.find(n=>n[0]===end.id);
+        if (!directions.has(end.id)) directions.set(end.id,[]);
+        directions.get(end.id).push([end.port,edge[2][offset]-x,edge[2][offset+1]-y]);
+      }
+    }
+    for (const part of components) {
+      let best = -Infinity;
+      for (const rotation of [270,0,90,180]) {
+        const score = (directions.get(part.id)||[]).reduce((total,[pin,x,y])=>{
+          const pos = port({...part,rotation},pin);
+          return total + pos.dx*x + pos.dy*y;
+        },0);
+        if (score>best) {best=score; part.rotation=rotation;}
+      }
+    }
+
+    // Keep the computed paths as ordinary editable wire routes.
+    const router = create(components,wires,{separate:true});
+    wires.forEach((wire,i) => {
+      const points = router.route(i);
+      if (points) wire.route = points;
+    });
+    return model;
+  }
+  return {prepareTutorial, create, port, shiftSegment, moveEndpoint, crossings, pointAt, nearest, simplify, snap, onGrid, gridSize};
 })();

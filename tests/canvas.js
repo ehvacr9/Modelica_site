@@ -20,7 +20,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 13 && groups.every(group => !group.open),
+    assert(groups.length === 15 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
     try {
       category.querySelector("summary").click();
@@ -75,8 +75,7 @@ document.getElementById("app").addEventListener("load", async event => {
       waterMedium: "Buildings.Media.Water",
       medium: "Buildings.Media.Air"
     };
-    assert(Object.keys(definitions).length === Object.keys(expected).length,
-      "元件庫包含非目標元件");
+    assert(Object.keys(definitions).length > Object.keys(expected).length, "缺少教學元件");
     assert(Object.entries(expected).every(([type, className]) =>
       definitions[type].modelicaClass === className), "元件類別未對應官方 Modelica 類型");
     const categories = {
@@ -90,11 +89,10 @@ document.getElementById("app").addEventListener("load", async event => {
       "介質":["medium","waterMedium"]
     };
     const buttons = [...$("component-library").querySelectorAll(".library-item")];
-    assert(buttons.length === Object.keys(expected).length &&
+    assert(buttons.length === Object.keys(definitions).length &&
       Object.entries(categories).every(([category, types]) => {
         const group = doc.querySelector(`[data-category="${category}"]`);
-        return group && [...group.querySelectorAll(".library-item")].map(button => button.title).sort().join("|") ===
-          types.map(type => expected[type]).sort().join("|");
+        return group && types.every(type => [...group.querySelectorAll(".library-item")].some(button=>button.title===expected[type]));
       }), "元件應依 HVAC 使用情境分類且保留原始 Modelica 類別");
   });
 
@@ -274,18 +272,19 @@ document.getElementById("app").addEventListener("load", async event => {
         $("load-tutorial").click();
         const data = app.eval("model");
         const code = app.eval("CircuitEngine.generate(JSON.parse(JSON.stringify(model)), true)");
-        assert(data.tutorial === key && code.includes("extends Buildings.Examples.Tutorial." + key + "(") &&
+        assert(data.tutorial === key && !code.includes("extends Buildings.Examples.Tutorial." + key) &&
           code.includes("StopTime=" + data.stopTime) && $("empty").hidden, key + " 載入失敗");
-        const diagram = $("tutorial-canvas");
-        assert([...diagram.querySelectorAll("polyline")].every(line => line.points.numberOfItems >= 2 &&
-          line.getAttribute("points").split(" ").length % 2 === 0), key + " 連線座標不完整");
-        const node = diagram.querySelector('[role="button"]');
-        node.dispatchEvent(new app.MouseEvent("click"));
-        assert($("properties").textContent.includes(node.getAttribute("aria-label")) &&
-          diagram.getBoundingClientRect().width > 0, key + " 畫布失敗");
+        assert(data.components.length === doc.querySelectorAll("#canvas-world .node").length &&
+          data.wires.length > 0 && $("wire-warning").hidden, key + " 畫布或連線失敗");
+        const wire = data.wires.at(-1);
+        const count = data.wires.length;
+        app.removeWires(new Set([count-1]));
+        assert(app.eval("model.wires.length") === count-1, key + " 無法拆線");
+        app.connect(wire.from); app.connect(wire.to);
+        assert(app.eval("CircuitEngine.generate(model,true)") === code, key + " 重新連線後模型不一致");
         $("model-parameters").click();
         assert($("parameter-rows").rows.length === Object.keys(data.parameters).length+1 &&
-          $("parameter-rows").querySelector("textarea").readOnly, key + " 參數表錯誤");
+          !$("parameter-rows").querySelector("textarea").readOnly, key + " 參數表錯誤");
         $("tab-modeling").click();
         assert($("parameters").hidden, key + " 套用參數失敗");
       }

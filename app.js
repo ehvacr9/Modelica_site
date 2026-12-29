@@ -61,6 +61,11 @@ const componentInfo = {
   medium: ["2013bf08", "用於建築流體模型的濕空氣介質設定。"],
   waterMedium: ["a75c0e04", "以固定密度與熱容量表示液態水的介質設定。"]
 };
+for (const [type,part] of Object.entries(StudioParts.parts)) {
+  definitions[type] = {name:part.name,modelicaClass:part.className,category:part.category};
+  const ports = Object.values(part.connectors).filter(Boolean);
+  componentInfo[type] = [null, part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" : "，提供狀態機的共用根節點。")];
+}
 const portNames = part => CircuitEngine.ports(part);
 const defaultRotation = type => ["medium", "waterMedium"].includes(type) ? 0 :
   ["fixedTemperature", "fixedHeatFlow", "prescribedTemperature", "realConstant", "waterSource", "waterSink", "weatherReader", "weatherBus"].includes(type) ? 90 : 270;
@@ -164,8 +169,8 @@ function activateTab(tabId, choices) {
   }
   if (choices === primaryTabs) {
     const editing = tabId === "model-parameters";
-    $("parameter-component").hidden = !editing || !!model.tutorial;
-    $("inspector-hint").hidden = editing || !!model.tutorial;
+    $("parameter-component").hidden = !editing;
+    $("inspector-hint").hidden = editing;
     if (editing) {
       if (selected) refreshParameterPreview();
       else renderProperties();
@@ -235,15 +240,6 @@ function fitView() {
   const canvas = $("canvas");
   fitOnShow = !canvas.clientWidth || !canvas.clientHeight;
   if (fitOnShow) return;
-  const diagram = $("tutorial-canvas");
-  if (diagram) {
-    const w = diagram.width.baseVal.value, h = diagram.height.baseVal.value;
-    view.scale = Math.min(canvas.clientWidth/w, canvas.clientHeight/h, 2);
-    view.x = (canvas.clientWidth - w*view.scale)/2;
-    view.y = (canvas.clientHeight - h*view.scale)/2;
-    updateView();
-    return;
-  }
   const router = WireRouter.create(model.components, model.wires);
   const routes = model.wires.map((wire, index) =>
     wire.route && router.validManual(index, wire.route) ? wire.route : router.route(index));
@@ -384,6 +380,21 @@ function symbol(type, rotation = 0) {
       {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
     ]
   };
+  if (Object.hasOwn(StudioParts.parts,type)) {
+    const def = StudioParts.parts[type];
+    const frame = document.createElementNS(ns,"rect");
+    for (const [k,v] of Object.entries({x:24,y:0,width:72,height:72,rx:8,
+      fill:def.medium==="water"?"#d8eefc":def.category==="狀態機"?"#ecdefa":def.category==="房間與熱傳"?"#ffebcf":"#e6f3f1"})) frame.setAttribute(k,v);
+    const mark = document.createElementNS(ns,"text");
+    mark.setAttribute("x",60); mark.setAttribute("y",41); mark.setAttribute("text-anchor","middle");
+    mark.setAttribute("font-size",14); mark.setAttribute("fill","#173c58"); mark.setAttribute("stroke","none");
+    mark.textContent = ({thermalResistor:"R",heatCapacitor:"C",gain:"× k",pid:"PI",andGate:"AND",
+      orGate:"OR",subtract:"−",greater:">",less:"<",junction:"三通",heatProbe:"T",waterProbe:"T 水",
+      heatInput:"Q",schedule:"時程",transition:"→",alternative:"分支",solarBus:"☀",damper:"風門"})[type] ||
+      def.name.replace(/^(開迴路|閉迴路|多項式|預設|定流量|比例|外部溫度)/,"").slice(0,4);
+    group.append(frame); svg.append(group,mark);
+    return svg;
+  }
   for (const {d, className} of shapes[type]) {
     const path = document.createElementNS(ns, "path");
     path.setAttribute("d", d);
@@ -1237,6 +1248,13 @@ const mainFieldHelp = {
   waterSource:"T · 流出水源的水溫。", weatherReader:"TDryBul · 資料來源設為指定數值時使用。"
 };
 const propertyHelp = {
+  tau:"tau · 感測器時間常數（秒）。設為 0 時直接輸出流體溫度。",
+  boundaryT:"T · 流體由邊界流入系統時的溫度。留空沿用介質的預設溫度。",
+  fixedT:"T.fixed · 啟用時將熱容量元件的初始溫度固定為其起始值。",
+  enableTimer:"enableTimer · 條件持續滿足等待時間後才轉移至下一步。",
+  uLow:"uLow · 低於此值時切換為假，必須小於上限。",
+  uHigh:"uHigh · 高於此值時切換為真，必須大於下限。",
+  waitTime:"waitTime · 啟用計時器後，轉移條件必須連續成立的秒數。",
   mFlow:"m_flow_nominal · 留空時依房間體積估算額定流率。",
   mSenFac:"mSenFac · 數值越大，房間溫度對熱量變化的反應越慢。",
   energyDynamics:"energyDynamics · 動態模式計算能量累積。穩態模式假設能量隨時平衡。",
@@ -1275,6 +1293,9 @@ const propertyHelp = {
 function propertyField(item, label, control) {
   const key = control.dataset.field;
   let help = key === "value" ? mainFieldHelp[item.type] : propertyHelp[key];
+  if (!help && StudioParts.parts[item.type]?.fields && Object.hasOwn(StudioParts.parts[item.type].fields,key)) {
+    help = key + " · " + label.textContent + "。留空使用預設值 " + StudioParts.parts[item.type].fields[key] + "。";
+  }
   if (key === "nPorts" && CircuitEngine.arrayPorts[item.type].domain === "air") {
     help = "nPorts · 可連接的空氣管路數量。例如 System2 的房間有兩個連接口，分別接送風和回風。減少連接口前，請先移除對應的連線。";
   }
@@ -1320,7 +1341,6 @@ function propertyField(item, label, control) {
 }
 
 function buildPropertyFields() {
-  if (model.tutorial) return TutorialView.inspect();
   $("parameter-picker").hidden = true;
   const container = $("properties");
   if (!propertyStates.has(model)) propertyStates.set(model, new Map());
@@ -1352,6 +1372,7 @@ function buildPropertyFields() {
   const detail = document.createElement("input");
   detail.type = "text";
   detail.value = item.id;
+  detail.readOnly = item.type === "stateGraphRoot";
   detail.dataset.field = "id";
   detail.setAttribute("aria-label", "元件名稱");
   detail.addEventListener("change", () => {
@@ -1402,7 +1423,7 @@ function buildPropertyFields() {
   heading.append(title, infoButton);
   label.htmlFor = detail.id = "property-id";
   container.append(heading, label, detail);
-  const primary = propertyHeadings[item.type];
+  const primary = propertyHeadings[item.type] || "元件參數";
   const groups = new Map([primary, "介質設定", "資料來源", "壓力損失", "壓力特性", "初始條件", "模擬模式", "顯示設定", "Modelica 資訊"]
     .map(name => [name, []]));
   groups.get("Modelica 資訊").push(kind);
@@ -1416,6 +1437,12 @@ function buildPropertyFields() {
     else fields.push(node);
   }
   function finishPropertyGroups() {
+    if (!groups.get(primary).length) {
+      const overview = document.createElement("p");
+      const ports = portNames(item).map(port => CircuitEngine.connectorName(item.type, port, item) || port);
+      overview.textContent = ports.length ? "連接端口　" + ports.join("、") : "提供狀態機共用的初始化設定，無需接線。";
+      groups.get(primary).push(overview);
+    }
     for (const [name, fields] of groups) {
       if (!fields.length) continue;
       const section = document.createElement("details");
@@ -1653,7 +1680,7 @@ function buildPropertyFields() {
       const input = document.createElement("input");
       input.type = "text";
       input.value = item[setting.field] ?? "";
-      input.placeholder = `預設：${setting.defaultLabel || (setting.fallback ? item[setting.fallback] : setting.default)}`;
+      input.placeholder = `預設：${setting.defaultLabel || (setting.fallback ? item[setting.fallback] : setting.default ?? "依函式庫設定")}`;
       bindNumber(input, item, setting.field, value => value >= setting.min && value <= setting.max,
         `${setting.label} 必須介於 ${setting.min} 與 ${setting.max}。`, true);
       appendProperty(setting.group, label, input);
@@ -1698,31 +1725,27 @@ function buildPropertyFields() {
 
 function render(refreshProperties = true) {
   const canvas = $("canvas-world");
-  canvas.querySelectorAll(".node, #tutorial-canvas").forEach(node => node.remove());
+  canvas.querySelectorAll(".node").forEach(node => node.remove());
   const spec = CircuitEngine.tutorials.get(model.tutorial);
   $("tutorial-start").hidden = !spec;
   $("tutorial-start").textContent = spec ? "起始時間 " + spec.startTime + " 秒" : "";
-  $("parameter-component").hidden = !!spec || $("parameters").hidden;
-  $("inspector-hint").hidden = !!spec || !$("parameters").hidden;
-  for (const id of ["delete","optimize-layout","toggle-port-names","toggle-medium-links"]) $(id).disabled = !!spec;
-  if (spec) canvas.append(TutorialView.draw(spec.key,true));
   for (const item of model.components) canvas.append(makeNode(item));
-  $("empty").hidden = !!spec || model.components.length > 0;
+  $("empty").hidden = model.components.length > 0;
   $("count").textContent = `${model.components.length} 個元件 · ${model.wires.length} 條連線`;
-  if (spec) {
-    const {nodes,edges} = TutorialView.diagram(spec.key);
-    $("count").textContent = spec.key + " · " + nodes.length + " 個元件 · " + edges.length + " 條連線";
-  }
+  if (spec) $("count").textContent = spec.key + " · " + $("count").textContent;
   drawWires();
   if (refreshProperties) renderProperties();
   updateCode();
 }
 
 function addComponent(type, x, y) {
-  if (model.tutorial) return notify("教學連線圖為唯讀，請先清空畫布再新增元件。", true);
   const baseId = type === "medium" ? "MediumA" : type === "waterMedium" ? "MediumW" : type;
   let index = 1;
-  let id = ["medium", "waterMedium"].includes(type) ? baseId : `${type}${index}`;
+  if (type === "stateGraphRoot" && identifierInUse(model, type)) {
+    notify("狀態機根節點需使用專用名稱 stateGraphRoot，這個名稱已存在。", true);
+    return;
+  }
+  let id = ["medium", "waterMedium", "stateGraphRoot"].includes(type) ? baseId : `${type}${index}`;
   while (identifierInUse(model, id)) id = `${baseId}${++index}`;
   if (Math.abs(x) > positionLimit || Math.abs(y) > positionLimit) {
     notify("元件位置超出畫布座標範圍，請先平移或填滿視窗。", true);
@@ -1906,7 +1929,7 @@ function loadSystem2() {
 }
 
 function installModel(sample) {
-  const layout = sample.tutorial ? sample : CircuitLayout.optimize(sample.components, sample.wires);
+  const layout = sample.tutorial ? WireRouter.prepareTutorial(sample,CircuitEngine.tutorialGraph(sample.tutorial)) : CircuitLayout.optimize(sample.components, sample.wires);
   if (!layout) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
     return;
@@ -2497,7 +2520,7 @@ for (const [id, className, invert] of [
 }
 
 const libraryGroups = new Map();
-for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "流體邊界", "感測器", "控制與訊號", "天氣資料", "介質"]) {
+for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "流體邊界", "感測器", "控制與訊號", "天氣資料", "介質", "CDL 控制器", "狀態機"]) {
   const group = document.createElement("details"), summary = document.createElement("summary");
   group.className = "library-group";
   group.dataset.category = category;
@@ -2517,10 +2540,17 @@ function showComponentPreview(type) {
   $("component-description").textContent = description;
   $("component-doc-link").href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
   const thumbnail = $("component-thumbnail");
-  thumbnail.hidden = false;
+  const figure = thumbnail.parentElement;
+  figure.querySelector("svg")?.remove();
+  figure.querySelector("figcaption").hidden = !image;
+  thumbnail.hidden = !image;
   $("component-image-error").hidden = true;
-  thumbnail.alt = `${def.name} 官方圖示`;
-  thumbnail.src = `https://build.openmodelica.org/Documentation/Icons/${image}.svg`;
+  if (image) {
+    thumbnail.alt = def.name + " 官方圖示";
+    thumbnail.src = "https://build.openmodelica.org/Documentation/Icons/" + image + ".svg";
+  } else {
+    figure.prepend(symbol(type, defaultRotation(type)));
+  }
   $("component-dialog").showModal();
 }
 
@@ -2537,6 +2567,7 @@ for (const [type, def] of Object.entries(definitions)) {
   libraryGroups.get(def.category).append(button);
 }
 $("component-thumbnail").addEventListener("error", () => {
+  if ($("component-thumbnail").hidden) return;
   $("component-thumbnail").hidden = true;
   $("component-image-error").hidden = false;
 });
@@ -2947,7 +2978,6 @@ function addParameterRow(name = "", value = "", description = "") {
     return field;
   }
   const nameField = inputCell("Name", "＋ 新增參數", name);
-  if (model.tutorial && Object.hasOwn(CircuitEngine.tutorials.get(model.tutorial).parameters, name)) nameField.readOnly = true;
   nameField.onbeforeinput = event => {
     if (event.inputType === "insertLineBreak") event.preventDefault();
   };
@@ -2961,7 +2991,7 @@ function addParameterRow(name = "", value = "", description = "") {
   remove.textContent = "×";
   remove.setAttribute("aria-label","刪除參數");
   remove.onclick = () => { row.remove(); refreshParameterPreview(); };
-  if (!nameField.readOnly) note.after(remove);
+  note.after(remove);
   return row;
 }
 
@@ -3313,7 +3343,11 @@ $("load").addEventListener("change", async event => {
   if (!file) return;
   try {
     if (file.size > 256000) throw new Error("檔案超過大小上限。");
-    const candidate = JSON.parse(await file.text());
+    let candidate = JSON.parse(await file.text());
+    if (candidate?.tutorial && !candidate.editable && candidate.components?.length === 0 && candidate.wires?.length === 0) {
+      const base = WireRouter.prepareTutorial(CircuitEngine.createTutorial(candidate.tutorial),CircuitEngine.tutorialGraph(candidate.tutorial));
+      candidate = {...base,...candidate,components:base.components,wires:base.wires,editable:true};
+    }
     if (candidate && Array.isArray(candidate.components)) {
       const volume = candidate.components.find(item => item && item.type === "mixingVolume");
       if (volume && !candidate.components.some(item => item && item.type === "medium")) {

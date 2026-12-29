@@ -510,12 +510,39 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(app.eval("CircuitEngine.generate(model, true)") === source, "檢視參數不得改變模擬輸入");
   });
 
+  test("edit and replace a tutorial heat capacitor and restore its connections", () => {
+    app.installModel(app.eval('CircuitEngine.createTutorial("Boiler.System1")'));
+    select("heaCap");
+    change(field("C"), "234567");
+    assert(app.eval("CircuitEngine.generate(model,true)").includes("C=234567"), "熱容量未寫入程式碼");
+    const before = state();
+    const old = before.components.find(p => p.id === "heaCap");
+    const wires = before.wires.filter(w => w.from.id === old.id || w.to.id === old.id);
+    app.removeSelected();
+    assert(wires.length && state().wires.length === before.wires.length-wires.length, "移除元件時未移除接線");
+    doc.querySelector('.library-item[title="Modelica.Thermal.HeatTransfer.Components.HeatCapacitor"]').click();
+    assert($("component-dialog").querySelector("svg.symbol"), "元件預覽未顯示");
+    $("add-preview-component").click();
+    const part = state().components.find(p => p.type === old.type);
+    select(part.id);
+    change(field("C"), "345678");
+    for (const wire of wires) {
+      for (const end of [wire.from, wire.to]) app.connect(end.id === old.id ? {...end, id:part.id} : end);
+    }
+    const code = app.eval("CircuitEngine.generate(model,true)");
+    assert(code.includes(part.id + "(C=345678") && !code.includes("heaCap.") &&
+      state().wires.length === before.wires.length, "替代元件未正確接回");
+  });
+
   test("all library types have a Chinese primary section, accessible field labels and help", () => {
     const types = new Set();
-    for (const load of [app.loadSystem1, app.loadSystem2]) {
+    const examples = [...app.eval("CircuitEngine.tutorials.keys()")];
+    const loadExample = key => () => app.installModel(app.eval("CircuitEngine.createTutorial(" + JSON.stringify(key) + ")"));
+    for (const load of [app.loadSystem1, app.loadSystem2, ...examples.map(loadExample)]) {
       load();
       const original = app.eval("CircuitEngine.generate(model, true)");
       for (const part of state().components) {
+        if (types.has(part.type)) continue;
         types.add(part.type);
         select(part.id);
         const sections = [...$("properties").querySelectorAll(".property-section")];

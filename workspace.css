@@ -499,6 +499,7 @@ h3 { font-size: 14px; margin: 9px 0; }
 .workspace-header { display: flex; align-items: center; gap: 6px; }
 .workspace-sort { border: 0; padding: 0; color: inherit; background: transparent; font-size: inherit; font-weight: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 .workspace-sort:focus-visible { outline: 2px solid #0876c9; outline-offset: 2px; }
+#component-dialog .example-preview .symbol { width: 200px; height: 120px; }
 #component-thumbnail { height: 140px; }
 #component-class { overflow-wrap: anywhere; }
 .properties-form input[aria-invalid="true"] { border-color: #b4232d; outline-color: #b4232d; }
@@ -616,20 +617,14 @@ h3 { font-size: 14px; margin: 9px 0; }
 .properties-form .bound-value { display: block; margin-top: 4px; color: #12618e; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #parameter-component { width: 100%; min-width: 0; padding: 8px 4px; border: 1px solid #bccbd6; background: white; color: #174f79; border-radius: 5px; font: inherit; font-size: 13px; }
 
-/* Inherited tutorial diagrams share the editor's pan and zoom transform. */
+/* Preview only. Loaded examples use the normal model canvas. */
 #tutorial-preview svg.tutorial-diagram { display:block; width:100%; height:clamp(170px,34vh,340px); }
-#tutorial-link, .tutorial-properties { overflow-wrap:anywhere; }
-#tutorial-canvas { pointer-events:none; }
-#tutorial-canvas g[role="button"] { cursor:pointer; pointer-events:auto; }
-#tutorial-canvas svg.symbol { position:static; width:20px; height:12px; }
+#tutorial-link { overflow-wrap:anywhere; }
 .tutorial-diagram > g > rect { fill:#f7fbff; stroke:#486b90; stroke-width:.5; }
-.tutorial-diagram g[role="button"]:is(:hover,:focus,.active) > rect { fill:#dbeeff; stroke:#006ddd; stroke-width:1; }
 .tutorial-diagram text { text-anchor:middle; fill:#183c60; font-weight:600; }
-.hide-component-names .tutorial-label { display:none; }
-.tutorial-properties { margin-top:16px; font-size:13px; line-height:1.6; }
-.tutorial-properties p { margin:6px 0 12px; }
-.tutorial-properties div { border-top:1px solid #d6e1ed; padding:7px 0; }
-.tutorial-properties a { display:inline-block; margin-top:12px; }
 
-#tutorial-canvas > polyline.active { stroke:#005fb8; stroke-width:1.6; }
-#model-view:has(#tutorial-canvas) .port-name-toggle:has(:disabled) { display:none; }
+
+.port.domain-boolean { background:#b757ba; }
+
+.port.domain-step, .port.domain-transition { background:#7958af; }
+.wire-domain-step, .wire-domain-transition { --wire-color:#7958af; }

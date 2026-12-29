@@ -1,4 +1,4 @@
-// The diagram is a view of the inherited model, never a second source of equations.
+// Preview the official diagram before loading the editable component graph.
 const TutorialView = (() => {
   const labels = {
     Q_flow_nominal:"散熱器額定熱流率（W）", TRadSup_nominal:"散熱器供水溫度（K）",
@@ -11,19 +11,7 @@ const TutorialView = (() => {
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
   const path = key => "Buildings.Examples.Tutorial." + key;
-  function diagram(key) {
-    const layers = [];
-    if (key.startsWith("CDL.")) layers.push(tutorialDiagrams["CDL.BaseClasses.PartialOpenLoop"]);
-    if (key.startsWith("SimpleHouse.")) {
-      for (let i = 0; i < Number(key.at(-1)); i++) layers.push(tutorialDiagrams["SimpleHouse.SimpleHouse" + i]);
-    }
-    layers.push(tutorialDiagrams[key]);
-    const hidden = /SimpleHouse[56]$/.test(key) ? ["conHea","conPum"] : [];
-    const nodes = layers.flatMap(layer => layer.nodes).filter(([id]) => !hidden.includes(id));
-    const edges = layers.flatMap(layer => layer.edges).filter(([a,b]) =>
-      !hidden.some(id => a.startsWith(id + ".") || b.startsWith(id + ".")));
-    return {nodes, edges};
-  }
+  const diagram = CircuitEngine.tutorialGraph;
   const marks = {
     ThermalResistor:"R", HeatCapacitor:"C", PrescribedHeatFlow:"Q", RadiatorEN442_2:"散熱器",
     BoilerPolynomial:"鍋爐", Junction:"●", ThreeWayEqualPercentageLinear:"閥", TimeTable:"時間表",
@@ -44,32 +32,23 @@ const TutorialView = (() => {
     if (text) el.textContent = text;
     return el;
   }
-  function draw(key, interactive) {
+  function draw(key) {
     const {nodes, edges} = diagram(key);
     const xs = nodes.map(n=>n[2]), ys = nodes.map(n=>n[3]);
     const root = svg("svg", {"class":"tutorial-diagram", "aria-label":key + " 連線圖"});
     // Official icons vary in size. Extend each line under its fixed-size tile
     // to keep connectors attached even for wide state graphs or heat exchangers.
     const centers = new Map(nodes.map(([id,,x,y]) => [id,[x,y]]));
-    const lines = [];
     for (const [a,b,coords] of edges) {
       coords.forEach((v,i) => (i%2 ? ys : xs).push(v));
       const stroke = /heatPort|\.port\b/.test(a+b) ? "#c56741" : /\.port/.test(a+b) ? "#167a97" : "#637fa1";
       const points = [...centers.get(a.split(".")[0]), ...coords, ...centers.get(b.split(".")[0])];
       const line = svg("polyline",{points:points.join(" "), stroke, fill:"none", "stroke-width":0.8});
       line.append(svg("title",{},a + " ↔ " + b));
-      lines.push(line);
       root.append(line);
     }
     const box = [Math.min(...xs)-20, Math.min(...ys)-20, Math.max(...xs)-Math.min(...xs)+40, Math.max(...ys)-Math.min(...ys)+40];
     root.setAttribute("viewBox",box.join(" "));
-    if (interactive) {
-      root.id = "tutorial-canvas";
-      root.style.width = box[2]*4 + "px";
-      root.style.height = box[3]*4 + "px";
-      root.setAttribute("width",box[2]*4);
-      root.setAttribute("height",box[3]*4);
-    }
     for (const [id,type,x,y] of nodes) {
       const short = type.split(".").pop();
       const g = svg("g",{transform:`translate(${x} ${y})`});
@@ -84,55 +63,14 @@ const TutorialView = (() => {
       const label = svg("text",{y:6.5,"font-size":3.6,"class":"tutorial-label"},id);
       if (id.length > 8) { label.setAttribute("textLength",18); label.setAttribute("lengthAdjust","spacingAndGlyphs"); }
       g.append(label);
-      if (interactive) {
-        g.setAttribute("role","button");
-        g.setAttribute("tabindex",0);
-        g.setAttribute("aria-label",id);
-        function select() {
-          root.querySelector(".active")?.classList.remove("active");
-          g.classList.add("active");
-          edges.forEach(([a,b],i) => lines[i].classList.toggle("active",
-            a.startsWith(id+".") || b.startsWith(id+".")));
-          inspect(id);
-        }
-        g.onclick = select;
-        g.onkeydown = e => { if (["Enter"," "].includes(e.key)) { e.preventDefault(); select(); } };
-      }
       root.append(g);
     }
     return root;
   }
-  function inspect(id) {
-    const spec = CircuitEngine.tutorials.get(model.tutorial);
-    const {nodes,edges} = diagram(spec.key);
-    const container = $("properties");
-    container.replaceChildren();
-    container.className = "tutorial-properties";
-    function add(tag,text) {
-      const el = document.createElement(tag);
-      el.textContent = text;
-      container.append(el);
-      return el;
-    }
-    add("strong",spec.key);
-    add("p",spec.title);
-    add("p",spec.startTime + " – " + model.stopTime + " 秒");
-    add("p","官方連線圖為唯讀。可在參數分頁修改數值及公式，或清空畫布後自行建模。");
-    const item = nodes.find(n => n[0] === id);
-    if (item) {
-      add("strong",id);
-      add("p",item[1]);
-      for (const [a,b] of edges) if ([a,b].some(s => s.startsWith(id+"."))) add("div",a + " ↔ " + b);
-    } else add("p","點選圖中元件查看類型與連線。");
-    const link = add("a","查看官方文件 ↗");
-    link.href = "https://build.openmodelica.org/Documentation/" + path(spec.key) + ".html";
-    link.target = "_blank"; link.rel = "noreferrer";
-  }
   function load(spec) {
     const parameterDescriptions = {};
     for (const k of Object.keys(spec.parameters)) parameterDescriptions[k] = labels[k] || exampleDescriptions[k] || k;
-    installModel({diagramVersion:2, tutorial:spec.key, components:[], wires:[],
-      parameters:{...spec.parameters}, parameterDescriptions, stopTime:spec.stopTime});
+    installModel({...CircuitEngine.createTutorial(spec.key),parameterDescriptions});
   }
   function init() {
     const groups = new Map([["SpaceCooling",$("sample").closest("details")]]);
@@ -156,7 +94,7 @@ const TutorialView = (() => {
         $("tutorial-summary").textContent = spec.title + " · " + spec.startTime + " – " + spec.stopTime + " 秒";
         $("tutorial-link").textContent = path(spec.key) + " ↗";
         $("tutorial-link").href = "https://build.openmodelica.org/Documentation/" + path(spec.key) + ".html";
-        $("tutorial-preview").replaceChildren(draw(spec.key,false));
+        $("tutorial-preview").replaceChildren(draw(spec.key));
         $("load-tutorial").onclick = () => loadExample(dialog.id, () => load(spec));
         dialog.showModal();
       };
@@ -165,5 +103,5 @@ const TutorialView = (() => {
     $("close-tutorial").onclick = () => dialog.close();
     dialog.onkeydown = event => event.stopPropagation();
   }
-  return {init, inspect, draw, diagram};
+  return {init};
 })();

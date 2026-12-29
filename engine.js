@@ -179,6 +179,9 @@ const CircuitEngine = (() => {
       {field:"atmosphericPressure", label:"大氣壓力 pAtm", unit:"Pa", type:"real", default:101325, min:1e-12, max:1e8}
     ]
   };
+  StudioParts.register(types, mediumFields, editableParameters);
+  editableParameters.temperatureSensor = [{field:"tau",label:"時間常數",type:"real",unit:"s",optional:true,min:0,max:1e9}];
+  editableParameters.waterSink = [{field:"boundaryT",label:"邊界溫度",type:"real",unit:"K",optional:true,min:1e-9,max:1e4}];
   function parameterSetting(part, definition) {
     return part[definition.field] === undefined ?
       definition.fallback ? part[definition.fallback] : definition.default : part[definition.field];
@@ -302,9 +305,9 @@ const CircuitEngine = (() => {
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
     if (volumes.length === 1) {
-      const automaticVolume = !Object.hasOwn(data.parameters || {}, "V");
+      const automaticVolume = !data.tutorial && !Object.hasOwn(data.parameters || {}, "V");
       if (automaticVolume) definitions.set("V", volumes[0].value);
-      if (!Object.hasOwn(data.parameters || {}, "mA_flow_nominal"))
+      if (!data.tutorial && !Object.hasOwn(data.parameters || {}, "mA_flow_nominal"))
         definitions.set("mA_flow_nominal", volumes[0].mFlow === undefined ?
           defaultRoomFlow(volumes[0], automaticVolume) : volumes[0].mFlow);
     }
@@ -478,7 +481,7 @@ const CircuitEngine = (() => {
 
   function connectorDomain(type, port) {
     const definition = types[type];
-    return definition?.signals?.[port] ? "signal" : definition?.domains?.[port] || "heat";
+    return definition?.domains?.[port] || (definition?.signals?.[port] ? "signal" : "heat");
   }
 
   function connectorName(type, port, part) {
@@ -493,6 +496,10 @@ const CircuitEngine = (() => {
 
   function componentAnnotation(data, part) {
     const definition = types[part.type];
+    if (definition.fields) {
+      const key = Object.keys(definition.fields).find(k=>typeof definition.fields[k] === "number");
+      return key ? key+"="+(part[key] ?? definition.fields[key]) : "";
+    }
     if (definition.parameter) {
       const roomHeatFlow = part.type === "fixedHeatFlow" &&
         data.components.filter(item => item && item.type === "mixingVolume").length > 0 &&
@@ -501,7 +508,7 @@ const CircuitEngine = (() => {
       return `${definition.parameter}=${roomHeatFlow ? "QRooInt_flow" : part.value}`;
     }
     if (part.type === "mixingVolume")
-      return `V=${data.components.filter(item => item && item.type === "mixingVolume").length === 1 &&
+      return `V=${!data.tutorial && data.components.filter(item => item && item.type === "mixingVolume").length === 1 &&
         !Object.hasOwn(data.parameters || {}, "V") ? "V" : part.value}`;
     if (part.type === "heatRecovery") return `eps=${part.effectiveness}`;
     if (["temperatureSensor", "airFan"].includes(part.type)) return `m_flow_nominal=${part.value}`;
@@ -511,7 +518,7 @@ const CircuitEngine = (() => {
     return "";
   }
 
-  // Buildings 14.0.0 tutorial models. Only these names may appear in extends.
+  // Buildings 14.0.0 experiment settings and initial parameter expressions.
   const tutorials = new Map();
   function tutorial(key, title, parameters, startTime, duration, tolerance = 1e-6) {
     tutorials.set(key, {key, title, parameters, startTime, stopTime:startTime + duration, tolerance});
@@ -542,9 +549,9 @@ const CircuitEngine = (() => {
     mRadVal_flow_nominal:"Q_flow_nominal/4200[J/kg/K]/(TBoiSup_nominal-TRadRet_nominal)"};
   ["房間熱傳", "散熱器供暖", "鍋爐迴路與開迴路控制", "泵浦與鍋爐閉迴路控制", "閥門閉迴路控制",
     "氣象資料與 PI 控制", "狀態機啟停控制"].forEach((title, i) =>
-    tutorial("Boiler.System" + (i+1), title, {...room, ...(i >= 1 && radiator), ...(i >= 2 && boiler)}, 0, 172800, i === 6 ? 1e-7 : 1e-6));
+    tutorial("Boiler.System" + (i+1), title, {...room, ...(i >= 1 && radiator), ...(i >= 2 && boiler)}, 0, 172800, i === 6 ? 1e-7 : [1,3].includes(i) ? 1e-8 : 1e-6));
   ["開迴路供暖系統", "建立控制架構", "鍋爐回水溫度控制", "設備啟停控制", "系統啟停控制", "完整閉迴路控制"]
-    .forEach((title, i) => tutorial("CDL.System" + (i+1), title, {...room, ...radiator, ...boiler}, 1296000, 86400));
+    .forEach((title, i) => tutorial("CDL.System" + (i+1), title, {...room, ...radiator, ...boiler}, 1296000, 86400, i >= 4 ? 1e-9 : 1e-6));
   const house = {AWall:"100[m^2]", dWall:"0.25[m]", kWall:"0.04[W/m/K]", rhoWall:"2000[kg/m^3]", cpWall:"1000[J/kg/K]"};
   ["氣象資料與建築基礎", "牆體熱傳", "窗戶熱傳", "室內空氣", "供暖系統", "供暖控制器", "室外空氣自然冷卻"]
     .forEach((title, i) => {
@@ -552,27 +559,81 @@ const CircuitEngine = (() => {
       if (i === 3) Object.assign(house, {VZone:"8*8*3[m^3]", mAir_flow_nominal:"1[kg/s]", hWall:"2[W/m^2/K]"});
       if (i === 4) Object.assign(house, {QHea_flow_nominal:"3000[W]", mWat_flow_nominal:"0.1[kg/s]"});
       if (i === 6) Object.assign(house, {dpAir_nominal:"200[Pa]", mAir_flow_nominal:"0.1[kg/s]", AWin:"6[m^2]"});
-      tutorial("SimpleHouse.SimpleHouse" + i, title, {...house}, 0, 1e6);
+      tutorial("SimpleHouse.SimpleHouse" + i, title, {...house}, 0, 1e6, [3,4,6].includes(i) ? 1e-9 : 1e-6);
     });
 
-  function tutorialCode(data) {
-    const spec = tutorials.get(data.tutorial);
-    if (!spec || data.components.length || data.wires.length) throw new Error("無效的教學範例或額外連線。");
-    const duration = data.stopTime - spec.startTime;
-    if (!Number.isFinite(data.stopTime) || duration <= 0 || duration > 1e6)
-      throw new Error("結束時間須晚於範例起始時間，模擬長度最多 1000000 秒。");
-    const params = expressionContext(data).parameters;
-    const overrides = [], extras = [];
-    for (const [key, value] of params) {
-      if (Object.hasOwn(spec.parameters, key)) overrides.push(`${key}=${value}`);
-      else extras.push(`  parameter Real ${key}=${value};`);
+  function tutorialGraph(key) {
+    const layers = [];
+    if (key.startsWith("CDL.")) layers.push(tutorialDiagrams["CDL.BaseClasses.PartialOpenLoop"]);
+    if (key.startsWith("SimpleHouse.")) {
+      for (let i = 0; i < Number(key.at(-1)); i++) layers.push(tutorialDiagrams["SimpleHouse.SimpleHouse" + i]);
     }
-    for (const key of Object.keys(spec.parameters))
-      if (!Object.hasOwn(data.parameters || {}, key)) throw new Error("範例需要保留參數 " + key);
-    const name = modelName(data);
-    return [`model ${name}`, ...extras, `  extends Buildings.Examples.Tutorial.${spec.key}(\n    ${overrides.join(",\n    ")});`,
-      `  annotation(experiment(StartTime=${spec.startTime}, StopTime=${data.stopTime}, Interval=${outputInterval(duration)}, Tolerance=${spec.tolerance}));`,
-      `end ${name};\n`].join("\n");
+    layers.push(tutorialDiagrams[key]);
+    const hidden = /SimpleHouse[56]$/.test(key) ? ["conHea","conPum"] : [];
+    const nodes = layers.flatMap(layer => layer.nodes).filter(([id]) => !hidden.includes(id));
+    const edges = layers.flatMap(layer => layer.edges).filter(([a,b]) =>
+      !hidden.some(id => a.startsWith(id + ".") || b.startsWith(id + ".")));
+    // SimpleHouse6 repeats the pump command inherited from SimpleHouse5.
+    const seen = new Set();
+    return {nodes, edges:edges.filter(([a,b]) => {
+      const pair = [a,b].sort().join("|");
+      if (seen.has(pair)) return false;
+      seen.add(pair);
+      return true;
+    })};
+  }
+  function createTutorial(key) {
+    const spec = tutorials.get(key);
+    if (!spec) throw new Error("未知的教學範例。");
+    const {nodes,edges} = tutorialGraph(key);
+    const components = [], wires = [];
+    const x0 = Math.min(...nodes.map(n=>n[2])), y0 = Math.min(...nodes.map(n=>n[3]));
+    const media = new Map();
+    for (const [id,raw,x,y,settings] of nodes) {
+      const cls = /^(Buildings|Modelica)\./.test(raw) ? raw :
+        (/^Controls\.(?!OBC)/.test(raw) ? "Buildings.Examples.Tutorial.CDL." : "Buildings.") + raw;
+      const waterSide = ["MediumW","MediumWater"].includes(settings.Medium);
+      let type = Object.keys(types).find(k=>types[k].className===cls);
+      if (type==="airFan" && waterSide) type = "waterPump";
+      if (type==="temperatureSensor" && waterSide) type = "waterProbe";
+      if (type==="waterSink" && !waterSide) type = "airBoundary";
+      if (type==="weatherBus" && edges.some(e=>e.includes(id+".HDirNor"))) type = "solarBus";
+      if (!type) throw new Error("不支援的類別 "+cls);
+      const part = {type,id,x:Math.round((x-x0)*0.68)*12,y:Math.round((y-y0)*0.55)*12+144,rotation:270};
+      const s = settings;
+      for (const field of Object.keys(types[type].fields || {}))
+        if (Object.hasOwn(s,field)) part[field]=s[field];
+      if (types[type].parameter) part.value = s[types[type].parameter];
+      if (type==="mixingVolume") Object.assign(part,{value:s.V,mFlow:s.m_flow_nominal,
+        nPorts:id==="zon" && key.endsWith("6") ? 2 : s.nPorts || 0,mSenFac:s.mSenFac || 1,energyDynamics:s.energyDynamics});
+      if (type==="temperatureSensor" || type==="airFan") part.value=s.m_flow_nominal;
+      if (type==="temperatureSensor" && s.tau!==undefined) part.tau=s.tau;
+      if (type==="heatRecovery" || type==="coolingCoil") {
+        Object.assign(part,{dp1:s.dp1_nominal,dp2:s.dp2_nominal});
+        if (type==="heatRecovery") Object.assign(part,{value:s.m1_flow_nominal,secondAirFlow:s.m2_flow_nominal,effectiveness:s.eps});
+        else Object.assign(part,{value:s.m2_flow_nominal,waterFlow:s.m1_flow_nominal,coolingCapacity:s.Q_flow_nominal,
+          waterTemperature:s.T_a1_nominal,airTemperature:s.T_a2_nominal,airHumidity:s.w_a2_nominal});
+      }
+      if (type==="waterSource") part.value=s.T;
+      if (type==="waterSink" && s.T!==undefined) part.boundaryT=s.T;
+      if (type==="weatherReader") Object.assign(part,{value:s.TDryBul??293.15,dryBulbSource:"File"});
+      for (const field of mediumFields[type] || []) {
+        const medium = s[field.key.replace("medium","Medium").replace("Id","")];
+        if (!media.has(medium)) media.set(medium,{type:field.type,id:medium,x:media.size*216,y:0,rotation:0,
+          ...(field.type==="medium"?{pDefault:101325,tDefault:293.15,xWater:0.01}:{})});
+      }
+      components.push(part);
+    }
+    function endpoint(path) {
+      const [id,...rest] = path.split(".");
+      const part = components.find(c=>c.id===id);
+      const port = ports(part).find(p=>connectorName(part.type,p,part)===rest.join("."));
+      if (!port) throw new Error("未知端口 "+path);
+      return {id,port};
+    }
+    for (const [from,to] of edges) wires.push({from:endpoint(from),to:endpoint(to)});
+    return {tutorial:key,editable:true,diagramVersion:2,components:[...media.values(),...components],wires,
+      parameters:{...spec.parameters},stopTime:spec.stopTime};
   }
 
   function modelName(data) {
@@ -630,7 +691,11 @@ const CircuitEngine = (() => {
       if (netParents.get(key) !== key) netParents.set(key, findNet(netParents.get(key)));
       return netParents.get(key);
     }
-    if (data.tutorial !== undefined) return tutorialCode(data);
+    const spec = tutorials.get(data.tutorial);
+    if (data.tutorial !== undefined && !spec) throw new Error("未知的教學範例。");
+    const startTime = spec?.startTime ?? 0;
+    if (spec && (!Number.isFinite(data.stopTime) || data.stopTime <= startTime || data.stopTime - startTime > 1e6))
+      throw new Error("教學範例結束時間無效。");
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     // Build the connector nets before declarations so all aliases of a room's
     // heat port can use the same temperature guess, even on branched wires.
@@ -647,7 +712,7 @@ const CircuitEngine = (() => {
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
     const roomModel = volumes.length > 0;
     const bindings = resolveMedia(data);
-    const singleVolume = volumes.length === 1;
+    const singleVolume = !spec && volumes.length === 1;
     const automaticVolume = singleVolume && !Object.hasOwn(data.parameters || {}, "V");
     const automaticAirFlow = singleVolume && !Object.hasOwn(data.parameters || {}, "mA_flow_nominal");
     const roomHeatFlow = roomModel && heatFlows.length === 1;
@@ -713,6 +778,18 @@ const CircuitEngine = (() => {
           throw new Error(`${part.id} 的 ${setting.label} 設定無效。`);
         settings.set(setting.field, value);
       }
+      if (part.type === "stateGraphRoot" && part.id !== "stateGraphRoot")
+        throw new Error("狀態機根節點必須命名為 stateGraphRoot。");
+      if (Object.hasOwn(StudioParts.parts, part.type)) {
+        const read = key => numeric(settings.get(key));
+        for (const key of ["C", "R", "timeScale", "Ti"]) {
+          if (settings.has(key) && read(key) <= 0) throw new Error(part.id + " 的 " + key + " 必須大於零。");
+        }
+        if (part.type === "schedule" && !(read("time1") < read("time2") && read("time2") < read("time3")))
+          throw new Error(part.id + " 的三個時刻須依序遞增。");
+        if (settings.has("uLow") && read("uLow") >= read("uHigh"))
+          throw new Error(part.id + " 的遲滯下限須小於上限。");
+      }
       const dynamicSetting = () => `Modelica.Fluid.Types.Dynamics.${settings.get("energyDynamics")}`;
       const initializationSettings = () =>
         `${settings.get("startTemperature") === undefined ? "" : `, T_start=${settings.get("startTemperature")}`}${settings.get("startPressure") === undefined ? "" : `, p_start=${settings.get("startPressure")}`}`;
@@ -722,7 +799,8 @@ const CircuitEngine = (() => {
       parts.set(part.id, {kind: part.type, ports: ports(part), part});
       if (part.type === "medium" || part.type === "waterMedium") continue;
       let modifier = "";
-      if (definition.parameter) {
+      if (Object.hasOwn(StudioParts.parts,part.type)) modifier = StudioParts.modifier(part.type,settings,binding);
+      else if (definition.parameter) {
         const value = part.value;
         const actual = part.type === "fixedHeatFlow" && automaticHeatFlow ? expressions.resolve("QRooInt_flow") : numeric(value);
         if (Math.abs(actual) > 1e12 ||
@@ -751,7 +829,7 @@ const CircuitEngine = (() => {
       } else if (part.type === "temperatureSensor") {
         if (numeric(part.value) <= 0 || numeric(part.value) > 1e12)
           throw new Error(`${part.id} 的額定質量流率無效。`);
-        modifier = `(redeclare package Medium = ${binding.mediumId}, m_flow_nominal=${part.value})`;
+        modifier = `(redeclare package Medium = ${binding.mediumId}, m_flow_nominal=${part.value}${part.tau === undefined ? "" : ", tau="+part.tau})`;
       } else if (["airFan", "heatRecovery", "coolingCoil", "waterSource", "weatherReader"].includes(part.type)) {
         const valid = (field, min, max) => {
           const value = part[field];
@@ -778,9 +856,9 @@ const CircuitEngine = (() => {
       } else if (part.type === "outside") {
         modifier = `(nPorts=${part.nPorts ?? 2}, redeclare package Medium = ${binding.mediumId})`;
       } else if (part.type === "waterSink") {
-        modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId})`;
+        modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId}${part.boundaryT === undefined ? "" : ", T="+part.boundaryT})`;
       }
-      lines.push(`  ${classes.get(part.type) || definition.className} ${part.id}${modifier};`);
+      lines.push(`  ${part.type==="stateGraphRoot" ? "inner " : ""}${classes.get(part.type) || definition.className} ${part.id}${modifier};`);
     }
     lines.push("equation");
     for (const [index, wire] of data.wires.entries()) {
@@ -833,18 +911,18 @@ const CircuitEngine = (() => {
     if ([...weatherOutputs.values()].some(count => count > 1))
       throw new Error("同一個天氣總線不可連接多個天氣資料來源。");
     if (data.components.length && Number.isFinite(data.stopTime) && data.stopTime > 0) {
-      lines.push(`  annotation(experiment(StartTime=0, StopTime=${data.stopTime}, Interval=${outputInterval(data.stopTime)}, Tolerance=${tolerance}));`);
+      lines.push(`  annotation(experiment(StartTime=${startTime}, StopTime=${data.stopTime}, Interval=${outputInterval(data.stopTime-startTime)}, Tolerance=${spec?.tolerance ?? tolerance}));`);
     }
     lines.push(`end ${name};`);
     if (simulation) {
       const missing = [];
       for (const [id, part] of parts) for (const port of part.ports) {
         const key = `${id}.${port}`, direction = types[part.kind].signals?.[port] || types[part.kind].weather?.[port];
-        if (direction !== "output" && (!connected.has(key) ||
+        if (!types[part.kind].optional?.includes(port) && direction !== "output" && (!connected.has(key) ||
             (direction === "input" && !(connectorDomain(part.kind, port) === "weather" ? weatherOutputs : netOutputs).has(findNet(key))))) missing.push(key);
       }
       if (missing.length) throw new Error("模擬前請連接所有端點：" + missing.join(", "));
-      if (typeof data.stopTime !== "number" || !Number.isFinite(data.stopTime) || data.stopTime <= 0 || data.stopTime > 1e6)
+      if (typeof data.stopTime !== "number" || !Number.isFinite(data.stopTime) || data.stopTime <= startTime || data.stopTime-startTime > 1e6)
         throw new Error("模擬時間必須大於 0 且不超過 1000000 秒。");
     }
     return lines.join("\n") + "\n";
@@ -1114,7 +1192,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, tutorials, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

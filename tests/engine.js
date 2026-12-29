@@ -4,11 +4,23 @@ const tests = [];
 function test(name, fn) { tests.push([name, fn]); }
 function assert(condition, message) { if (!condition) throw new Error(message); }
 function fails(fn) { try { fn(); } catch (error) { return; } throw new Error("預期輸入被拒絕"); }
+test("tutorial component limits also apply to expressions and imported data", () => {
+  const data = CircuitEngine.createTutorial("Boiler.System1");
+  const cap = data.components.find(p => p.type === "heatCapacitor");
+  cap.C = "V-V";
+  fails(() => CircuitEngine.generate(data, true));
+  cap.C = "2*V";
+  CircuitEngine.generate(data, true);
+  const table = data.components.find(p => p.type === "schedule");
+  table.time2 = 30;
+  fails(() => CircuitEngine.generate(data, true));
+});
+
 const csv = text => new TextEncoder().encode(text);
 
 test("tutorial imports validate class, parameters and absolute experiment times", () => {
   const key = "SpaceCooling.System3", spec = CircuitEngine.tutorials.get(key);
-  const data = {tutorial:key, components:[], wires:[], stopTime:spec.stopTime, parameters:{...spec.parameters}};
+  const data = CircuitEngine.createTutorial(key);
   const code = CircuitEngine.generate(data, true);
   assert(code.includes("StartTime=15552000, StopTime=15638400") && !code.includes("[K]"),
     "時間區間和 SI 參數應可直接交給 OpenModelica");
@@ -17,8 +29,12 @@ test("tutorial imports validate class, parameters and absolute experiment times"
   fails(() => CircuitEngine.generate({...data, stopTime:spec.startTime+1000001}));
   fails(() => CircuitEngine.generate({...data, parameters:{}}));
   fails(() => CircuitEngine.generate({...data, components:[{type:"realConstant",id:"input1",value:1}]}));
+  for (const [key, tolerance] of [["Boiler.System2",1e-8],["Boiler.System4",1e-8],["CDL.System5",1e-9],["CDL.System6",1e-9],["SimpleHouse.SimpleHouse3",1e-9],["SimpleHouse.SimpleHouse4",1e-9],["SimpleHouse.SimpleHouse6",1e-9]]) {
+    const code = CircuitEngine.generate(CircuitEngine.createTutorial(key), true);
+    assert(code.includes("Tolerance=" + tolerance + ")"), key + " 的啟停容差錯誤");
+  }
   const house = CircuitEngine.tutorials.get("SimpleHouse.SimpleHouse6");
-  const values = CircuitEngine.parameterResults({...data, parameters:house.parameters});
+  const values = CircuitEngine.parameterResults(CircuitEngine.createTutorial(house.key));
   assert(values.get("AWin").number === 6 && values.get("mAir_flow_nominal").number === 0.1,
     "SimpleHouse6 應覆寫窗面積與空氣流率");
 });

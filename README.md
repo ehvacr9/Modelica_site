@@ -8,7 +8,7 @@
 
 ### 官方教學範例
 
-從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。SpaceCooling.System1 和 System2 沿用可編輯畫布。另有 21 個教學範例直接繼承 Buildings 14.0.0 的 `Buildings.Examples.Tutorial` 模型。
+從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。全部 23 個範例均可直接編輯，包括以下 21 個 Buildings 14.0.0 教學範例。
 
 | 系列 | 模型 | 起始至結束時間（秒） |
 | --- | --- | --- |
@@ -17,7 +17,9 @@
 | CDL | System1 至 System6 | 1296000 – 1382400 |
 | SimpleHouse | SimpleHouse0 至 SimpleHouse6 | 0 – 1000000 |
 
-教學範例保留官方方程式和控制邏輯。可在參數分頁改公式、數值和說明，參數名稱與官方模型一致。畫布是可縮放、可點選的唯讀連線示意圖。清空畫布即可恢復自由建模。JSON 保留範例識別碼和參數，匯出的 `.mo` 需搭配 Buildings 14.0.0。模擬使用官方起始時間及容差（Boiler.System7 為 `1e-7`，其餘為 `1e-6`），結束時間可以調整，每次最長 1000000 秒。
+載入後可修改元件屬性、增刪元件、拆線或重新配線。參數分頁可改公式、數值和說明。JSON 保存元件、連線及參數，先前只含教學範例識別碼的存檔會在開啟時轉為可編輯模型。匯出的 `.mo` 依目前畫布產生，需搭配 Buildings 14.0.0。這 21 個範例的模擬使用官方起始時間，為減少泵浦切換時的跨平台差異，Boiler.System2 和 System4 的容差收緊為 `1e-8`。CDL.System5、System6 及 SimpleHouse3、4、6 採用 `1e-9`，Boiler.System7 為 `1e-7`，其餘為 `1e-6`。結束時間可以調整，每次最長 1000000 秒。
+
+[21 個範例的雙平台模擬比對](tutorial-simulation-report.md)
 
 連線圖由 Buildings 14.0.0 的 Placement 與 Line 註記產生。在專案根目錄執行 `node tools/tutorial-diagrams.cjs "<Buildings 14.0.0 資料夾>/Examples/Tutorial"` 可重建 `tutorial-diagrams.js`。更新版本時須重新核對參數、繼承關係及模擬起訖時間。
 
