@@ -555,15 +555,14 @@ h3 { font-size: 14px; margin: 9px 0; }
 #parameter-rows td { position: relative; }
 #parameter-rows input { display: block; width: 100%; height: 38px; padding: 0; border: none; color: inherit; background: transparent; font: inherit; font-variant-numeric: tabular-nums; }
 #parameter-rows input:focus { outline: 2px solid #0876c9; outline-offset: 2px; }
-#parameter-rows td[data-result]:not([data-result=""]):not(:focus-within) input { color: transparent; }
-#parameter-rows td[data-result]:not([data-result=""]):not(:focus-within)::after {
-  content: attr(data-result); position: absolute; left: 12px; right: 52px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; top: 50%; transform: translateY(-50%);
-  pointer-events: none; color: inherit; font-variant-numeric: tabular-nums;
+#parameter-rows td[data-result]:not([data-result=""]):not(:focus-within) input {
+  position: absolute; inset: 0; color: transparent; cursor: text;
 }
 #parameter-rows td[data-result]:not([data-result=""]):not(:focus-within)::before {
-  content: "ƒx"; position: absolute; right: 18px; top: 50%; transform: translateY(-50%);
-  pointer-events: none; color: #527493; font-size: 13px;
+  content: attr(data-result); font-variant-numeric: tabular-nums;
+}
+#parameter-rows td[data-result]:not([data-result=""]):not(:focus-within)::after {
+  content: "f(x)"; margin-left: 10px; color: #527493; font-size: 13px;
 }
 #parameter-rows td:last-child { color: #586c7e; }
 #parameter-rows button { position: absolute; right: 6px; top: 4px; height: 30px; border: none; background: transparent; font-size: 20px; color: #63778a; cursor: pointer; }
