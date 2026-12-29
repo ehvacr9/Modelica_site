@@ -405,6 +405,41 @@ document.getElementById("app").addEventListener("load", async event => {
     }
   });
 
+  test("parameter columns drag independently, fit long text and reset", () => {
+    app.loadSystem2();
+    $("model-parameters").click();
+    const original = JSON.stringify(state());
+    const handles = [...doc.querySelectorAll(".parameter-resizer")];
+    const width = i => handles[i].parentElement.offsetWidth;
+    const fit = (i, shiftKey=false) => handles[i].dispatchEvent(new app.MouseEvent("dblclick", {shiftKey}));
+    const saved = app.localStorage.getItem("modelica.parameterWidths");
+    try {
+      fit(1, true);
+      const before = width(1), other = width(3);
+      const handle = handles[1];
+      handle.setPointerCapture = () => {};
+      for (const [type,x] of [["pointerdown",100],["pointermove",240],["lostpointercapture",240]])
+        handle.dispatchEvent(new app.PointerEvent(type,{pointerId:7,clientX:x}));
+      assert(Math.abs(width(1)-before-140) <= 1 && width(3) === other, "拖曳公式欄不應擠壓說明欄");
+      fit(1);
+      handles[3].dispatchEvent(new app.KeyboardEvent("keydown",{key:"ArrowRight"}));
+      assert(width(3) === other+16, "說明欄鍵盤調整失敗");
+      fit(3);
+      for (const row of [...$("parameter-rows").rows].slice(0,-1)) for (const index of [1,3]) {
+        const input = row.cells[index].firstChild;
+        assert(input.scrollWidth <= input.clientWidth + 1, "自動調寬後文字仍被截斷 " + input.value);
+      }
+      const size = width(1);
+      $("tab-modeling").click();
+      $("model-parameters").click();
+      assert(width(1) === size && JSON.stringify(state()) === original, "切頁後欄寬或模型資料有變");
+    } finally {
+      fit(1, true);
+      if (saved) app.localStorage.setItem("modelica.parameterWidths", saved);
+      $("tab-modeling").click();
+    }
+  });
+
   test("expression, result and description are independent", () => {
     app.loadSystem1();
     $("model-parameters").click();

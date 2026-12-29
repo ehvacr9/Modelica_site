@@ -562,6 +562,13 @@ h3 { font-size: 14px; margin: 9px 0; }
 #parameters th, #parameters td { border-bottom: 1px solid #dce5ec; padding: 0 12px; text-align: left; }
 #parameters th + th, #parameters td + td { border-left: 1px solid #dce5ec; }
 #parameters th { position: sticky; top: 0; z-index: 1; background: #edf3f8; color: #38536b; height: 38px; }
+#parameters th { user-select: none; }
+#parameters th:is(:hover, :focus-within) { z-index: 2; }
+.parameter-measure { position: fixed; visibility: hidden; white-space: pre; width: max-content; font-size: 14px; font-variant-numeric: tabular-nums; }
+.parameter-resizer { position: absolute; top: 0; bottom: 0; right: -5px; width: 12px; touch-action: none; cursor: col-resize; }
+#parameters th:last-child .parameter-resizer { right: 0; }
+.parameter-resizer::after { content: ""; position: absolute; inset: 10px 5px; border-radius: 2px; background: #acbfce; }
+.parameter-resizer:is(:hover, :active, :focus-visible)::after { inset-block: 0; background: #0876c9; }
 #parameters th:first-child { width: 23%; }
 #parameters th:nth-child(2) { width: 32%; }
 #parameters th:nth-child(3) { width: 20%; }

@@ -2602,6 +2602,100 @@ function displayParameter(value) {
   return typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
 }
 
+function setupParameterColumns() {
+  const table = $("parameter-rows").closest("table");
+  const headers = [...table.tHead.rows[0].cells];
+  const minimum = [90, 130, 90, 130];
+  const maximum = 8192;
+  const storageKey = "modelica.parameterWidths";
+  const widths = () => headers.map(header => header.getBoundingClientRect().width);
+  function apply(sizes) {
+    table.style.minWidth = "0";
+    table.style.width = sizes.reduce((sum, size) => sum + size, 0) + "px";
+    headers.forEach((header, i) => { header.style.width = sizes[i] + "px"; });
+  }
+  function save() {
+    try {
+      if (table.style.width) localStorage.setItem(storageKey, JSON.stringify(widths()));
+      else localStorage.removeItem(storageKey);
+    } catch { /* The current page still retains the widths when storage is disabled. */ }
+  }
+  try {
+    const sizes = JSON.parse(localStorage.getItem(storageKey));
+    if (Array.isArray(sizes) && sizes.length === headers.length &&
+        sizes.every((size,i) => Number.isFinite(size) && size >= minimum[i] && size <= maximum)) apply(sizes);
+  } catch { /* Use the responsive defaults. */ }
+
+  const observer = new ResizeObserver(entries => {
+    for (const {target} of entries) {
+      if (target.offsetWidth) target.lastElementChild.setAttribute("aria-valuenow", target.offsetWidth);
+    }
+  });
+  headers.forEach((header, index) => {
+    const handle = document.createElement("span");
+    handle.className = "parameter-resizer";
+    handle.tabIndex = 0;
+    handle.title = "拖曳調整欄寬，按兩下配合內容，Shift＋按兩下還原全部欄寬";
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-orientation", "vertical");
+    handle.setAttribute("aria-label", "調整 " + header.textContent + " 欄寬");
+    handle.setAttribute("aria-valuemin", minimum[index]);
+    handle.setAttribute("aria-valuemax", maximum);
+    header.append(handle);
+    observer.observe(header);
+
+    function resize(width) {
+      const sizes = widths();
+      sizes[index] = Math.min(maximum, Math.max(minimum[index], width));
+      apply(sizes);
+    }
+    function fit(reset) {
+      if (reset) {
+        table.style.width = table.style.minWidth = "";
+        for (const cell of headers) cell.style.width = "";
+      } else {
+        const probe = document.createElement("div");
+        probe.className = "parameter-measure";
+        for (const row of $("parameter-rows").rows) {
+          const field = row.cells[index].firstElementChild;
+          const line = document.createElement("div");
+          line.textContent = field.value || field.textContent;
+          probe.append(line);
+        }
+        $("parameters").append(probe);
+        const width = probe.offsetWidth;
+        probe.remove();
+        resize(width + (index === 3 ? 52 : 32));
+      }
+      save();
+    }
+    let drag;
+    handle.onpointerdown = event => {
+      if (event.button !== 0 || drag) return;
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      drag = {id:event.pointerId, x:event.clientX, width:header.getBoundingClientRect().width};
+    };
+    handle.onpointermove = event => {
+      if (drag?.id === event.pointerId) resize(drag.width + event.clientX - drag.x);
+    };
+    handle.onlostpointercapture = () => {
+      drag = null;
+      save();
+    };
+    handle.ondblclick = event => fit(event.shiftKey);
+    handle.onkeydown = event => {
+      if (event.key === "Enter") fit(event.shiftKey);
+      else if (["ArrowLeft","ArrowRight"].includes(event.key)) {
+        resize(header.offsetWidth + (event.key === "ArrowRight" ? 16 : -16));
+        save();
+      } else return;
+      event.preventDefault();
+    };
+  });
+}
+setupParameterColumns();
+
 const exampleDescriptions = {
   V:"房間體積", eps:"熱回收效率", TASup_nominal:"房間額定送風溫度",
   wASup_nominal:"額定送風濕度比（相對濕度 90%）", TRooSet:"室內設定溫度",
