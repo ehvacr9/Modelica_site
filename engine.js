@@ -104,7 +104,7 @@ const CircuitEngine = (() => {
         for (const next of node.neighbors) group.add(next);
         if (node.id === undefined) continue;
         if (chosen && chosen.id !== node.id)
-          throw new Error(`同一流體迴路的介質不一致。${chosen.part.id} 指定 ${chosen.id}，${node.part.id} 指定 ${node.id}。請將其中一側改為自動或選用相同介質。`);
+          throw new Error(`同一流體迴路的介質不一致。${chosen.part.id} 指定 ${chosen.id}，${node.part.id} 指定 ${node.id}。請選用相同介質，或在已指定的介質欄位點選 ⓘ 解除指定。`);
         chosen = node;
       }
       const id = chosen?.id ?? data.components.find(part => part?.type === start.field.type)?.id;

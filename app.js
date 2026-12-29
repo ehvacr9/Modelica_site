@@ -1376,34 +1376,36 @@ function buildPropertyFields() {
     select.dataset.field = key;
     groups.get("介質設定").push(propertyField(item, label, select));
 
-    // Display the only compatible package without changing a saved binding.
-    if (choices.length === 1) {
-      select.add(new Option(choices[0].id, choices[0].id));
-      continue;
-    }
-    const automatic = item[key] ? structuredClone(model) : model;
-    if (item[key]) delete automatic.components.find(part => part.id === item.id)[key];
-    const resolved = CircuitEngine.resolveMedia(automatic).get(item.id)[key];
-    select.add(new Option("自動（" + resolved + "）", ""));
-    for (const medium of choices)
-      select.add(new Option(medium.id, medium.id));
-    select.value = item[key] ?? "";
-    select.addEventListener("change", () => {
+    const current = CircuitEngine.resolveMedia(model).get(item.id)[key];
+    for (const medium of choices) select.add(new Option(medium.id, medium.id));
+    select.value = current;
+    function setMedium(id) {
       const candidate = structuredClone(model);
       const target = candidate.components.find(part => part.id === item.id);
-      if (select.value) target[key] = select.value;
+      if (id) target[key] = id;
       else delete target[key];
       try { CircuitEngine.generate(candidate); }
       catch (error) {
-        select.value = item[key] ?? "";
+        select.value = current;
         notify(error.message, true);
         return;
       }
-      if (select.value) item[key] = select.value;
+      if (id) item[key] = id;
       else delete item[key];
       render();
       invalidate();
+    }
+    select.addEventListener("change", () => {
+      if (select.value && select.value !== current) setMedium(select.value);
     });
+    if (item[key]) {
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "button subtle";
+      reset.textContent = "解除指定，跟隨迴路";
+      reset.onclick = () => setMedium(null);
+      select.parentNode.querySelector(".property-note").append(" ", reset);
+    }
   }
   if (item.type === "prescribedTemperature") {
     const note = document.createElement("p");
