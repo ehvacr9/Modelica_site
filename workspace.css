@@ -477,6 +477,20 @@ h3 { font-size: 14px; margin: 9px 0; }
 }
 #quick-settings input { font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 #quick-settings input:focus, #parameters-text:focus { outline: 2px solid #0876c9; background: white; }
+#quick-settings .flow-setting { margin-bottom: 12px; }
+#quick-settings .flow-option { display: inline-flex; margin: 4px 12px 0 0; gap: 5px; font-size: 12px; color: #345f80; cursor: pointer; }
+#quick-settings .flow-option input { margin: 0; width: 15px; height: 15px; accent-color: #0876c9; }
+#quick-settings .flow-setting details { font-size: 12px; color: #546675; }
+#quick-settings .flow-setting details:not([open]) { display: inline-block; vertical-align: top; margin-top: 4px; }
+#quick-settings .flow-setting details[open] { padding-top: 4px; overflow-wrap: anywhere; }
+@media (max-height: 730px) {
+  #parameters-dialog { padding-block: 14px; }
+  #quick-settings fieldset { margin-bottom: 10px; }
+  #quick-settings label { margin-top: 5px; }
+  #quick-settings input { padding-block: 5px; }
+}
+#quick-settings .flow-setting summary { width: fit-content; cursor: pointer; }
+#quick-settings label[hidden] { display: none; }
 #parameter-advanced { border-top: 1px solid #dde5eb; padding-top: 12px; }
 #parameter-advanced label { display: block; margin: 10px 0 5px; font-size: 13px; }
 #parameters-text { resize: vertical; }

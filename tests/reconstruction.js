@@ -104,6 +104,11 @@ document.getElementById("app").addEventListener("load", async event => {
       }
       clean();
       assert(state().components.length === 0 && state().wires.length === 0, "重建前畫布必須為空");
+      if (expected.parameters) {
+        $("model-parameters").click();
+        $("parameters-text").value = Object.entries(expected.parameters).map(([key,value]) => key + "=" + value).join("\n");
+        $("save-parameters").click();
+      }
       for (const part of expected.components) {
         addFromLibrary(part.type);
         let current = state().components.at(-1);
@@ -208,7 +213,7 @@ document.getElementById("app").addEventListener("load", async event => {
   });
 
   test("room and control signal can bind to an explicit nominal air flow parameter", () => {
-    app.loadSystem2();
+    app.installModel(app.system2Model(false));
     $("model-parameters").click();
     $("parameters-text").value = "mA_flow_nominal=0.7";
     $("save-parameters").click();
@@ -225,15 +230,51 @@ document.getElementById("app").addEventListener("load", async event => {
       state().components.find(item => item.id === "mAir_flow").value === "mA_flow_nominal" &&
       $("code").textContent.includes("mAir_flow(k=mA_flow_nominal)"), "無法綁定額定流率");
     $("model-parameters").click();
-    $("parameters-text").value = "mA_flow_nominal=-1";
+    const nominal = $("quick-settings").querySelector("[data-flow=mA_flow_nominal]");
+    nominal.value = "-1";
     $("save-parameters").click();
     assert($("parameters-dialog").open && !$("parameters-error").hidden &&
       state().parameters.mA_flow_nominal === 0.7, "不應接受超出房間流率範圍的參數");
-    $("parameters-text").value = "";
+    nominal.value = "";
     $("save-parameters").click();
     assert($("parameters-dialog").open && !$("parameters-error").hidden,
       "移除仍在使用的參數應被拒絕");
     $("cancel-parameters").click();
+  });
+
+  test("System2 shared air and water flows, operating overrides and legacy opt-in", () => {
+    const flow = name => $("quick-settings").querySelector("[data-flow=" + name + "]");
+    const follow = input => input.closest(".flow-setting").querySelector("input[type=checkbox]");
+    app.loadSystem2();
+    $("model-parameters").click();
+    const air = flow("mA_flow_nominal"), water = flow("mWat_flow_nominal");
+    assert(follow(air).checked && follow(water).checked, "新範例應共用流率");
+    air.value = "0.72";
+    water.value = "0.4";
+    follow(air).click();
+    $("quick-settings").querySelector("[data-setpoint=mAir_flow]").value = "0.35";
+    $("save-parameters").click();
+    const data = state(), code = $("code").textContent;
+    assert(data.parameters.mA_flow_nominal === 0.72 && data.parameters.mWat_flow_nominal === 0.4 &&
+      code.includes("mAir_flow(k=0.35)") && code.includes("mWat_flow(k=mWat_flow_nominal)") &&
+      code.includes("m1_flow_nominal=mWat_flow_nominal") && code.includes("m2_flow_nominal=mA_flow_nominal"), "控制與額定流率錯誤");
+    for (const id of ["vol","fan","hex","senTemHXOut","senTemSupAir","cooCoi"]) {
+      const part = data.components.find(item => item.id === id);
+      assert(part[id === "vol" ? "mFlow" : "value"] === "mA_flow_nominal", id + " 未連動");
+    }
+    $("model-parameters").click();
+    follow(flow("mA_flow_nominal")).click();
+    $("save-parameters").click();
+    assert($("code").textContent.includes("mAir_flow(k=mA_flow_nominal)"), "無法恢復連動");
+    const old = app.system2Model(false);
+    old.components.find(item => item.id === "fan").value = 0.2;
+    app.installModel(old);
+    $("model-parameters").click();
+    assert(!follow(flow("mA_flow_nominal")), "舊模型不同的流率不應自動合併");
+    follow(flow("mWat_flow_nominal")).click();
+    $("save-parameters").click();
+    assert(state().components.find(item => item.id === "fan").value === 0.2 &&
+      $("code").textContent.includes("mWat_flow(k=mWat_flow_nominal)"), "舊模型連動錯誤");
   });
 
   test("SpaceCooling quick settings preserve precision and validate before saving", () => {
@@ -621,9 +662,10 @@ document.getElementById("app").addEventListener("load", async event => {
         if (example === "System2" && status?.ready && reconstructed.length === 2) {
           const base = reconstructed.find(item => item.example === "System2").expected;
           const flowModel = structuredClone(base);
-          flowModel.parameters = {mA_flow_nominal:base.components.find(part => part.id === "vol").mFlow};
-          flowModel.components.find(part => part.id === "vol").mFlow = "mA_flow_nominal";
-          flowModel.components.find(part => part.id === "mAir_flow").value = "mA_flow_nominal";
+          for (const part of flowModel.components)
+            for (const key of ["value","mFlow","waterFlow"])
+              if (Object.hasOwn(base.parameters,part[key])) part[key] = base.parameters[part[key]];
+          delete flowModel.parameters;
           const flowResult = await engine.simulate(flowModel, stage => {
             output.dataset.simulationStatus = `額定空氣流率參數: ${stage}`;
           });
@@ -636,7 +678,7 @@ document.getElementById("app").addEventListener("load", async event => {
                 `${variable} 第 ${row + 1} 點不一致`);
           }
           const fanFlow = flowResult.columns[flowResult.names.indexOf("fan.m_flow")];
-          assert(Math.abs(fanFlow[fanFlow.length - 1] - flowModel.parameters.mA_flow_nominal) < 1e-8,
+          assert(Math.abs(fanFlow[fanFlow.length - 1] - base.parameters.mA_flow_nominal) < 1e-8,
             "風機穩定後流率未等於綁定的設定值");
           output.textContent += "PASS 額定空氣流率參數: OpenModelica 模擬結果一致\n";
           const inputModel = structuredClone(base);
@@ -664,7 +706,7 @@ document.getElementById("app").addEventListener("load", async event => {
           arrayModel.wires.push({from:{id:"out",port:"fluid3"},to:{id:"vol",port:"fluid3"}},
             {from:{id:"souWat",port:"fluid2"},to:{id:"sinWat",port:"fluid2"}});
           const coilModel = structuredClone(base);
-          coilModel.parameters = {functionCheck:"abs(-1)+sqrt(4)+sin(0)+cos(0)+tan(0)+asin(0)+acos(1)+atan(0)+atan2(0,1)+sinh(0)+cosh(0)+tanh(0)+exp(0)+log(Modelica.Constants.e)+log10(10)+min(1,2)+max(1,2)"};
+          coilModel.parameters = {...base.parameters, functionCheck:"abs(-1)+sqrt(4)+sin(0)+cos(0)+tan(0)+asin(0)+acos(1)+atan(0)+atan2(0,1)+sinh(0)+cosh(0)+tanh(0)+exp(0)+log(Modelica.Constants.e)+log10(10)+min(1,2)+max(1,2)"};
           Object.assign(coilModel.components.find(part => part.id === "cooCoi"),
             {useQFlowNominal:false, uaNominal:"1000*sin(Modelica.Constants.pi/2)"});
           coilModel.components.find(part => part.id === "fan").nominalValuesDefineDefaultPressureCurve = false;

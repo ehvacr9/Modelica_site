@@ -1413,12 +1413,36 @@ function loadSystem1() {
   installModel(sample);
 }
 
-function system2Model() {
+const flowGroups = [
+  {name:"mA_flow_nominal", label:"空氣", control:"mAir_flow", targets:[
+    ["vol","mixingVolume","mFlow"], ["hex","heatRecovery","value"],
+    ["senTemHXOut","temperatureSensor","value"], ["senTemSupAir","temperatureSensor","value"],
+    ["cooCoi","coolingCoil","value"], ["fan","airFan","value"]
+  ]},
+  {name:"mWat_flow_nominal", label:"冷水", control:"mWat_flow", targets:[
+    ["cooCoi","coolingCoil","waterFlow"]
+  ]}
+];
+
+function flowTargets(data, group) {
+  return [...group.targets, [group.control,"realConstant","value"]].map(([id,type,key]) =>
+    [data.components.find(item => item.id === id && item.type === type), key]);
+}
+
+function bindSharedFlow(data, group) {
+  const targets = flowTargets(data, group);
+  const [first, key] = targets[0];
+  data.parameters ??= {};
+  data.parameters[group.name] = first[key];
+  for (const [item, field] of targets) item[field] = group.name;
+}
+
+function system2Model(shared = true) {
   const component = (id, type, x, y, extra = {}) => ({
     id, type, x, y, rotation: defaultRotation(type), ...extra
   });
   const wire = (a, ap, b, bp) => ({from:{id:a, port:ap}, to:{id:b, port:bp}});
-  return {
+  const sample = {
     diagramVersion: 2,
     components: [
       component("MediumA", "medium", 1440, -168, {pDefault:101325, tDefault:293.15, xWater:0.01}),
@@ -1459,6 +1483,8 @@ function system2Model() {
     ],
     stopTime: 10800
   };
+  if (shared) for (const group of flowGroups) bindSharedFlow(sample, group);
+  return sample;
 }
 
 function loadSystem2() {
@@ -2272,6 +2298,89 @@ function roomSettingsAvailable() {
   return model.components.some(part => part.id === "vol" && part.type === "mixingVolume");
 }
 
+function showFlowSettings(root, group) {
+  const {name, label, control} = group;
+  const targets = flowTargets(model, group);
+  const signal = targets.at(-1)[0];
+  if (!signal) return;
+  const shared = Object.hasOwn(model.parameters || {}, name);
+  const canLink = !shared && !model.components.some(item => item.id === name) &&
+    typeof signal.value === "number" && signal.value > 0 &&
+    targets.every(([item, key]) => item?.[key] === signal.value);
+  const section = document.createElement("div");
+  section.className = "flow-setting";
+  const row = document.createElement("label");
+  const input = document.createElement("input");
+  const unit = document.createElement("span");
+  unit.textContent = "kg/s";
+  const raw = shared ? model.parameters[name] : signal.value;
+  input.defaultValue = displayParameter(raw);
+  input.dataset.flow = name;
+  input.title = shared ? name + " = " + raw : control;
+  row.append(label + (shared ? "額定流率" : "控制流率"), input, unit);
+  section.append(row);
+  if (shared || canLink) {
+    const option = document.createElement("label");
+    option.className = "flow-option";
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.setAttribute("aria-label", label + (shared ? "控制值跟隨額定流率" : "共用額定流率"));
+    toggle.checked = shared && signal.value === name;
+    const independent = document.createElement("label");
+    const setpoint = document.createElement("input");
+    setpoint.dataset.setpoint = control;
+    setpoint.defaultValue = displayParameter(toggle.checked ? CircuitEngine.evaluateParameter(model, name) : signal.value);
+    independent.append(label + "控制流率", setpoint, unit.cloneNode(true));
+    independent.hidden = !shared || toggle.checked;
+    toggle.onchange = () => { independent.hidden = !shared || toggle.checked; };
+    option.append(toggle, shared ? "控制值跟隨額定流率" : "將相同的設備額定值與控制值設為共用參數");
+    section.append(option, independent);
+  }
+  if (shared) {
+    const info = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "查看連動設備";
+    const linked = targets.slice(0,-1).filter(([item,key]) => item?.[key] === name);
+    info.append(summary, name + " → " + (linked.map(([item]) => item.id).join("、") || "目前沒有連動設備"));
+    section.querySelector(".flow-option").after(info);
+  }
+  root.append(section);
+}
+
+function displayParameter(value) {
+  return typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
+}
+
+function applyFlowSettings(candidate) {
+  for (const group of flowGroups) {
+    const {name, control} = group;
+    const input = $("quick-settings").querySelector('[data-flow="' + name + '"]');
+    if (!input) continue;
+    const section = input.closest(".flow-setting");
+    const linked = section.querySelector("input[type=checkbox]")?.checked;
+    const signal = candidate.components.find(item => item.id === control);
+    const read = (field, original) => {
+      if (!field.value.trim()) {
+        field.focus();
+        throw new Error("請填寫" + group.label + "質量流率。");
+      }
+      return field.value.trim() === field.defaultValue ? original : parameterInputValue(field.value);
+    };
+    if (Object.hasOwn(model.parameters || {}, name)) {
+      if (Object.hasOwn(candidate.parameters, name)) throw new Error(name + " 已在額定流率設定中定義。");
+      candidate.parameters[name] = read(input, model.parameters[name]);
+      const original = signal.value === name ? CircuitEngine.evaluateParameter(model, name) : signal.value;
+      signal.value = linked ? name : read(section.querySelector("[data-setpoint]"), original);
+    } else if (linked) {
+      if (Object.hasOwn(candidate.parameters, name)) throw new Error(name + " 已在自訂參數中定義。");
+      bindSharedFlow(candidate, group);
+      candidate.parameters[name] = read(input, candidate.parameters[name]);
+    } else {
+      signal.value = read(input, signal.value);
+    }
+  }
+}
+
 function showQuickSettings() {
   const root = $("quick-settings");
   root.replaceChildren();
@@ -2285,9 +2394,7 @@ function showQuickSettings() {
     ]],
     ["空調", [
       ["souWat", "waterSource", "冷水供水溫度", "K"],
-      ["hex", "heatRecovery", "熱回收效率", "0–1", "effectiveness"],
-      ["mAir_flow", "realConstant", "送風質量流率", "kg/s"],
-      ["mWat_flow", "realConstant", "供水質量流率", "kg/s"]
+      ["hex", "heatRecovery", "熱回收效率", "0–1", "effectiveness"]
     ]]
   ];
   for (const [title, fields] of sections) {
@@ -2302,7 +2409,7 @@ function showQuickSettings() {
       const input = document.createElement("input"), suffix = document.createElement("span");
       const raw = part[key], celsius = unit === "K" && typeof raw === "number";
       const value = celsius ? raw - 273.15 : raw;
-      input.defaultValue = typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
+      input.defaultValue = displayParameter(value);
       input.dataset.part = id;
       input.dataset.key = key;
       input.title = id + " · " + raw + " " + unit;
@@ -2313,11 +2420,12 @@ function showQuickSettings() {
       section.append(row);
     }
     if (section.querySelector("input")) root.append(section);
+    if (title === "空調") for (const group of flowGroups) showFlowSettings(root, group);
   }
 }
 
 function applyQuickSettings(candidate) {
-  for (const input of $("quick-settings").querySelectorAll("input")) {
+  for (const input of $("quick-settings").querySelectorAll("input[data-part]")) {
     // Keep full precision and original expressions when the display value is unchanged.
     if (input.value.trim() === input.defaultValue) continue;
     const part = candidate.components.find(item => item.id === input.dataset.part);
@@ -2339,8 +2447,10 @@ function applyQuickSettings(candidate) {
 
 $("model-parameters").addEventListener("click", () => {
   showQuickSettings();
-  $("parameter-advanced").open = !$("quick-settings").childElementCount || !!model.parameters;
-  $("parameters-text").value = Object.entries(model.parameters || {}).map(([name, value]) => `${name}=${value}`).join("\n");
+  const custom = Object.entries(model.parameters || {}).filter(([name]) =>
+    ![...$("quick-settings").querySelectorAll("[data-flow]")].some(input => input.dataset.flow === name));
+  $("parameter-advanced").open = !$("quick-settings").childElementCount || custom.length > 0;
+  $("parameters-text").value = custom.map(([name, value]) => `${name}=${value}`).join("\n");
   $("parameters-error").hidden = true;
   $("parameters-dialog").showModal();
 });
@@ -2358,6 +2468,11 @@ $("save-parameters").addEventListener("click", () => {
     }
     const candidate = {...model, components:structuredClone(model.components), parameters};
     applyQuickSettings(candidate);
+    applyFlowSettings(candidate);
+    for (const {name, label} of flowGroups) {
+      if ($("quick-settings").querySelector('[data-flow="' + name + '"]') && Object.hasOwn(parameters, name) &&
+          CircuitEngine.evaluateParameter(candidate, name) <= 0) throw new Error(label + "額定流率必須大於 0。");
+    }
     CircuitEngine.generate(candidate);
     model.components = candidate.components;
     if (Object.keys(parameters).length) model.parameters = parameters;
