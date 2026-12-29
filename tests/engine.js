@@ -16,6 +16,28 @@ test("rejects malformed or missing values", () => {
     fails(() => CircuitEngine.parseCsv(csv(text)));
   }
 });
+test("unit expressions produce SI values and plain Modelica", () => {
+  const data = {components:[], wires:[], stopTime:1, parameters:{
+    Tamp:"10[K]", Cp:"0.5[J/kg/K]", htc:"10[W/m^2/K]", rho:"2300[kg/m^3]", k:"0.1[W/(m*K)]",
+    length:"50[cm]", area:"length*2[m]", heat:"htc*area*Tamp", power:"1[kW]+100[W]",
+    cold:"-10[degC]", temp:"24[°C]", massRate:"3600[kg/h]", small:"1[m^-1]"
+  }};
+  const results = CircuitEngine.parameterResults(data);
+  for (const [key, number, unit] of [
+    ["Tamp",10,"K"], ["Cp",0.5,"J/(kg·K)"], ["htc",10,"W/(m²·K)"], ["rho",2300,"kg/m³"],
+    ["k",0.1,"W/(m·K)"], ["area",1,"m²"], ["heat",100,"W"], ["power",1100,"W"],
+    ["cold",263.15,"K"], ["temp",297.15,"K"], ["massRate",1,"kg/s"], ["small",1,"1/m"]
+  ]) {
+    const row = results.get(key);
+    assert(row.number === number && row.unit === unit, key + " 單位或換算錯誤 " + JSON.stringify(row));
+  }
+  const code = CircuitEngine.generate(data);
+  assert(!code.includes("[") && code.includes("power=1000+100;") && code.includes("heat=htc*area*Tamp;"),
+    "單位不可直接輸出至 Modelica");
+  for (const bad of ["10[badUnit]", "10[]", "2[W/(m*K]", "1[m]+2[s]", "1[kg][m]", "1[W];", "2[kW"] )
+    fails(() => CircuitEngine.generate({...data, parameters:{x:bad}}));
+});
+
 test("validates connections", () => {
   fails(() => CircuitEngine.generate({components: [{id:"TOut", type:"fixedTemperature", value:263.15}],
     wires: [], stopTime:1}, true));

@@ -120,7 +120,106 @@ const CircuitEngine = (() => {
   ]);
   const expressionConstants = new Map([["pi", Math.PI], ["e", Math.E]]);
 
-  function expressionContext(data) {
+  // Symbols are normalized to SI before Modelica generation. Keep named units
+  // for the display, but compare their base dimensions when combining terms.
+  const dimensions = {
+    Hz:{s:-1}, N:{kg:1,m:1,s:-2}, Pa:{kg:1,m:-1,s:-2}, J:{kg:1,m:2,s:-2},
+    W:{kg:1,m:2,s:-3}, V:{kg:1,m:2,s:-3,A:-1}, C:{A:1,s:1}, Ω:{kg:1,m:2,s:-3,A:-2}
+  };
+  const unitScales = new Map([
+    ...["m","kg","s","K","A","mol","cd","rad",...Object.keys(dimensions)].map(key => [key,[key,1]]),
+    ["1",["",1]], ["%",["",0.01]], ["g",["kg",0.001]], ["min",["s",60]], ["h",["s",3600]],
+    ["L",["m",0.001,3]], ["bar",["Pa",1e5]], ["mm",["m",1e-3]], ["cm",["m",0.01]],
+    ["km",["m",1000]], ["ms",["s",1e-3]], ["mW",["W",1e-3]], ["kW",["W",1000]],
+    ["MW",["W",1e6]], ["kJ",["J",1000]], ["MJ",["J",1e6]], ["kPa",["Pa",1e3]],
+    ["MPa",["Pa",1e6]], ["Wh",["J",3600]], ["kWh",["J",3.6e6]]
+  ]);
+  function combine(left, right, sign = 1) {
+    const powers = {...left};
+    for (const [key, exponent] of Object.entries(right)) {
+      powers[key] = (powers[key] || 0) + sign * exponent;
+      if (!powers[key]) delete powers[key];
+    }
+    return powers;
+  }
+  function basePowers(powers) {
+    let base = {};
+    for (const [key,power] of Object.entries(powers))
+      base = combine(base, dimensions[key] || {[key]:1}, power);
+    return base;
+  }
+  function sameUnit(a,b) {
+    return !Object.keys(combine(basePowers(a), basePowers(b), -1)).length;
+  }
+  function formatUnit(powers) {
+    // Prefer a simpler equivalent for derived expressions such as W·kg/J.
+    if (Object.keys(powers).length > 1) {
+      const base = basePowers(powers);
+      for (const [symbol, dims] of Object.entries(dimensions))
+        if (sameUnit(base, dims)) return symbol;
+      if (Object.keys(base).length < Object.keys(powers).length) powers = base;
+    }
+    const top = [], bottom = [];
+    for (const [key, exponent] of Object.entries(powers)) {
+      const n = Math.abs(exponent);
+      const suffix = n === 1 ? "" : Number.isInteger(n) ?
+        String(n).replace(/\d/g, d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]) : "^" + n;
+      (exponent > 0 ? top : bottom).push(key + suffix);
+    }
+    const divisor = bottom.join("·");
+    if (!top.length && !bottom.length) return "";
+    return (top.join("·") || "1") + (!divisor ? "" : bottom.length > 1 ? "/(" + divisor + ")" : "/" + divisor);
+  }
+  function parseUnit(text) {
+    const source = text.replace(/[·⋅]/g,"*").replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, digits =>
+      "^" + [...digits].map(d => "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(d)).join("")).trim();
+    if (["degC","°C"].includes(source)) return {powers:{K:1}, scale:1, offset:273.15};
+    const tokens = source.match(/_[A-Za-z0-9]+|[A-Za-zΩ]+|[-+]?\d+|\S/g) || [];
+    let index = 0;
+    function factor() {
+      const symbol = tokens[index++];
+      let result;
+      if (symbol === "(") {
+        result = product();
+        if (tokens[index++] !== ")") throw new Error("單位括號不匹配。");
+      } else {
+        if (!unitScales.has(symbol)) throw new Error("無法辨識單位 [" + text + "]。");
+        const [key,scale,power = 1] = unitScales.get(symbol);
+        const suffix = tokens[index]?.startsWith("_") ? tokens[index++] : "";
+        result = {powers:key ? {[key + suffix]:power} : {}, scale};
+      }
+      if (tokens[index] === "^") {
+        index++;
+        const n = Number(tokens[index++]);
+        if (!Number.isInteger(n) || Math.abs(n) > 12) throw new Error("單位次方須為 −12 到 12 的整數。");
+        result = {powers:combine({},result.powers,n), scale:result.scale ** n};
+      }
+      return result;
+    }
+    function product() {
+      let result = factor();
+      while (tokens[index] === "*" || tokens[index] === "/") {
+        const sign = tokens[index++] === "*" ? 1 : -1;
+        const next = factor();
+        result = {powers:combine(result.powers,next.powers,sign), scale:result.scale * next.scale ** sign};
+      }
+      return result;
+    }
+    const unit = product();
+    if (index !== tokens.length || !Number.isFinite(unit.scale) || unit.scale <= 0)
+      throw new Error("單位格式無效，請使用 *、/、^ 或括號。");
+    if (/^kg\s*\/\s*kg$/.test(source)) unit.label = "kg/kg";
+    return unit;
+  }
+
+  function expressionContext(data, preview = false) {
+    const compiled = new Map();
+    const scalar = number => ({number});
+    function compatible(a,b) {
+      if (a.unit && b.unit && !sameUnit(a.unit,b.unit)) throw new Error("相加或比較的單位不相容。");
+      return a.unit || b.unit;
+    }
+
     const definitions = new Map(), resolving = new Set(), cache = new Map();
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
@@ -148,40 +247,44 @@ const CircuitEngine = (() => {
       if (resolving.has(name)) throw new Error(`模型參數 ${name} 有循環參照。`);
       if (cache.has(name)) return cache.get(name);
       resolving.add(name);
-      const value = evaluate(definitions.get(name));
-      resolving.delete(name);
-      cache.set(name, value);
-      return value;
+      try {
+        const value = evaluate(definitions.get(name), Object.hasOwn(data.parameters || {}, name) ? name : null);
+        cache.set(name, value);
+        return value;
+      } finally {
+        resolving.delete(name);
+      }
     }
-    function evaluate(value) {
+    function evaluate(value, parameter) {
       if (typeof value === "number") {
         if (!Number.isFinite(value)) throw new Error("參數必須是有限數值。");
-        return value;
+        return scalar(value);
       }
       if (typeof value !== "string" || value.length > 200 || !value.trim())
         throw new Error("參數表達式格式無效。");
-      const tokens = value.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z][A-Za-z0-9_]*|[+\-*/^(),]|\s+|./g) || [];
+      const tokens = value.match(/\[[^\[\]\r\n]*\]|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z][A-Za-z0-9_]*|[+\-*/^(),]|\s+|./g) || [];
       const list = tokens.filter(token => !/^\s+$/.test(token));
+      const output = value.includes("[") ? list.slice() : null;
       let index = 0;
       function finite(result) {
         if (!Number.isFinite(result)) throw new Error("參數表達式的運算結果不是有限數值。");
         return result;
       }
-      function primary() {
+      function atom() {
         const token = list[index++];
         if (token === "(") {
           const result = sum();
           if (list[index++] !== ")") throw new Error("參數表達式括號不匹配。");
           return result;
         }
-        if (/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token || "")) return finite(Number(token));
+        if (/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token || "")) return scalar(finite(Number(token)));
         if (token === "Modelica" && list[index] === ".") {
           if (definitions.has(token) || data.components.some(part => part && part.id === token))
             throw new Error("Modelica 名稱已被模型元件或參數使用，無法引用標準常數。");
           if (list[index + 1] !== "Constants" || list[index + 2] !== "." || !expressionConstants.has(list[index + 3]))
             throw new Error("僅支援 Modelica.Constants.pi 與 Modelica.Constants.e。");
           index += 4;
-          return expressionConstants.get(list[index - 1]);
+          return scalar(expressionConstants.get(list[index - 1]));
         }
         if (/^[A-Za-z][A-Za-z0-9_]*$/.test(token || "")) {
           if (list[index] !== "(") return resolve(token);
@@ -196,39 +299,89 @@ const CircuitEngine = (() => {
           }
           if (list[index++] !== ")" || args.length !== definition[0])
             throw new Error(`${token} 的參數數量或括號無效。`);
-          return finite(definition[1](...args));
+          let unit;
+          if (token === "abs") unit = args[0].unit;
+          if (token === "sqrt" && args[0].unit) unit = combine({}, args[0].unit, 0.5);
+          if (token === "min" || token === "max") unit = compatible(...args);
+          return {number:finite(definition[1](...args.map(arg => arg.number))), unit};
         }
         throw new Error("參數表達式包含不支援的語法。");
       }
+      function primary() {
+        const start = index;
+        const result = atom();
+        if (!list[index]?.startsWith("[")) return result;
+        if (!parameter) throw new Error("請在參數表的 Expression 欄輸入單位。");
+        const unit = parseUnit(list[index].slice(1,-1));
+        if (result.unit && Object.keys(result.unit).length)
+          throw new Error("已有單位的運算結果不可重複指定單位。");
+        const offset = unit.offset || 0;
+        const number = finite(result.number * unit.scale + offset);
+        output[index] = "";
+        if (unit.scale !== 1 || offset) {
+          if (index === start + 1 && /^[-.0-9]/.test(list[start])) output[start] = String(number);
+          else {
+            output[start] = "((" + output[start];
+            output[index] = ")*" + unit.scale + (offset ? "+" + offset : "") + ")";
+          }
+        }
+        index++;
+        return {number, unit:unit.powers, label:unit.label};
+      }
       function power() {
         const left = primary();
-        return list[index] === "^" ? (index++, finite(Math.pow(left, primary()))) : left;
+        if (list[index] !== "^") return left;
+        index++;
+        const right = primary();
+        if (right.unit && Object.keys(right.unit).length) throw new Error("指數不可帶有單位。");
+        return {number:finite(Math.pow(left.number, right.number)),
+          unit:left.unit && combine({}, left.unit, right.number)};
       }
       function product() {
         let result = power();
         while (list[index] === "*" || list[index] === "/") {
-          const operator = list[index++], right = power();
-          result = finite(operator === "*" ? result * right : result / right);
+          const multiply = list[index++] === "*", right = power();
+          const unit = result.unit || right.unit ? combine(result.unit, right.unit || {}, multiply ? 1 : -1) : undefined;
+          result = {number:finite(multiply ? result.number * right.number : result.number / right.number), unit};
         }
         return result;
       }
       function sum() {
         let sign = 1;
-        if (list[index] === "+" || list[index] === "-") sign = list[index++] === "-" ? -1 : 1;
-        let result = sign * product();
+        if (list[index] === "-" && /^[.0-9]/.test(list[index+1]) && /^\[(degC|°C)\]$/.test(list[index+2])) {
+          output[index++] = "";
+          list[index] = "-" + list[index];
+        } else if (list[index] === "+" || list[index] === "-") sign = list[index++] === "-" ? -1 : 1;
+        const first = product();
+        let result = {...first, number:sign * first.number};
         while (list[index] === "+" || list[index] === "-") {
           const operator = list[index++], right = product();
-          result = finite(operator === "+" ? result + right : result - right);
+          result = {number:finite(operator === "+" ? result.number + right.number : result.number - right.number),
+            unit:compatible(result,right)};
         }
         return result;
       }
       const result = sum();
-      if (index !== list.length || !Number.isFinite(result))
+      if (index !== list.length || !Number.isFinite(result.number))
         throw new Error("參數表達式無效或結果不是有限數值。");
+      if (parameter && output) compiled.set(parameter, output.join(""));
       return result;
     }
+    if (preview) {
+      const results = new Map();
+      for (const [name] of parameters) {
+        try {
+          const {number,unit,label} = resolve(name);
+          results.set(name,{number,unit:label || (unit ? formatUnit(unit) : "")});
+        } catch (error) { results.set(name, {error:error.message}); }
+      }
+      return results;
+    }
     for (const [name] of parameters) resolve(name);
-    return {evaluate, resolve, parameters};
+    return {
+      evaluate:value => evaluate(value).number, resolve:name => resolve(name).number,
+      parameters:parameters.map(([name,value]) => [name,compiled.get(name) ?? value])
+    };
   }
 
   function ports(part) {
@@ -742,5 +895,6 @@ const CircuitEngine = (() => {
     }
   }
   return {generate, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+    parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

@@ -1697,7 +1697,7 @@ function alignImportedModel(candidate) {
 function loadSystem1() {
   const sample = {
     diagramVersion: 2,
-    parameters: {V:"6*10*3", mA_flow_nominal:"V*1.2*6/3600", QRooInt_flow:1000},
+    parameters: {V:"6*10*3[m^3]", mA_flow_nominal:"V*1.2[kg/m^3]*6/3600[s]", QRooInt_flow:"1000[W]"},
     components: [
       {id: "MediumA", type: "medium", pDefault: 101325, tDefault: 293.15, xWater: 0.01, x: 480, y: -48},
       {id: "TOut", type: "fixedTemperature", value: 263.15, rotation: 90, x: 0, y: 120},
@@ -1723,22 +1723,22 @@ function system2Model() {
   const sample = {
     diagramVersion: 2,
     parameters: {
-      V: "6*10*3",
-      eps: 0.8,
-      TASup_nominal: 291.15,
-      wASup_nominal: 0.012,
-      TRooSet: 297.15,
-      TOut_nominal: 303.15,
+      V: "6*10*3[m^3]",
+      eps: "0.8[1]",
+      TASup_nominal: "291.15[K]",
+      wASup_nominal: "0.012[kg/kg]",
+      TRooSet: "297.15[K]",
+      TOut_nominal: "303.15[K]",
       THeaRecLvg: "TOut_nominal - eps*(TOut_nominal - TRooSet)",
-      wHeaRecLvg: 0.0135,
-      QRooInt_flow: 1000,
-      QRooC_flow_nominal: "-QRooInt_flow - 10E3/30*(TOut_nominal - TRooSet)",
-      mA_flow_nominal: "1.3*QRooC_flow_nominal/1006/(TASup_nominal - TRooSet)",
-      dTFan: 2,
-      QCoiC_flow_nominal: "mA_flow_nominal*(TASup_nominal - THeaRecLvg - dTFan)*1006 + mA_flow_nominal*(wASup_nominal - wHeaRecLvg)*2458.3e3",
-      TWSup_nominal: 285.15,
-      TWRet_nominal: 289.15,
-      mW_flow_nominal: "-QCoiC_flow_nominal/(TWRet_nominal - TWSup_nominal)/4200"
+      wHeaRecLvg: "0.0135[kg/kg]",
+      QRooInt_flow: "1000[W]",
+      QRooC_flow_nominal: "-QRooInt_flow - 10E3[W/K]/30*(TOut_nominal - TRooSet)",
+      mA_flow_nominal: "1.3*QRooC_flow_nominal/1006[J/kg/K]/(TASup_nominal - TRooSet)",
+      dTFan: "2[K]",
+      QCoiC_flow_nominal: "mA_flow_nominal*(TASup_nominal - THeaRecLvg - dTFan)*1006[J/kg/K] + mA_flow_nominal*(wASup_nominal - wHeaRecLvg)*2458.3e3[J/kg]",
+      TWSup_nominal: "285.15[K]",
+      TWRet_nominal: "289.15[K]",
+      mW_flow_nominal: "-QCoiC_flow_nominal/(TWRet_nominal - TWSup_nominal)/4200[J/kg/K]"
     },
     components: [
       component("MediumA", "medium", 1440, -168, {pDefault:101325, tDefault:293.15, xWater:0.01}),
@@ -1793,6 +1793,10 @@ function installModel(sample) {
     return;
   }
   model = {...sample, components: layout.components, wires: layout.wires};
+  if (sample.parameters && !sample.parameterDescriptions) {
+    model.parameterDescriptions = Object.fromEntries(Object.keys(sample.parameters)
+      .filter(name => Object.hasOwn(exampleDescriptions,name)).map(name => [name, exampleDescriptions[name]]));
+  }
   $("stop-time").value = model.stopTime;
   selected = null; pending = null; $("wire-hint").textContent = "就緒";
   inspectorDraft.clear();
@@ -2591,55 +2595,76 @@ document.addEventListener("keydown", event => {
 $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
   propertyStates.delete(model);
-  model.components = []; model.wires = []; delete model.parameters;
+  model.components = []; model.wires = []; delete model.parameters; delete model.parameterDescriptions;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
 function displayParameter(value) {
   return typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
 }
 
-const defaultParameterUnits = {
-  V:"m³", eps:"1", TASup_nominal:"K", wASup_nominal:"kg/kg", TRooSet:"K",
-  TOut_nominal:"K", THeaRecLvg:"K", wHeaRecLvg:"kg/kg", QRooInt_flow:"W",
-  QRooC_flow_nominal:"W", mA_flow_nominal:"kg/s", dTFan:"K", QCoiC_flow_nominal:"W",
-  TWSup_nominal:"K", TWRet_nominal:"K", mW_flow_nominal:"kg/s", mWat_flow_nominal:"kg/s"
+const exampleDescriptions = {
+  V:"房間體積", eps:"熱回收效率", TASup_nominal:"房間額定送風溫度",
+  wASup_nominal:"額定送風濕度比（相對濕度 90%）", TRooSet:"室內設定溫度",
+  TOut_nominal:"室外設計溫度", THeaRecLvg:"熱回收器出口空氣溫度",
+  wHeaRecLvg:"熱回收器出口空氣濕度比", QRooInt_flow:"室內熱源功率",
+  QRooC_flow_nominal:"房間額定冷卻負荷", mA_flow_nominal:"額定空氣質量流率",
+  dTFan:"風機造成的空氣溫升", QCoiC_flow_nominal:"盤管額定冷卻負荷（含顯熱與潛熱）",
+  TWSup_nominal:"冷水供水溫度", TWRet_nominal:"冷水回水溫度", mW_flow_nominal:"額定冷水質量流率"
 };
 
-function addParameterRow(name = "", value = "") {
+function addParameterRow(name = "", value = "", description = "") {
   const row = $("parameter-rows").insertRow();
-  for (const [title, hint, initial] of [["參數名稱","＋ 新增參數",name],["數值或公式","數值或公式",value]]) {
+  function inputCell(title, hint, initial) {
     const field = document.createElement("input");
     field.setAttribute("aria-label", title);
     field.spellcheck = false;
     field.placeholder = hint;
     field.value = initial;
+    field.title = field.value;
     field.oninput = () => {
+      field.title = field.value;
       if (!row.nextElementSibling && field.value.trim()) addParameterRow();
     };
     row.insertCell().append(field);
+    return field;
   }
-  const unit = row.insertCell();
+  inputCell("Name", "＋ 新增參數", name);
+  inputCell("Expression", "例如 10[W/m^2/K]", value);
+  const output = document.createElement("output");
+  output.setAttribute("aria-label","Value");
+  row.insertCell().append(output);
+  const note = inputCell("Description", "說明", description);
+  note.maxLength = 500;
   const remove = document.createElement("button");
   remove.textContent = "×";
   remove.setAttribute("aria-label","刪除參數");
   remove.onclick = () => { row.remove(); refreshParameterPreview(); };
-  unit.append(document.createElement("span"), remove);
+  note.after(remove);
   return row;
 }
 
 function updateParameterCells(candidate) {
+  let results;
+  try { if (candidate) results = CircuitEngine.parameterResults(candidate); }
+  catch { /* The validation message is shown by refreshParameterPreview. */ }
   for (const row of $("parameter-rows").rows) {
-    const [key, field] = row.querySelectorAll("input");
-    const name = key.value.trim();
-    row.cells[2].firstChild.textContent = Object.hasOwn(defaultParameterUnits, name) ?
-      defaultParameterUnits[name] : name ? "—" : "";
-    let result = "";
-    if (typeof candidate?.parameters?.[name] === "string") {
-      try { result = displayParameter(CircuitEngine.evaluateParameter(candidate, name)); }
-      catch { /* Validation below reports invalid expressions. */ }
+    const name = row.cells[0].firstChild.value.trim();
+    const result = results?.get(name);
+    const output = row.cells[2].firstChild;
+    output.value = result?.error ? "—" : result ? displayParameter(result.number) : "";
+    if (result?.unit) {
+      output.append(" ");
+      for (const part of result.unit.split(/(_[A-Za-z0-9]+)/)) {
+        if (!part.startsWith("_")) output.append(part);
+        else {
+          const sub = document.createElement("sub");
+          sub.textContent = part.slice(1);
+          output.append(sub);
+        }
+      }
     }
-    field.title = result ? "公式（點選可編輯）\n" + field.value : "";
-    row.cells[1].dataset.result = result;
+    output.title = result?.error || output.textContent;
+    row.cells[1].firstChild.setAttribute("aria-invalid", String(Boolean(result?.error)));
   }
 }
 
@@ -2662,7 +2687,7 @@ $("parameter-component").onchange = event => {
 function openParameters() {
   updateComponentChoices();
   $("parameter-rows").replaceChildren();
-  for (const [name,value] of Object.entries(model.parameters || {})) addParameterRow(name,value);
+  for (const [name,value] of Object.entries(model.parameters || {})) addParameterRow(name,value,model.parameterDescriptions?.[name] ?? "");
   addParameterRow();
   updateParameterCells(model);
   $("parameters-error").hidden = true;
@@ -2678,18 +2703,19 @@ $("parameters").addEventListener("keydown", event => {
 // Keep numeric inspector edits on the same draft as the center panel until it is applied.
 const inspectorDraft = new Map();
 function parameterCandidate(preview = false) {
-  const parameters = Object.create(null);
+  const parameters = Object.create(null), descriptions = Object.create(null);
   for (const row of $("parameter-rows").rows) {
-    const [name, value] = [...row.querySelectorAll("input")].map(field => field.value.trim());
-    if (!name && !value) continue;
+    const [name, value, description] = [...row.querySelectorAll("input")].map(field => field.value.trim());
+    if (!name && !value && !description) continue;
     // Keep existing formulas visible while the user fills in a new row.
     if (preview && (!name || !value) && !Object.hasOwn(model.parameters || {}, name)) continue;
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name) || Object.hasOwn(parameters, name))
       throw new Error("請輸入不重複的參數名稱，以英文字母開頭，可包含數字與底線，最多 40 字。");
     if (!value) throw new Error("請填寫 " + name + " 的數值或公式。");
     parameters[name] = parameterInputValue(value);
+    if (description) descriptions[name] = description;
   }
-  const candidate = {...model, components:structuredClone(model.components), parameters};
+  const candidate = {...model, components:structuredClone(model.components), parameters, parameterDescriptions:descriptions};
   model.components.forEach((item,index) => {
     const changes = inspectorDraft.get(item);
     if (!changes) return;
@@ -2749,6 +2775,8 @@ function applyParameters() {
     const candidate = parameterCandidate();
     const {parameters} = candidate;
     CircuitEngine.generate(candidate);
+    if (Object.keys(candidate.parameterDescriptions).length) model.parameterDescriptions = candidate.parameterDescriptions;
+    else delete model.parameterDescriptions;
     if (JSON.stringify(model.components) === JSON.stringify(candidate.components) &&
         Object.keys(parameters).length === Object.keys(model.parameters || {}).length &&
         Object.entries(parameters).every(([name,value]) => model.parameters?.[name] === value)) return true;
@@ -2969,6 +2997,11 @@ $("load").addEventListener("change", async event => {
           x: volume.x, y: volume.y - 120, pDefault: 101325, tDefault: 293.15, xWater: 0.01});
       }
     }
+    if (candidate.parameterDescriptions !== undefined && (!candidate.parameterDescriptions ||
+        typeof candidate.parameterDescriptions !== "object" || Array.isArray(candidate.parameterDescriptions) ||
+        Object.entries(candidate.parameterDescriptions).some(([name,description]) =>
+          !Object.hasOwn(candidate.parameters || {}, name) || typeof description !== "string" || description.length > 500)))
+      throw new Error("參數說明格式無效。");
     await post("/api/model", candidate);
     if (typeof candidate.stopTime !== "number" || !Number.isFinite(candidate.stopTime) || candidate.stopTime <= 0 || candidate.stopTime > 1e6 ||
         candidate.components.some(item => !Number.isFinite(item.x) || !Number.isFinite(item.y) || Math.abs(item.x) > positionLimit || Math.abs(item.y) > positionLimit)) {

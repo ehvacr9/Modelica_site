@@ -685,7 +685,9 @@ document.getElementById("app").addEventListener("load", async event => {
     try {
       app.loadSystem2();
       $("model-parameters").click();
-      [...$("parameter-rows").rows].find(row => row.querySelector("input").value === "eps").cells[1].firstChild.value = "4/5";
+      const eps = [...$("parameter-rows").rows].find(row => row.querySelector("input").value === "eps");
+      eps.cells[1].firstChild.value = "4/5";
+      eps.cells[3].firstChild.value = "自訂效率";
       $("tab-modeling").click();
       app.eval('selected = "hex"; renderProperties()');
       for (const [field, value] of [["effectiveness", "eps"], ["dp1", "10000/30"]]) {
@@ -706,6 +708,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const imported = app.eval("model");
       assert($("message").textContent.includes("模型已匯入") &&
         JSON.stringify(imported.parameters) === JSON.stringify(expected.parameters) &&
+        imported.parameterDescriptions.eps === "自訂效率" && imported.parameters.TRooSet === "297.15[K]" &&
         imported.components.find(part => part.id === "hex").dp1 === "10000/30" &&
         imported.components.find(part => part.id === "weaBus").weatherSignal === "relHum" &&
         app.eval("CircuitEngine.generate(model)") === code, "公式、參數或天氣抽頭匯入後遺失");
