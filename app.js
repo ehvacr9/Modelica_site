@@ -2613,31 +2613,44 @@ function fitParameterText(field) {
 function setupParameterColumns() {
   const table = $("parameter-rows").closest("table");
   const headers = [...table.tHead.rows[0].cells];
-  const minimum = [90, 130, 90, 130];
-  const maximum = 8192;
+  const minimum = [13, 18, 14, 16];
+  const defaults = [23, 32, 20, 25];
+  const freeShare = 100 - minimum.reduce((sum, size) => sum + size, 0);
   const storageKey = "modelica.parameterWidths";
-  const widths = () => headers.map(header => header.getBoundingClientRect().width);
+  let shares = defaults;
   function apply(sizes) {
-    table.style.minWidth = "0";
-    table.style.width = sizes.reduce((sum, size) => sum + size, 0) + "px";
-    headers.forEach((header, i) => { header.style.width = sizes[i] + "px"; });
+    shares = sizes;
+    headers.forEach((header, i) => { header.style.width = sizes[i] + "%"; });
   }
   function save() {
     try {
-      if (table.style.width) localStorage.setItem(storageKey, JSON.stringify(widths()));
-      else localStorage.removeItem(storageKey);
+      if (shares === defaults) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, JSON.stringify(shares));
     } catch { /* The current page still retains the widths when storage is disabled. */ }
   }
   try {
-    const sizes = JSON.parse(localStorage.getItem(storageKey));
-    if (Array.isArray(sizes) && sizes.length === headers.length &&
-        sizes.every((size,i) => Number.isFinite(size) && size >= minimum[i] && size <= maximum)) apply(sizes);
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (Array.isArray(saved) && saved.length === headers.length &&
+        saved.every(size => Number.isFinite(size) && size > 0 && size <= 8192)) {
+      // Convert earlier pixel widths to proportions, reserving room for every column.
+      const total = saved.reduce((sum, size) => sum + size, 0);
+      const extra = saved.map((size,i) => Math.max(0, size * 100 / total - minimum[i]));
+      const requested = extra.reduce((a,b) => a + b);
+      shares = extra.map((size,i) => minimum[i] + freeShare * size / requested);
+    }
   } catch { /* Use the responsive defaults. */ }
+  apply(shares);
 
   const observer = new ResizeObserver(entries => {
     fitParameterText();
     for (const {target} of entries) {
-      if (target.offsetWidth) target.lastElementChild.setAttribute("aria-valuenow", target.offsetWidth);
+      if (!target.offsetWidth) continue;
+      const i = target.cellIndex;
+      const handle = target.lastElementChild;
+      const total = table.offsetWidth;
+      handle.setAttribute("aria-valuemin", Math.floor(total * minimum[i] / 100));
+      handle.setAttribute("aria-valuemax", Math.ceil(total * (freeShare + minimum[i]) / 100));
+      handle.setAttribute("aria-valuenow", target.offsetWidth);
     }
   });
   headers.forEach((header, index) => {
@@ -2648,20 +2661,28 @@ function setupParameterColumns() {
     handle.setAttribute("role", "separator");
     handle.setAttribute("aria-orientation", "vertical");
     handle.setAttribute("aria-label", "調整 " + header.textContent + " 欄寬");
-    handle.setAttribute("aria-valuemin", minimum[index]);
-    handle.setAttribute("aria-valuemax", maximum);
     header.append(handle);
     observer.observe(header);
 
-    function resize(width) {
-      const sizes = widths();
-      sizes[index] = Math.min(maximum, Math.max(minimum[index], width));
+    function resize(delta, initial = shares) {
+      const sizes = initial.slice();
+      let remaining = Math.max(minimum[index] - initial[index], delta * 100 / table.offsetWidth);
+      // Move the adjacent boundary first. Once a column reaches its minimum,
+      // borrow remaining space from the next available columns.
+      const others = headers.map((_,i) => i).slice(index + 1);
+      for (let i = index - 1; i >= 0; i--) others.push(i);
+      for (const i of others) {
+        const change = Math.min(remaining, sizes[i] - minimum[i]);
+        sizes[i] -= change;
+        sizes[index] += change;
+        remaining -= change;
+        if (!remaining) break;
+      }
       apply(sizes);
     }
     function fit(reset) {
       if (reset) {
-        table.style.width = table.style.minWidth = "";
-        for (const cell of headers) cell.style.width = "";
+        apply(defaults);
       } else {
         const probe = document.createElement("div");
         probe.className = "parameter-measure";
@@ -2674,7 +2695,7 @@ function setupParameterColumns() {
         $("parameters").append(probe);
         const width = probe.offsetWidth;
         probe.remove();
-        resize(width + (index === 3 ? 52 : 32));
+        resize(width + (index === 3 ? 52 : 32) - header.offsetWidth);
       }
       save();
     }
@@ -2683,10 +2704,10 @@ function setupParameterColumns() {
       if (event.button !== 0 || drag) return;
       event.preventDefault();
       handle.setPointerCapture(event.pointerId);
-      drag = {id:event.pointerId, x:event.clientX, width:header.getBoundingClientRect().width};
+      drag = {id:event.pointerId, x:event.clientX, initial:shares};
     };
     handle.onpointermove = event => {
-      if (drag?.id === event.pointerId) resize(drag.width + event.clientX - drag.x);
+      if (drag?.id === event.pointerId) resize(event.clientX - drag.x, drag.initial);
     };
     handle.onlostpointercapture = () => {
       drag = null;
@@ -2696,7 +2717,7 @@ function setupParameterColumns() {
     handle.onkeydown = event => {
       if (event.key === "Enter") fit(event.shiftKey);
       else if (["ArrowLeft","ArrowRight"].includes(event.key)) {
-        resize(header.offsetWidth + (event.key === "ArrowRight" ? 16 : -16));
+        resize(event.key === "ArrowRight" ? 16 : -16);
         save();
       } else return;
       event.preventDefault();

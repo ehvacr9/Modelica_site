@@ -405,7 +405,7 @@ document.getElementById("app").addEventListener("load", async event => {
     }
   });
 
-  test("parameter columns drag independently, fit long text and reset", () => {
+  test("parameter columns resize proportionally within the available space", () => {
     app.loadSystem2();
     $("model-parameters").click();
     const original = JSON.stringify(state());
@@ -415,12 +415,22 @@ document.getElementById("app").addEventListener("load", async event => {
     const saved = app.localStorage.getItem("modelica.parameterWidths");
     try {
       fit(1, true);
-      const before = width(1), other = width(3);
+      const panel = $("parameters");
+      const table = $("parameter-rows").closest("table");
+      const fits = () => panel.scrollWidth <= panel.clientWidth + 1 &&
+        Math.abs(table.offsetWidth + 4 - panel.clientWidth) <= 1;
+      const before = width(1), total = table.offsetWidth;
       const handle = handles[1];
       handle.setPointerCapture = () => {};
       for (const [type,x] of [["pointerdown",100],["pointermove",240],["lostpointercapture",240]])
         handle.dispatchEvent(new app.PointerEvent(type,{pointerId:7,clientX:x}));
-      assert(Math.abs(width(1)-before-140) <= 1 && width(3) === other, "拖曳公式欄不應擠壓說明欄");
+      assert(width(1) > before && fits(), "拖曳公式欄應保留四欄可見");
+      const proportion = width(1)/total;
+      for (const available of [640, 460, 320]) {
+        panel.style.width = available + "px";
+        assert(fits() && Math.abs(width(1)/table.offsetWidth - proportion) < 0.01, "縮放後應保留比例且無水平捲動");
+      }
+      panel.style.width = "460px";
       const formula = parameterValue("QCoiC_flow_nominal");
       const name = formula.closest("tr").cells[0].firstChild;
       const description = formula.closest("tr").cells[3].firstChild;
@@ -432,23 +442,26 @@ document.getElementById("app").addEventListener("load", async event => {
         assert(field.clientHeight > 38 && field.scrollHeight <= field.clientHeight + 1 &&
           field.scrollWidth <= field.clientWidth + 1, "窄欄應自動換行並完整顯示 " + field.value);
       }
+      panel.style.width = "";
       fit(0);
       assert(name.clientHeight === 38 && name.value === "QCoiC_flow_nominal", "名稱換行不得改變參數名稱");
-      const narrow = width(3);
       fit(1);
-      assert(formula.clientHeight === 38, "拉寬公式後應縮回單行");
+      assert(fits() && formula.scrollHeight <= formula.clientHeight + 1, "配合最長公式不得撐寬表格");
+      const narrow = width(3);
       handles[3].dispatchEvent(new app.KeyboardEvent("keydown",{key:"ArrowRight"}));
-      assert(width(3) === narrow+16, "說明欄鍵盤調整失敗");
+      assert(Math.abs(width(3)-narrow-16) <= 1, "說明欄鍵盤調整失敗");
       fit(3);
       for (const row of [...$("parameter-rows").rows].slice(0,-1)) for (const index of [0,1,3]) {
         const input = row.cells[index].firstChild;
         assert(input.scrollWidth <= input.clientWidth + 1, "自動調寬後文字仍被截斷 " + input.value);
       }
+      assert(fits(), "配合說明欄後表格超出畫面");
       const size = width(1);
       $("tab-modeling").click();
       $("model-parameters").click();
       assert(width(1) === size && JSON.stringify(state()) === original, "切頁後欄寬或模型資料有變");
     } finally {
+      $("parameters").style.width = "";
       fit(1, true);
       if (saved) app.localStorage.setItem("modelica.parameterWidths", saved);
       $("tab-modeling").click();
