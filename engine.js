@@ -520,7 +520,9 @@ const CircuitEngine = (() => {
 
   // Buildings 14.0.0. Set only guesses and scales on inherited variables.
   // In Buildings.Media.Air the mass fractions are water and dry air, in that order.
-  // Leave Xi_outflow on fluid ports untouched: its nominal affects DASSL state scaling.
+  // Keep the heat recovery a1/b2 defaults: in System2 these ports set the
+  // nominal of the coil and room humidity states and affect DASSL step sizes.
+  const portScales = ports => ports.map(port => `port_${port}(Xi_outflow(each nominal=0.01))`);
   const airScales = ports => ports.map(port => `state_${port}_inflow(X(nominal={0.01, 1}))`);
   const sourceScale = ["h_internal(nominal=Medium.h_default)"];
   const aliasModifiers = {
@@ -529,8 +531,8 @@ const CircuitEngine = (() => {
     outside: sourceScale,
     waterSource: sourceScale,
     waterSink: sourceScale,
-    heatRecovery: airScales(["a1", "b1", "a2", "b2"]),
-    coolingCoil: airScales(["a2", "b2"])
+    heatRecovery: [...portScales(["b1", "a2"]), ...airScales(["a1", "b1", "a2", "b2"])],
+    coolingCoil: [...portScales(["a2", "b2"]), ...airScales(["a2", "b2"])]
   };
 
   function derivedClasses(data, lines) {

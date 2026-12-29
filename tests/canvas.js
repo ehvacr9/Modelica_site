@@ -258,7 +258,7 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
-  test("System2 only aligns inherited guesses and air state scales", () => {
+  test("System2 aligns guesses and scales only the selected air ports", () => {
     try {
       app.loadSystem2();
       const code = $("code").textContent;
@@ -269,8 +269,13 @@ document.getElementById("app").addEventListener("load", async event => {
       const coil = code.split("model StudioWetCoilEffectivenessNTU")[1].split("end StudioWetCoilEffectivenessNTU")[0];
       assert(!coil.includes("state_a1_inflow") && !coil.includes("state_b1_inflow") &&
         coil.includes("state_a2_inflow") && coil.includes("state_b2_inflow") &&
-        code.split("X(nominal={0.01, 1})").length === 7 && !code.includes("Xi_outflow"),
-        "僅調整空氣狀態的組成尺度，保留流體端口原始尺度");
+        code.split("X(nominal={0.01, 1})").length === 7,
+        "盤管只調整空氣側的組成尺度");
+      const hex = code.split("model StudioConstantEffectiveness")[1].split("end StudioConstantEffectiveness")[0];
+      const scaledPorts = text => [...text.matchAll(/port_([ab][12])\(Xi_outflow\(each nominal=0\.01\)\)/g)]
+        .map(match => match[1]).sort().join(",");
+      assert(scaledPorts(hex) === "a2,b1" && scaledPorts(coil) === "a2,b2" &&
+        code.split("Xi_outflow").length === 5, "只調整指定的四個空氣端口，保留熱回收器 a1、b2 和盤管水側原始尺度");
     } finally { app.loadSystem1(); }
   });
 
