@@ -189,8 +189,8 @@ document.getElementById("app").addEventListener("load", async event => {
         node.dispatchEvent(new app.PointerEvent("pointerdown", {button:0, pointerId:51, bubbles:true}));
         node.dispatchEvent(new app.PointerEvent("pointerup", {button:0, pointerId:51, bubbles:true}));
         const button = $("properties").querySelector(".component-info-button");
-        assert(button && button.textContent === "元件說明", `${id} 的屬性缺少說明按鈕`);
-        assert($("properties").firstElementChild === button, `${id} 的元件說明應位於屬性最上方`);
+        assert(button && button.getAttribute("aria-label") === "元件說明", `${id} 的屬性缺少說明按鈕`);
+        assert($("properties").firstElementChild.contains(button), `${id} 的元件說明應位於屬性最上方`);
         button.click();
         assert($("component-dialog").open && $("component-heading").textContent === definitions[type].name &&
           $("component-class").textContent === definitions[type].modelicaClass &&

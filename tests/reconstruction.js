@@ -38,13 +38,13 @@ document.getElementById("app").addEventListener("load", async event => {
   const select = id => app.eval(`selected = ${JSON.stringify(id)}; renderProperties()`);
   const field = name => {
     const input = $("properties").querySelector(`[data-field="${name}"]`);
-    const panel = input?.closest('[role="tabpanel"]');
-    if (panel?.hidden) doc.getElementById(panel.getAttribute("aria-labelledby")).click();
+    const section = input?.closest("details");
+    if (section) section.open = true;
     return input;
   };
   const change = (input, value) => {
     assert(input && !input.disabled && !input.readOnly, "缺少可編輯欄位");
-    assert(!input.closest('[role="tabpanel"]')?.hidden, "參數分類未顯示");
+    assert(!input.closest("details:not([open]), .property-field[hidden], [role=tabpanel][hidden]"), "參數分類未顯示 " + input.dataset.field);
     input.value = String(value);
     input.dispatchEvent(new app.Event("change", {bubbles:true}));
   };
@@ -161,7 +161,9 @@ document.getElementById("app").addEventListener("load", async event => {
         if (current.x !== part.x || current.y !== part.y)
           movePart(part.id, part.x - current.x, part.y - current.y);
       }
+      $("simulation-settings-menu").open = true;
       change($("stop-time"), expected.stopTime);
+      $("simulation-settings-menu").open = false;
       for (const wire of expected.wires) {
         clickPort(wire.from);
         if (wire.branch) {
@@ -410,23 +412,44 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(app.eval("CircuitEngine.generate(model, true)") === source, "檢視參數不得改變模擬輸入");
   });
 
-  test("parameter tabs group editable fields and preserve selection after updates", () => {
+  test("all library types have a Chinese primary section, accessible field labels and help", () => {
+    const types = new Set();
+    for (const load of [app.loadSystem1, app.loadSystem2]) {
+      load();
+      const original = app.eval("CircuitEngine.generate(model, true)");
+      for (const part of state().components) {
+        types.add(part.type);
+        select(part.id);
+        const sections = [...$("properties").querySelectorAll(".property-section")];
+        assert(sections.length >= 2 && sections[0].open && sections.slice(1).every(section => !section.open) &&
+          sections.every(section => /[一-鿿]/.test(section.firstChild.textContent) && section.childElementCount > 1),
+          part.id + " 分類或預設狀態錯誤");
+        for (const control of $("properties").querySelectorAll(".property-field [data-field]")) {
+          const help = $(control.getAttribute("aria-describedby"));
+          assert(control.labels.length && help?.textContent, part.id + " 缺少說明 " + control.dataset.field);
+        }
+        if (!["medium","waterMedium"].includes(part.type))
+          assert($("properties").lastElementChild.matches(".rotation-controls"), "旋轉按鈕應在底部");
+      }
+      assert(app.eval("CircuitEngine.generate(model, true)") === original, "瀏覽元件不得改變模擬輸入");
+    }
+    assert(Object.keys(app.eval("definitions")).every(type => types.has(type)), "未涵蓋全部元件");
+  });
+
+  test("property sections keep independent state across edits and component changes", () => {
     clean();
     app.addComponent("mixingVolume", 0, 0);
-    const tabs = () => [...$("properties").querySelectorAll('[role="tab"]')];
-    assert(tabs().map(tab => tab.textContent).join("|") === "General|Nominal|Initialization|Dynamics",
-      "缺少參數分類頁籤");
-    assert(field("value").closest('[role="tabpanel"]').id === "property-panel-General" &&
-      field("mFlow").closest('[role="tabpanel"]').id === "property-panel-Nominal" &&
-      field("startTemperature").closest('[role="tabpanel"]').id === "property-panel-Initialization" &&
-      field("energyDynamics").closest('[role="tabpanel"]').id === "property-panel-Dynamics",
-      "參數分類不正確");
+    const headings = () => [...$("properties").querySelectorAll("details > summary")];
+    const opened = () => headings().filter(el => el.parentNode.open).map(el => el.textContent).join("|");
+    assert(opened() === "房間參數" && field("value").closest("details") === field("mFlow").closest("details"),
+      "房間參數應預設展開");
+    headings().find(node => node.textContent === "模擬模式").click();
+    assert(opened() === "房間參數|模擬模式", "應能同時展開多個分類");
     change(field("energyDynamics"), "SteadyState");
-    assert(doc.getElementById("property-tab-Dynamics").getAttribute("aria-selected") === "true",
-      "修改設定後應保留目前頁籤");
-    const active = doc.getElementById("property-tab-Dynamics");
-    active.dispatchEvent(new app.KeyboardEvent("keydown", {key:"ArrowLeft", bubbles:true}));
-    assert(doc.activeElement.id === "property-tab-Initialization", "方向鍵切換頁籤無效");
+    assert(opened() === "房間參數|模擬模式", "編輯後應保留展開狀態");
+    select("MediumA");
+    select("mixingVolume1");
+    assert(opened() === "房間參數|模擬模式", "切換元件後應保留展開狀態");
     change(field("startTemperature"), "273.15+25");
     change(field("startPressure"), 101000);
     assert($("code").textContent.includes("T_start=273.15+25, p_start=101000"),
@@ -436,10 +459,16 @@ document.getElementById("app").addEventListener("load", async event => {
       "清空初始化值應恢復介質預設");
     app.loadSystem2();
     select("cooCoi");
-    assert(field("useQFlowNominal").closest('[role="tabpanel"]').id === "property-panel-Nominal" &&
-      field("energyDynamics").closest('[role="tabpanel"]').id === "property-panel-Dynamics",
-      "載入範例應使用相同的參數分類");
-    assert(!doc.getElementById("property-tab-Initialization"), "不應顯示空白分類");
+    assert(opened() === "設計參數" && headings().map(node => node.textContent).join("|") ===
+      "設計參數|壓力損失|模擬模式|顯示設定|Modelica 資訊", "盤管設定分類錯誤");
+    assert(field("value").nextElementSibling.textContent === "= 0.6461233", "建模頁應顯示代入結果");
+    const help = field("coolingCapacity").closest(".property-field").querySelector(".property-help");
+    help.click();
+    assert(!$(help.getAttribute("aria-controls")).hidden && help.title.includes("負值"), "盤管說明無法開啟");
+    assert(field("uaNominal").closest(".property-field").hidden, "不應顯示未使用的熱導");
+    change(field("useQFlowNominal"), false);
+    assert(!field("uaNominal").closest(".property-field").hidden &&
+      field("coolingCapacity").closest(".property-field").hidden, "切換熱導時應更新欄位");
   });
 
   test("model and component expressions update safely through the UI", () => {

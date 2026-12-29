@@ -452,13 +452,25 @@ h3 { font-size: 14px; margin: 9px 0; }
   font-size: 11px;
 }
 .modelica-class { overflow-wrap: anywhere; }
-.component-info-button { width: 100%; }
-.property-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
-.property-tabs button { border: 1px solid #c8c8c8; border-radius: 4px; background: #fff; padding: 5px 7px; color: #444; font-size: 11px; }
-.property-tabs button[aria-selected="true"] { border-color: #0876c9; background: #eaf5fc; color: #005a9e; }
-.property-tabs button:focus-visible { outline: 2px solid #0876c9; outline-offset: 1px; }
-.properties-form summary { cursor: pointer; color: #345f80; }
-.properties-form summary { margin-top: 8px; font-size: 12px; }
+.property-heading, .property-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.property-heading { flex-wrap: wrap; color: #193c58; font-size: 14px; }
+.property-heading .component-info-button { font-size: 17px; padding: 0 2px; min-height: 24px; background: transparent; border: 0; color: #0868aa; }
+#model-settings:has(.properties-form) #inspector-hint { display: none; }
+.properties-form > label { display: block; }
+.property-section { margin: 0; border-top: 1px solid #d7e0e7; }
+.property-section:first-of-type { margin-top: 14px; }
+.property-section:last-of-type { border-bottom: 1px solid #d7e0e7; }
+.property-section summary { padding: 10px 2px; color: #385670; cursor: pointer; font-size: 13px; font-weight: 600; }
+.property-section summary:hover, .property-section[open] summary { color: #0066a8; }
+.property-section summary:focus-visible, .property-help:focus-visible { outline: 2px solid #0876c9; }
+.property-section[open] { padding-bottom: 12px; }
+.property-field + .property-field { margin-top: 9px; }
+.property-label { margin-bottom: 4px; }
+.properties-form .property-label label { margin: 0; line-height: 1.4; }
+.properties-form .property-help { flex: none; width: 20px; height: 20px; border: none; color: #456987; padding: 0; background: transparent; cursor: help; font-size: 15px; }
+.property-note { margin: 0 0 6px; padding: 6px 8px; background: #eaf3fa; color: #34516a; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.properties-form select { min-width: 0; font-size: 13px; padding: 7px 4px; }
+.properties-form .rotation-controls button { flex: 1; font-size: 12px; padding: 6px 3px; }
 #parameters-error { color: #a52723; }
 .workspace-panel { border-top-color: #d8d8d8; margin-top: 15px; padding-top: 13px; }
 .workspace-table-wrap { height: 240px; max-height: none; border-color: #d8d8d8; border-radius: 6px; }

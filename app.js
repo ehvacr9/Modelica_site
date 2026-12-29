@@ -67,7 +67,7 @@ const defaultRotation = type => ["medium", "waterMedium"].includes(type) ? 0 :
 const $ = id => document.getElementById(id);
 let model = {diagramVersion: 2, components: [], wires: [], stopTime: 1};
 let selected = null;
-let propertyTab = {id:null, group:null};
+const propertyStates = new WeakMap();
 let pending = null;
 let weatherTapEndpoint = null;
 let revision = 0;
@@ -1119,6 +1119,7 @@ function bindNumber(input, item, field, valid, message, optional = false) {
       const dependent = $("properties").querySelector(`[data-field="${setting.field}"]`);
       if (dependent) dependent.placeholder = `預設：${CircuitEngine.parameterSetting(item, setting)}`;
     }
+    updateBoundValues(model, item);
     render(false);
     invalidate();
   };
@@ -1131,12 +1132,135 @@ function renderProperties() {
   if (!$("parameters").hidden) {
     updateComponentChoices();
     refreshParameterPreview();
+  } else updateBoundValues(model, model.components.find(item => item.id === selected));
+}
+
+const propertyHeadings = {
+  fixedTemperature:"溫度設定", thermalConductor:"熱傳參數", mixingVolume:"房間參數",
+  fixedHeatFlow:"熱源參數", prescribedTemperature:"溫度來源", realConstant:"訊號設定",
+  temperatureSensor:"感測器參數", airFan:"風機參數", heatRecovery:"熱回收參數",
+  coolingCoil:"設計參數", outside:"室外空氣邊界", waterSource:"供水參數",
+  waterSink:"水側邊界", weatherReader:"環境條件", weatherBus:"天氣訊號",
+  medium:"空氣介質參數", waterMedium:"水介質參數"
+};
+const propertySections = {
+  dp1:"壓力損失", dp2:"壓力損失", nominalValuesDefineDefaultPressureCurve:"壓力特性",
+  pressureSource:"資料來源", dryBulbSource:"資料來源", weatherFile:"資料來源",
+  showTemperature:"顯示設定"
+};
+const propertyOptions = {
+  DynamicFreeInitial:"動態（自由初始值）", FixedInitial:"動態（固定初始值）",
+  SteadyStateInitial:"動態（穩態起始）", SteadyState:"穩態",
+  Parameter:"指定數值", File:"天氣檔案", Input:"外部訊號"
+};
+const weatherSignalNames = {
+  TDryBul:"乾球溫度", TWetBul:"濕球溫度", TDewPoi:"露點溫度", TBlaSky:"天空黑體溫度",
+  relHum:"相對濕度", HDirNor:"法向直射輻射", HGloHor:"水平總輻射", HDifHor:"水平散射輻射",
+  HHorIR:"水平紅外輻射", winDir:"風向", winSpe:"風速", ceiHei:"雲底高度",
+  nOpa:"不透明雲量", nTot:"總雲量", lat:"緯度", lon:"經度", alt:"海拔",
+  pAtm:"大氣壓力", solAlt:"太陽高度角", solDec:"太陽赤緯角", solHouAng:"太陽時角",
+  solZen:"太陽天頂角", solTim:"太陽時", cloTim:"時鐘時間"
+};
+const mainFieldHelp = {
+  fixedTemperature:"T · 熱端口維持的絕對溫度。", thermalConductor:"G · 兩端每相差 1 K 時的傳熱功率。",
+  mixingVolume:"V · 房間內空氣所占的體積。", fixedHeatFlow:"Q_flow · 正值供熱，負值移除熱量。",
+  realConstant:"k · 持續輸出的訊號值，單位依接收端而定。",
+  temperatureSensor:"m_flow_nominal · 感測器的設計流率。",
+  airFan:"m_flow_nominal · 風機的設計流率。運轉流率由訊號控制。",
+  heatRecovery:"m1_flow_nominal · 第一側的設計質量流率。",
+  coolingCoil:"m2_flow_nominal · 盤管空氣側的設計質量流率。",
+  waterSource:"T · 流出水源的水溫。", weatherReader:"TDryBul · 資料來源設為指定數值時使用。"
+};
+const propertyHelp = {
+  mFlow:"m_flow_nominal · 留空時依房間體積估算額定流率。",
+  mSenFac:"mSenFac · 數值越大，房間溫度對熱量變化的反應越慢。",
+  energyDynamics:"energyDynamics · 動態模式計算能量累積。穩態模式假設能量隨時平衡。",
+  startTemperature:"T_start · 模擬開始時的溫度，留空沿用介質設定。",
+  startPressure:"p_start · 模擬開始時的壓力，留空沿用介質設定。",
+  nominalValuesDefineDefaultPressureCurve:"依額定流率與壓力建立風機的預設壓力曲線。",
+  effectiveness:"eps · 實際熱交換量與理論最大值的比值，範圍為 0 到 1。",
+  secondAirFlow:"m2_flow_nominal · 留空時跟隨第一側流率。",
+  dp1:"dp1_nominal · 第一側在額定流率下的壓力損失。",
+  dp2:"dp2_nominal · 第二側在額定流率下的壓力損失。",
+  waterFlow:"m1_flow_nominal · 盤管水側的設計質量流率。",
+  useQFlowNominal:"use_Q_flow_nominal · 可依額定冷卻負荷及入口條件，或直接依熱導設定盤管。",
+  coolingCapacity:"Q_flow_nominal · 冷卻時從空氣移除熱量，請輸入負值。",
+  uaNominal:"UA_nominal · 總熱傳係數與換熱面積的乘積。",
+  waterTemperature:"T_a1_nominal · 設計工況下進入盤管的水溫。",
+  airTemperature:"T_a2_nominal · 設計工況下進入盤管的空氣溫度。",
+  airHumidity:"w_a2_nominal · 每公斤乾空氣含有的水蒸氣質量。",
+  showTemperature:"show_T · 在模型中加入端口溫度變數。",
+  nPorts:"nPorts · 減少端口前，請先移除對應的連線。",
+  useMassFlowInput:"use_m_flow_in · 選擇由外部訊號控制或直接指定水流率。",
+  massFlow:"m_flow · 固定流率模式下的供水質量流率。",
+  atmosphericPressure:"pAtm · 資料來源設為指定數值時使用。",
+  pressureSource:"pAtmSou · 選擇大氣壓力的來源。外部訊號需要連線。",
+  dryBulbSource:"TDryBulSou · 選擇室外溫度的來源。外部訊號需要連線。",
+  weatherFile:"filNam · 填寫 Buildings 天氣資源檔路徑，留空使用預設檔案。",
+  weatherSignal:"從天氣總線選取一個訊號，傳給相連的元件。",
+  mediumClass:"選擇水的密度是否隨溫度改變。所有水側元件共用這個模型。",
+  pDefault:"p_default · 空氣介質的預設絕對壓力。",
+  tDefault:"T_default · 空氣介質的預設絕對溫度。",
+  xWater:"X_default[1] · 每公斤濕空氣中水蒸氣的質量。"
+};
+
+function propertyField(item, label, control) {
+  const key = control.dataset.field;
+  const help = key === "value" ? mainFieldHelp[item.type] : propertyHelp[key];
+  const wrapper = document.createElement("div");
+  wrapper.className = "property-field";
+  if (item.type === "coolingCoil") {
+    const useLoad = item.useQFlowNominal ?? true;
+    if (key === "uaNominal") wrapper.hidden = useLoad;
+    if (["coolingCapacity", "waterTemperature", "airTemperature", "airHumidity"].includes(key)) wrapper.hidden = !useLoad;
   }
+  if (key === "massFlow") wrapper.hidden = item.useMassFlowInput ?? true;
+  control.id = "property-" + key;
+  label.htmlFor = control.id;
+  label.textContent = label.textContent.replace(/ [A-Za-z]\w*(?:\[1\])?(?= |（|$)/, "");
+  control.setAttribute("aria-label", label.textContent);
+  const heading = document.createElement("div");
+  heading.className = "property-label";
+  heading.append(label);
+  wrapper.append(heading);
+  if (help) {
+    const button = document.createElement("button"), note = document.createElement("div");
+    button.type = "button";
+    button.className = "property-help";
+    button.textContent = "ⓘ";
+    button.title = help;
+    button.setAttribute("aria-label", label.textContent + "說明");
+    button.setAttribute("aria-expanded", "false");
+    note.id = control.id + "-help";
+    note.className = "property-note";
+    note.textContent = help;
+    note.hidden = true;
+    button.setAttribute("aria-controls", note.id);
+    control.setAttribute("aria-describedby", note.id);
+    button.onclick = () => {
+      note.hidden = !note.hidden;
+      button.setAttribute("aria-expanded", String(!note.hidden));
+    };
+    heading.append(button);
+    wrapper.append(note);
+  }
+  wrapper.append(control);
+  return wrapper;
 }
 
 function buildPropertyFields() {
   $("parameter-picker").hidden = true;
   const container = $("properties");
+  if (!propertyStates.has(model)) propertyStates.set(model, new Map());
+  const states = propertyStates.get(model);
+  if (container.dataset.component && container.propertyModel === model &&
+      model.components.some(part => part.id === container.dataset.component)) {
+    states.set(container.dataset.component, new Set([...container.querySelectorAll("details[open] summary")].map(node => node.textContent)));
+  }
+  container.propertyModel = model;
+  const openGroups = states.get(selected);
+  if (container.dataset.component !== selected) $("inspector-panel").scrollTop = 0;
+  container.dataset.component = selected || "";
   container.replaceChildren();
   const item = model.components.find(part => part.id === selected);
   if (!item) {
@@ -1173,6 +1297,8 @@ function buildPropertyFields() {
       notify(`無法變更元件名稱：${error.message}`, true);
       return;
     }
+    container.dataset.component = next;
+    states.delete(previous);
     item.id = next;
     for (const wire of model.wires) {
       if (wire.from.id === previous) wire.from.id = next;
@@ -1189,72 +1315,52 @@ function buildPropertyFields() {
   const infoButton = document.createElement("button");
   infoButton.type = "button";
   infoButton.className = "button subtle component-info-button";
-  infoButton.textContent = "元件說明";
+  infoButton.setAttribute("aria-label", "元件說明");
+  infoButton.title = "元件說明";
+  infoButton.textContent = "ⓘ";
   infoButton.addEventListener("click", () => showComponentPreview(item.type));
-  const typeDetails = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.textContent = "Modelica 類型";
-  typeDetails.append(summary, kind);
-  container.append(infoButton, label, detail, typeDetails);
-  const groups = new Map(["General", "Nominal", "Initialization", "Dynamics"].map(group => [group, []]));
-  const appendProperty = (group, ...elements) => groups.get(group || "General").push(...elements);
+  const heading = document.createElement("div");
+  heading.className = "property-heading";
+  const title = document.createElement("strong");
+  title.textContent = def.name;
+  heading.append(title, infoButton);
+  label.htmlFor = detail.id = "property-id";
+  container.append(heading, label, detail);
+  const primary = propertyHeadings[item.type];
+  const groups = new Map([primary, "資料來源", "壓力損失", "壓力特性", "初始條件", "模擬模式", "顯示設定", "Modelica 資訊"]
+    .map(name => [name, []]));
+  groups.get("Modelica 資訊").push(kind);
+  function appendProperty(group, label, control) {
+    const key = control?.dataset.field;
+    const section = propertySections[key] || (group === "Initialization" ? "初始條件" :
+      group === "Dynamics" ? "模擬模式" : primary);
+    const fields = groups.get(section);
+    const node = control ? propertyField(item, label, control) : label;
+    if (key === "useQFlowNominal") fields.splice(2, 0, node);
+    else fields.push(node);
+  }
   function finishPropertyGroups() {
-    for (const [name, fields] of groups) if (!fields.length) groups.delete(name);
-    if (!groups.size) return;
-    if (groups.size === 1) {
-      container.append(...groups.values().next().value);
-      return;
+    for (const [name, fields] of groups) {
+      if (!fields.length) continue;
+      const section = document.createElement("details");
+      section.className = "property-section";
+      const summary = document.createElement("summary");
+      summary.textContent = name;
+      section.append(summary, ...fields);
+      section.open = openGroups ? openGroups.has(name) : name === primary;
+      container.append(section);
     }
-    const tablist = document.createElement("div");
-    tablist.className = "property-tabs";
-    tablist.setAttribute("role", "tablist");
-    tablist.setAttribute("aria-label", "元件參數分類");
-    const tabs = [], panels = [];
-    for (const [group, elements] of groups) {
-      const tab = document.createElement("button"), panel = document.createElement("div");
-      tab.type = "button";
-      tab.id = `property-tab-${group}`;
-      tab.textContent = group;
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-controls", `property-panel-${group}`);
-      panel.id = `property-panel-${group}`;
-      panel.setAttribute("role", "tabpanel");
-      panel.setAttribute("aria-labelledby", tab.id);
-      panel.append(...elements);
-      tablist.append(tab);
-      tabs.push(tab);
-      panels.push(panel);
-    }
-    const activate = index => {
-      propertyTab = {id:item.id, group:[...groups.keys()][index]};
-      tabs.forEach((tab, i) => {
-        tab.setAttribute("aria-selected", String(i === index));
-        tab.tabIndex = i === index ? 0 : -1;
-        panels[i].hidden = i !== index;
-      });
-    };
-    tabs.forEach((tab, index) => {
-      tab.addEventListener("click", () => activate(index));
-      tab.addEventListener("keydown", event => {
-        let next;
-        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-        else if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = tabs.length - 1;
-        else return;
-        event.preventDefault();
-        activate(next);
-        tabs[next].focus();
-      });
-    });
-    container.append(tablist, ...panels);
-    const prior = propertyTab.id === item.id ? [...groups.keys()].indexOf(propertyTab.group) : -1;
-    activate(prior >= 0 ? prior : [...groups.values()].findIndex(elements => elements.length));
+  }
+  if (item.type === "prescribedTemperature") {
+    const note = document.createElement("p");
+    note.className = "property-note";
+    note.textContent = "溫度由連接的輸入訊號指定，單位為 K。";
+    appendProperty("General", note);
   }
   if (item.type === "medium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
-    note.textContent = "此為 Buildings.Media.Air 的 package 設定，不是熱端口元件。混合容積與空氣溫度感測器會以 redeclare package 使用它。";
+    note.textContent = "空氣側元件共用以下預設值。";
     appendProperty("General", note);
     for (const [field, title, unit, min, max] of [
       ["pDefault", "預設壓力 p_default", "Pa", 0.000001, 1e8],
@@ -1275,7 +1381,7 @@ function buildPropertyFields() {
   if (item.type === "waterMedium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
-    note.textContent = "此為水介質 package 設定，不是物理端口；所有水側元件共用此介質。";
+    note.textContent = "所有水側元件共用此設定。";
     const label = document.createElement("label");
     label.textContent = "水介質模型";
     const select = document.createElement("select");
@@ -1284,7 +1390,7 @@ function buildPropertyFields() {
     for (const [index, mediumClass] of CircuitEngine.waterMediumClasses.entries()) {
       const option = document.createElement("option");
       option.value = mediumClass;
-      option.textContent = index === 0 ? "固定密度（Buildings.Media.Water）" : "溫度相關密度";
+      option.textContent = index === 0 ? "固定密度" : "溫度相關密度";
       select.append(option);
     }
     select.value = item.mediumClass ?? CircuitEngine.waterMediumClasses[0];
@@ -1300,7 +1406,8 @@ function buildPropertyFields() {
       item.mediumClass = select.value;
       render(); invalidate();
     });
-    appendProperty("General", note, label, select);
+    appendProperty("General", note);
+    appendProperty("General", label, select);
     finishPropertyGroups();
     return;
   }
@@ -1312,7 +1419,7 @@ function buildPropertyFields() {
     select.setAttribute("aria-label", label.textContent);
     for (const signal of CircuitEngine.weatherSignals) {
       const option = document.createElement("option");
-      option.value = signal; option.textContent = signal; select.append(option);
+      option.value = signal; option.textContent = weatherSignalNames[signal] || signal; option.title = signal; select.append(option);
     }
     select.value = item.weatherSignal ?? "TDryBul";
     select.addEventListener("change", () => {
@@ -1362,9 +1469,11 @@ function buildPropertyFields() {
     });
     rotationControls.append(button);
   }
-  container.append(rotationLabel, rotationControls);
+
   if (def.parameter) {
-    const valueLabel = document.createElement("label"); valueLabel.textContent = `${def.parameter} (${def.unit})`;
+    const valueLabel = document.createElement("label");
+    const caption = item.type === "heatRecovery" ? "第一側額定流率" : def.parameter;
+    valueLabel.textContent = caption + " (" + def.unit + ")";
     const input = document.createElement("input"); input.type = "text"; input.value = item.value;
     bindNumber(input, item, "value", value => Math.abs(value) <= 1e12 &&
       (!["fixedTemperature", "thermalConductor", "mixingVolume", "temperatureSensor", "airFan", "heatRecovery", "coolingCoil", "waterSource", "weatherReader"].includes(item.type) || value > 0) &&
@@ -1377,9 +1486,7 @@ function buildPropertyFields() {
     extra.push({field:"mFlow", label:"額定空氣流率", unit:"kg/s", group:"Nominal", min:1e-12, max:1e12, optional:true});
   for (const field of extra) {
     const label = document.createElement("label");
-    const coilLoadField = item.type === "coolingCoil" &&
-      ["coolingCapacity", "waterTemperature", "airTemperature", "airHumidity"].includes(field.field);
-    label.textContent = `${field.label} (${field.unit})${coilLoadField ? "（使用額定負荷時）" : ""}`;
+    label.textContent = field.label + " (" + field.unit + ")";
     const input = document.createElement("input");
     input.type = "text"; input.value = item[field.field] ?? "";
     if (field.optional) input.placeholder = "自動依房間體積計算";
@@ -1419,7 +1526,11 @@ function buildPropertyFields() {
   }
   for (const setting of CircuitEngine.editableParameters[item.type] || []) {
     const label = document.createElement("label");
-    label.textContent = setting.label + (setting.unit ? ` (${setting.unit})` : "");
+    const caption = {
+      useQFlowNominal:"盤管設定方式", uaNominal:"額定熱導", useMassFlowInput:"水流率來源",
+      massFlow:"固定水流率", energyDynamics:"能量平衡方式", nominalValuesDefineDefaultPressureCurve:"依額定值建立壓力曲線"
+    }[setting.field] || setting.label;
+    label.textContent = caption + (setting.unit ? " (" + setting.unit + ")" : "");
     if (setting.type === "real") {
       const input = document.createElement("input");
       input.type = "text";
@@ -1436,7 +1547,10 @@ function buildPropertyFields() {
       for (const value of options) {
         const option = document.createElement("option");
         option.value = String(value);
-        option.textContent = setting.type === "boolean" ? (value ? "是" : "否") : value;
+        if (setting.field === "useQFlowNominal") option.textContent = value ? "額定冷卻負荷" : "額定熱導（UA）";
+        else if (setting.field === "useMassFlowInput") option.textContent = value ? "外部訊號" : "固定流率";
+        else option.textContent = setting.type === "boolean" ? (value ? "是" : "否") : propertyOptions[value] || value;
+        option.title = String(value);
         select.append(option);
       }
       select.value = String(CircuitEngine.parameterSetting(item, setting));
@@ -1461,6 +1575,7 @@ function buildPropertyFields() {
     }
   }
   finishPropertyGroups();
+  container.append(rotationLabel, rotationControls);
 }
 
 function render(refreshProperties = true) {
@@ -2434,6 +2549,7 @@ function removeSelected() {
     notify(`無法刪除元件：${error.message}`, true);
     return;
   }
+  propertyStates.get(model)?.delete(selected);
   model.components = candidate.components;
   model.wires = candidate.wires;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
@@ -2474,6 +2590,7 @@ document.addEventListener("keydown", event => {
 });
 $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
+  propertyStates.delete(model);
   model.components = []; model.wires = []; delete model.parameters;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
@@ -2590,7 +2707,6 @@ function showParameterError(error) {
 }
 
 function refreshParameterPreview() {
-  const fields = $("properties").querySelectorAll('input[role="combobox"]');
   $("parameters-error").hidden = true;
   let candidate, part;
   try {
@@ -2600,10 +2716,18 @@ function refreshParameterPreview() {
     showParameterError(error);
   }
   updateParameterCells(candidate);
-  for (const input of fields) {
+  updateBoundValues(candidate, part);
+  if (candidate) {
+    try { CircuitEngine.generate(candidate); }
+    catch (error) { showParameterError(error); }
+  }
+}
+
+function updateBoundValues(candidate, part) {
+  for (const input of $("properties").querySelectorAll('input[role="combobox"]')) {
     const key = input.dataset.field;
     const value = part?.[key];
-    if (part && input !== document.activeElement) input.value = value ?? "";
+    if (!$("parameters").hidden && part && input !== document.activeElement) input.value = value ?? "";
     let output = input.nextElementSibling;
     if (!output?.classList.contains("bound-value")) {
       output = document.createElement("output");
@@ -2615,11 +2739,7 @@ function refreshParameterPreview() {
       try { output.textContent = "= " + displayParameter(CircuitEngine.evaluateParameter(candidate, value)); }
       catch { output.textContent = "參數待確認"; }
     }
-    if (input.getAttribute("aria-expanded") === "true") input.dispatchEvent(new Event("refresh-options"));
-  }
-  if (candidate) {
-    try { CircuitEngine.generate(candidate); }
-    catch (error) { showParameterError(error); }
+    if (!$("parameters").hidden && input.getAttribute("aria-expanded") === "true") input.dispatchEvent(new Event("refresh-options"));
   }
 }
 $("parameters").addEventListener("input", refreshParameterPreview);
