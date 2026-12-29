@@ -74,6 +74,7 @@ let revision = 0;
 let noticeTimer;
 let simulationResult = null;
 const layoutUndo = [], layoutRedo = [];
+const exampleLayouts = new WeakMap();
 let layoutAnimations = [], layoutOverlay = null;
 let selectedVariables = new Set();
 let variableSort = null;
@@ -1796,6 +1797,7 @@ function installModel(sample) {
     return;
   }
   model = {...sample, components: layout.components, wires: layout.wires};
+  exampleLayouts.set(model, JSON.stringify(layoutSnapshot()));
   if (sample.parameters && !sample.parameterDescriptions) {
     model.parameterDescriptions = Object.fromEntries(Object.keys(sample.parameters)
       .filter(name => Object.hasOwn(exampleDescriptions,name)).map(name => [name, exampleDescriptions[name]]));
@@ -2493,15 +2495,20 @@ $("canvas").addEventListener("pointerdown", stopLayoutAnimation, true);
 
 function optimizeLayout() {
   if (!model.components.length) { notify("請先新增元件再優化布局。"); return; }
-  if (model.wires.some(wire => wire.route) &&
-      !confirm("優化布局可能重新排列元件並取代手動線路位置，確定繼續？")) return;
   const before = layoutSnapshot();
   const oldPositions = new Map(model.components.map(part => [part.id, {x: part.x, y: part.y}]));
   const oldWires = [...$("wires").querySelectorAll(":scope > .wire, :scope > .medium-link, :scope > circle")]
     .map(child => child.cloneNode(true));
   const oldTransform = getComputedStyle($("canvas-world")).transform;
   const canvas = $("canvas");
-  const layout = CircuitLayout.optimize(model.components, model.wires, nodeSizes(),
+  // Labels move around wires at render time. Plan for their preferred position,
+  // then fit the final layout using the actual rendered offsets.
+  const sizes = nodeSizes();
+  for (const {label} of Object.values(sizes)) {
+    label.x = 60;
+    label.y = label.height ? 78 : 72;
+  }
+  const layout = CircuitLayout.optimize(model.components, model.wires, sizes,
     {width: canvas.clientWidth, height: canvas.clientHeight});
   if (!layout) {
     notify("無法為此模型找到完整的自動線路；原布局及手動線路未變更。", true);
@@ -2517,13 +2524,19 @@ function optimizeLayout() {
     notify("無法找到不重疊的正交線路；原布局及手動線路未變更，請調整元件後重試。", true);
     return;
   }
+  const previous = layoutUndo.at(-1);
+  const geometry = JSON.stringify(before);
+  const autoRouted = exampleLayouts.get(model) === geometry ||
+    (previous?.model === model && JSON.stringify(previous.after) === geometry);
+  if (!autoRouted && model.wires.some(wire => wire.route) &&
+      !confirm("一鍵優化布局會取代手動線路位置，可使用 Ctrl+Z 復原。確定繼續？")) return;
   const {components, wires} = layout;
   const routes = layout.routes;
   const ambiguous = WireRouter.crossings(wires, routes).ambiguous;
   model.components = components;
   model.wires = wires.map((wire, index) => ({...wire, route: routes[index].map(point => ({...point}))}));
   pending = null; $("wire-hint").textContent = "就緒";
-  render(); Object.assign(view, layout.view); updateView();
+  render(); fitView();
   layoutUndo.push({model, before, after: layoutSnapshot()});
   if (layoutUndo.length > 50) layoutUndo.shift();
   layoutRedo.length = 0;

@@ -868,6 +868,52 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
+  test("one-click layout packs independent nodes for the viewport and reserves long labels", () => {
+    const layout = app.eval("CircuitLayout");
+    const button = $("optimize-layout");
+    assert(button.textContent.includes("一鍵優化布局") && button.title.includes("一鍵優化布局"), "按鈕與提示文字應一致");
+    const parts = Array.from({length:12}, (_, i) => ({id:"unit"+i,type:"realConstant",x:i*120,y:0,rotation:90}));
+    const sizes = Object.fromEntries(parts.map(part => [part.id,{width:120,height:72,label:{width:180,height:96}}]));
+    const run = (width,height) => layout.optimize(parts, [], sizes, {width,height});
+    const wide = run(1200,500), narrow = run(500,1200);
+    const columns = result => new Set(result.components.map(part => part.x)).size;
+    assert(columns(wide) > columns(narrow) && columns(narrow) > 1, "寬畫布應容納更多欄");
+    for (const result of [wide,narrow]) {
+      assert(!result.unchanged && !result.ambiguous, "名稱互相覆蓋時必須調整布局");
+      for (const [i,a] of result.components.entries()) for (const b of result.components.slice(0,i))
+        assert(Math.abs(a.x-b.x) >= 180 || Math.abs(a.y-b.y) >= 168, "多行標籤不可互相覆蓋");
+    }
+    assert(layout.optimize(wide.components, [], sizes, {width:1200,height:500}).unchanged,
+      "相同條件再次優化應保留現有排列");
+  });
+
+  test("one-click layout keeps both examples valid when repeated", () => {
+    const confirm = app.confirm;
+    try {
+      for (const load of [app.loadSystem1,app.loadSystem2]) {
+        load();
+        const before = app.eval("CircuitEngine.generate(model,true)");
+        let prompts = 0;
+        app.confirm = () => { prompts++; return true; };
+        $("optimize-layout").click();
+        const first = app.eval("JSON.stringify(layoutSnapshot())");
+        $("optimize-layout").click();
+        assert(prompts === 0 && first === app.eval("JSON.stringify(layoutSnapshot())"),
+          "重複優化不應持續搬動元件或要求確認");
+        assert($("wire-warning").hidden && before === app.eval("CircuitEngine.generate(model,true)") &&
+          !$("message").textContent.includes("無法"), "範例應成功布局且維持模型方程式 " + $("message").textContent);
+      }
+      app.loadSystem2();
+      app.eval("model.components[0].x = model.components[1].x; render()");
+      const edited = app.eval("JSON.stringify(layoutSnapshot())");
+      let asked = false;
+      app.confirm = () => { asked = true; return false; };
+      $("optimize-layout").click();
+      assert(asked && edited === app.eval("JSON.stringify(layoutSnapshot())"),
+        "變更過的布局若包含指定線路，取消後應完整保留");
+    } finally { app.confirm = confirm; app.loadSystem1(); }
+  });
+
   test("adaptive layout metrics align to the existing grid and separate domains", () => {
     const layout = app.eval("CircuitLayout"), grid = app.eval("WireRouter.gridSize");
     const parts = [

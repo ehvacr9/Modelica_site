@@ -47,7 +47,7 @@
       </section>
       <section id="modeling" role="tabpanel" aria-labelledby="tab-modeling">
         <div class="modeling-toolbar">
-          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="自動整理佈局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 自動整理佈局</button></div>
+          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="一鍵優化布局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 一鍵優化布局</button></div>
           <div class="canvas-tools"><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
         <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、天氣或控制訊號連線；介質關聯開啟時以灰色虛線顯示（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
@@ -166,7 +166,7 @@
   <div id="message" class="message" role="status" hidden></div>
   <script src="./engine.js?v=20261229-22"></script>
   <script src="./router.js?v=20261229-4"></script>
-  <script src="./layout.js?v=20261229-6"></script>
-  <script src="./app.js?v=20261229-22"></script>
+  <script src="./layout.js?v=20261229-7"></script>
+  <script src="./app.js?v=20261229-23"></script>
 </body>
 </html>

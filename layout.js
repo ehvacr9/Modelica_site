@@ -53,21 +53,22 @@ const CircuitLayout = (() => {
     const width = parts.length ? parts.reduce((sum, part) => sum + (sizes[part.id]?.width || 120), 0) / parts.length : 120;
     const height = parts.length ? parts.reduce((sum, part) => sum + (sizes[part.id]?.height || 72), 0) / parts.length : 72;
     const unit = Math.min(width, height), grid = WireRouter.gridSize;
-    const ceilGrid = value => Math.ceil(value / grid) * grid;
     return {width, height, unit, gridStep: grid, requestedGridStep: 0.2 * unit,
       rankStep: ceilGrid(width + 1.8 * width), nodeStep: ceilGrid(height + 1.2 * height)};
   }
 
+  function boundsFor(part, sizes) {
+    const size = sizes[part.id] || {}, width = size.width || 120, height = size.height || 72;
+    const label = size.label || {}, labelWidth = label.width || 0, labelHeight = label.height || 0;
+    const center = part.x + (label.x ?? width / 2), top = part.y + (label.y ?? height);
+    return {left: Math.min(part.x, center - labelWidth / 2), top: Math.min(part.y, top),
+      right: Math.max(part.x + width, center + labelWidth / 2),
+      bottom: Math.max(part.y + height, top + labelHeight)};
+  }
+
   function viewportFor(parts, routes, sizes, viewport) {
     if (!parts.length) return {x: 0, y: 0, scale: 1};
-    const bounds = parts.map(part => {
-      const size = sizes[part.id] || {}, width = size.width || 120, height = size.height || 72;
-      const label = size.label || {}, labelWidth = label.width || 0, labelHeight = label.height || 0;
-      const center = part.x + (label.x ?? width / 2), top = part.y + (label.y ?? height);
-      return {left: Math.min(part.x, center - labelWidth / 2), top: Math.min(part.y, top),
-        right: Math.max(part.x + width, center + labelWidth / 2),
-        bottom: Math.max(part.y + height, top + labelHeight)};
-    });
+    const bounds = parts.map(part => boundsFor(part, sizes));
     const points = routes.flatMap(route => route || []);
     const minX = Math.min(...bounds.map(box => box.left), ...points.map(point => point.x));
     const minY = Math.min(...bounds.map(box => box.top), ...points.map(point => point.y));
@@ -115,11 +116,44 @@ const CircuitLayout = (() => {
     return columns;
   }
 
-  function arrange(components, wires, variant = 0, sizes = {}) {
+  const ceilGrid = value => Math.ceil(value / WireRouter.gridSize) * WireRouter.gridSize;
+
+  // Move connected groups as whole blocks, keeping their internal grid alignment.
+  function packGroups(groups, sizes, viewport) {
+    if (groups.length < 2) return;
+    const blocks = groups.map(group => {
+      const boxes = group.map(part => boundsFor(part, sizes));
+      const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
+      return {group, left, top,
+        width: ceilGrid(Math.max(...boxes.map(box => box.right)) - left) + 72,
+        height: ceilGrid(Math.max(...boxes.map(box => box.bottom)) - top) + 60};
+    });
+    const area = blocks.reduce((sum, block) => sum + block.width * block.height, 0);
+    const limit = Math.max(...blocks.map(block => block.width),
+      Math.sqrt(area * viewport.width / viewport.height));
+    let x = 0, y = 0, bottom = 0;
+    for (const block of blocks) {
+      if (x && x + block.width > limit + block.width / 2) { x = 0; y = bottom; }
+      for (const part of block.group) {
+        part.x += ceilGrid(x - block.left);
+        part.y += ceilGrid(y - block.top);
+      }
+      bottom = Math.max(bottom, y + block.height);
+      x += block.width;
+    }
+  }
+
+  function arrange(components, wires, variant = 0, sizes = {}, viewport = null) {
     const parts = components.map(part => ({...part}));
     const metrics = metricsFor(parts, sizes);
-    const rankStep = metrics.rankStep + (variant % 2 ? WireRouter.gridSize : 0);
-    const nodeStep = metrics.nodeStep + (variant >= 2 ? WireRouter.gridSize : 0);
+    const compact = variant >= 4;
+    const boxes = parts.map(part => boundsFor({...part, x: 0, y: 0}, sizes));
+    const width = Math.max(120, ...boxes.map(box => box.right - box.left));
+    const height = Math.max(72, ...boxes.map(box => box.bottom - box.top));
+    const rankStep = ceilGrid(Math.max(width + 48, compact ? 216 : metrics.rankStep)) +
+      (variant % 2 ? (compact ? 48 : WireRouter.gridSize) : 0);
+    const nodeStep = ceilGrid(Math.max(height + 36, compact ? 132 : metrics.nodeStep)) +
+      (variant >= 2 && !compact ? WireRouter.gridSize : 0);
     const edges = directedEdges(parts, wires);
     const groups = groupsFor(parts.filter(part => !["medium", "waterMedium"].includes(part.type)), wires);
     let top = 0;
@@ -175,7 +209,14 @@ const CircuitLayout = (() => {
       top = Math.max(...group.map(part => part.y)) + nodeStep + 120;
     }
     const medium = parts.find(part => part.type === "medium"), volume = parts.find(part => part.type === "mixingVolume");
-    if (medium && volume) {
+    if (compact && viewport) {
+      const media = parts.filter(part => ["medium", "waterMedium"].includes(part.type));
+      media.forEach((part, i) => {
+        part.x = i * ceilGrid(width + 36); part.y = top; part.rotation = 0;
+      });
+      if (media.length) groups.push(media);
+      packGroups(groups, sizes, viewport);
+    } else if (medium && volume) {
       medium.x = volume.x;
       medium.y = volume.y - 120;
       medium.rotation = 0;
@@ -183,7 +224,7 @@ const CircuitLayout = (() => {
       medium.x = 0; medium.y = top; medium.rotation = 0;
     }
     const waterMedium = parts.find(part => part.type === "waterMedium");
-    if (waterMedium) {
+    if (waterMedium && !(compact && viewport)) {
       waterMedium.x = medium ? medium.x + 144 : 0;
       waterMedium.y = medium ? medium.y : top;
       waterMedium.rotation = 0;
@@ -196,13 +237,15 @@ const CircuitLayout = (() => {
   }
 
   function evaluate(components, wires, preserveManual = false, sizes = {}) {
+    const boxes = components.map(part => boundsFor(part, sizes));
     for (let i = 0; i < components.length; i++) {
       const a = components[i];
       if (!Number.isFinite(a.x) || !Number.isFinite(a.y) ||
           Math.abs(a.x) > 1000000 || Math.abs(a.y) > 1000000) return null;
       for (let j = 0; j < i; j++) {
-        const b = components[j];
-        if (Math.abs(a.x - b.x) < 120 && Math.abs(a.y - b.y) < 72) return null;
+        const first = boxes[i], second = boxes[j];
+        if (first.left < second.right && first.right > second.left &&
+            first.top < second.bottom && first.bottom > second.top) return null;
       }
     }
     const metrics = metricsFor(components, sizes);
@@ -321,10 +364,26 @@ const CircuitLayout = (() => {
       unchanged = JSON.stringify(original.routes) ===
         JSON.stringify(originalWires.map((_, index) => current.route(index)));
     }
-    let best = original && {components, wires: originalWires, ...original, unchanged};
-    const count = 4;
+    let best = null;
+    // At equal crossing/overlap counts prefer layouts readable at a larger zoom.
+    function consider(candidate) {
+      if (!candidate) return;
+      if (viewport?.width && viewport.height) {
+        candidate.view = viewportFor(candidate.components, candidate.routes, sizes, viewport);
+        candidate.score += 300 * components.length / candidate.view.scale;
+      }
+      if (better(candidate, best)) best = candidate;
+    }
+    if (original) consider({components, wires: originalWires, ...original, unchanged});
+    const adaptive = viewport?.width > 0 && viewport.height > 0;
+    const count = adaptive ? 6 : 4;
+    if (adaptive && originalWires.some(wire => wire.route)) {
+      const wires = originalWires.map(({route, ...wire}) => wire);
+      const quality = evaluate(components, wires, false, sizes);
+      if (quality) consider({components, wires, ...quality, unchanged: false});
+    }
     for (let variant = 0; variant < count; variant++) {
-      const parts = arrange(components, originalWires, variant, sizes);
+      const parts = arrange(components, originalWires, variant, sizes, viewport);
       const wires = originalWires.map(wire => {
         const copy = {...wire};
         if (wire.branch) copy.branch = {...wire.branch};
@@ -364,11 +423,10 @@ const CircuitLayout = (() => {
       if (!quality) continue;
       if (original && !original.ambiguous &&
           (quality.ambiguous || quality.crossings > original.crossings)) continue;
-      if (better(quality, best))
-        best = {components: parts, wires, ...quality, unchanged: false};
+      consider({components: parts, wires, ...quality, unchanged: false});
     }
     if (!best || best.ambiguous) for (let variant = 0; variant < count; variant++) {
-      const parts = arrange(components, originalWires, variant, sizes);
+      const parts = arrange(components, originalWires, variant, sizes, viewport);
       const wires = originalWires.map(wire => {
         const copy = {...wire};
         if (wire.branch) copy.branch = {...wire.branch};
@@ -376,10 +434,9 @@ const CircuitLayout = (() => {
         return copy;
       });
       const candidate = reduceConflicts(parts, wires, sizes);
-      if (candidate && better(candidate, best)) best = {...candidate, unchanged: false};
+      if (candidate) consider({...candidate, unchanged: false});
       if (best && !best.ambiguous) break;
     }
-    if (best && viewport) best.view = viewportFor(best.components, best.routes, sizes, viewport);
     return best;
   }
   return {arrange, optimize, metricsFor, viewportFor};
