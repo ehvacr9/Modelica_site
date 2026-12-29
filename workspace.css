@@ -565,13 +565,6 @@ h3 { font-size: 14px; margin: 9px 0; }
   pointer-events: none; color: #527493; font-size: 13px;
 }
 #parameter-rows td:last-child { color: #586c7e; }
-#parameter-rows select { width: calc(100% - 20px); height: 30px; font: inherit; color: #245c85; background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
-#parameter-rows select:is(:hover,:focus) { background: white; border-color: #acbfd1; }
-#parameter-rows tr:last-child select { visibility: hidden; }
-#parameter-rows td[data-formula-unit]:not([data-formula-unit=""]):focus-within { padding-right: 90px; }
-#parameter-rows td[data-formula-unit]:not([data-formula-unit=""]):focus-within::after {
-  content: attr(data-formula-unit); position: absolute; right: 8px; top: 10px; font-size: 12px; color: #586c7e;
-}
 #parameter-rows button { position: absolute; right: 6px; top: 4px; height: 30px; border: none; background: transparent; font-size: 20px; color: #63778a; cursor: pointer; }
 #parameter-rows tr:last-child button { display: none; }
 @media (hover: hover) {

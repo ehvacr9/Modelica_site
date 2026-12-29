@@ -1677,7 +1677,6 @@ function installModel(sample) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
     return;
   }
-  displayUnits.clear();
   model = {...sample, components: layout.components, wires: layout.wires};
   $("stop-time").value = model.stopTime;
   selected = null; pending = null; $("wire-hint").textContent = "就緒";
@@ -2475,7 +2474,6 @@ document.addEventListener("keydown", event => {
 });
 $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
-  displayUnits.clear();
   model.components = []; model.wires = []; delete model.parameters;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
@@ -2483,71 +2481,12 @@ function displayParameter(value) {
   return typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
 }
 
-// Each option converts a value from the model's base unit to a display unit.
-// Temperature differences use the same scale as temperatures but no offset.
-const unitGroups = {
-  volume: {"m³":1, L:1000},
-  ratio: {"1":1, "%":100},
-  temperature: {K:1, "°C":1, "°F":1.8},
-  difference: {K:1, "°C":1, "°F":1.8},
-  humidity: {"kg/kg":1, "g/kg":1000},
-  power: {W:1, kW:0.001, MW:0.000001},
-  flow: {"kg/s":1, "kg/min":60, "kg/h":3600, "g/s":1000},
-  pressure: {Pa:1, kPa:0.001, bar:0.00001},
-  time: {s:1, min:1/60, h:1/3600}
+const defaultParameterUnits = {
+  V:"m³", eps:"1", TASup_nominal:"K", wASup_nominal:"kg/kg", TRooSet:"K",
+  TOut_nominal:"K", THeaRecLvg:"K", wHeaRecLvg:"kg/kg", QRooInt_flow:"W",
+  QRooC_flow_nominal:"W", mA_flow_nominal:"kg/s", dTFan:"K", QCoiC_flow_nominal:"W",
+  TWSup_nominal:"K", TWRet_nominal:"K", mW_flow_nominal:"kg/s", mWat_flow_nominal:"kg/s"
 };
-const parameterGroups = {
-  V:"volume", eps:"ratio", TASup_nominal:"temperature", wASup_nominal:"humidity",
-  TRooSet:"temperature", TOut_nominal:"temperature", THeaRecLvg:"temperature",
-  wHeaRecLvg:"humidity", QRooInt_flow:"power", QRooC_flow_nominal:"power",
-  mA_flow_nominal:"flow", dTFan:"difference", QCoiC_flow_nominal:"power",
-  TWSup_nominal:"temperature", TWRet_nominal:"temperature", mW_flow_nominal:"flow",
-  mWat_flow_nominal:"flow"
-};
-const displayUnits = new Map();
-const rowUnits = new WeakMap();
-
-function convertParameter(value, group, unit, toBase = false) {
-  if (typeof value !== "number" || !unit) return value;
-  const scale = unitGroups[group][unit];
-  const offset = group === "temperature" && unit !== "K" ? (unit === "°C" ? -273.15 : -459.67) : 0;
-  if (scale === 1 && !offset) return value;
-  const converted = toBase ? (value - offset) / scale : value * scale + offset;
-  return Number(converted.toPrecision(toBase ? 15 : 13));
-}
-
-// Never reconstruct a model value from a rounded display unless the user edits it.
-function readParameterRow(row) {
-  const state = rowUnits.get(row);
-  const text = state.field.value.trim();
-  if (text !== state.shown) {
-    state.base = convertParameter(parameterInputValue(text), state.group, state.unit, true);
-    state.shown = text;
-  }
-  return state.base;
-}
-
-function setDisplayUnit(row, unit) {
-  const state = rowUnits.get(row);
-  const base = readParameterRow(row);
-  state.unit = unit;
-  state.group = state.official || Object.keys(unitGroups).find(key => Object.hasOwn(unitGroups[key], unit));
-  state.shown = String(convertParameter(base, state.group, unit));
-  state.field.value = state.shown;
-  state.select.value = unit;
-}
-
-function configureUnits(row, name) {
-  const state = rowUnits.get(row);
-  const official = Object.hasOwn(parameterGroups, name) ? parameterGroups[name] : "";
-  if (state.official === official) return;
-  state.official = official;
-  const units = official ? Object.keys(unitGroups[official]) :
-    ["", ...new Set(Object.values(unitGroups).flatMap(group => Object.keys(group)))];
-  state.select.replaceChildren(...units.map(unit => new Option(unit || "—", unit)));
-  const preferred = displayUnits.get(name);
-  setDisplayUnit(row, units.includes(preferred) ? preferred : units[0]);
-}
 
 function addParameterRow(name = "", value = "") {
   const row = $("parameter-rows").insertRow();
@@ -2567,16 +2506,7 @@ function addParameterRow(name = "", value = "") {
   remove.textContent = "×";
   remove.setAttribute("aria-label","刪除參數");
   remove.onclick = () => { row.remove(); refreshParameterPreview(); };
-  const select = document.createElement("select");
-  select.setAttribute("aria-label", "顯示單位");
-  unit.append(select, remove);
-  const field = row.cells[1].firstChild;
-  rowUnits.set(row, {field, select, base:value, shown:String(value)});
-  configureUnits(row, name);
-  select.onchange = () => {
-    setDisplayUnit(row, select.value);
-    refreshParameterPreview();
-  };
+  unit.append(document.createElement("span"), remove);
   return row;
 }
 
@@ -2584,17 +2514,14 @@ function updateParameterCells(candidate) {
   for (const row of $("parameter-rows").rows) {
     const [key, field] = row.querySelectorAll("input");
     const name = key.value.trim();
-    configureUnits(row, name);
-    const {unit, group, select} = rowUnits.get(row);
-    const baseUnit = group ? Object.keys(unitGroups[group])[0] : "";
-    select.title = baseUnit ? "模型單位 " + baseUnit : "選擇顯示單位";
+    row.cells[2].firstChild.textContent = Object.hasOwn(defaultParameterUnits, name) ?
+      defaultParameterUnits[name] : name ? "—" : "";
     let result = "";
     if (typeof candidate?.parameters?.[name] === "string") {
-      try { result = displayParameter(convertParameter(CircuitEngine.evaluateParameter(candidate, name), group, unit)); }
+      try { result = displayParameter(CircuitEngine.evaluateParameter(candidate, name)); }
       catch { /* Validation below reports invalid expressions. */ }
     }
-    field.title = result ? "公式（點選可編輯）\n" + field.value + (baseUnit ? " [" + baseUnit + "]" : "") : "";
-    row.cells[1].dataset.formulaUnit = result && baseUnit !== unit ? "公式 " + baseUnit : "";
+    field.title = result ? "公式（點選可編輯）\n" + field.value : "";
     row.cells[1].dataset.result = result;
   }
 }
@@ -2643,7 +2570,7 @@ function parameterCandidate(preview = false) {
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name) || Object.hasOwn(parameters, name))
       throw new Error("請輸入不重複的參數名稱，以英文字母開頭，可包含數字與底線，最多 40 字。");
     if (!value) throw new Error("請填寫 " + name + " 的數值或公式。");
-    parameters[name] = readParameterRow(row);
+    parameters[name] = parameterInputValue(value);
   }
   const candidate = {...model, components:structuredClone(model.components), parameters};
   model.components.forEach((item,index) => {
@@ -2695,20 +2622,13 @@ function refreshParameterPreview() {
     catch (error) { showParameterError(error); }
   }
 }
-$("parameters").addEventListener("input", event => {
-  if (event.target.matches("input")) refreshParameterPreview();
-});
+$("parameters").addEventListener("input", refreshParameterPreview);
 
 function applyParameters() {
   try {
     const candidate = parameterCandidate();
     const {parameters} = candidate;
     CircuitEngine.generate(candidate);
-    displayUnits.clear();
-    for (const row of $("parameter-rows").rows) {
-      const name = row.cells[0].firstChild.value.trim();
-      if (name) displayUnits.set(name, rowUnits.get(row).unit);
-    }
     if (JSON.stringify(model.components) === JSON.stringify(candidate.components) &&
         Object.keys(parameters).length === Object.keys(model.parameters || {}).length &&
         Object.entries(parameters).every(([name,value]) => model.parameters?.[name] === value)) return true;
@@ -2951,7 +2871,6 @@ $("load").addEventListener("change", async event => {
     for (const part of candidate.components)
       if (part.rotation === undefined) part.rotation = defaultRotation(part.type);
     const {adjusted, rerouted} = alignImportedModel(candidate);
-    displayUnits.clear();
     model = candidate; selected = null; pending = null; $("wire-hint").textContent = "就緒"; $("stop-time").value = model.stopTime;
     activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
     render(); fitView(); invalidate();
