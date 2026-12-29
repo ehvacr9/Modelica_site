@@ -466,6 +466,11 @@ h3 { font-size: 14px; margin: 9px 0; }
 .property-section summary:hover, .property-section[open] summary { color: #0066a8; }
 .property-section summary:focus-visible, .property-help:focus-visible { outline: 2px solid #0876c9; }
 .property-section[open] { padding-bottom: 12px; }
+.medium-binding { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #526174; }
+.medium-binding span { flex: none; }
+.medium-settings-link { min-width: 0; padding: 5px 0; border: 0; background: transparent; color: #0066a8; font: inherit; font-size: 13px; text-align: left; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.medium-settings-link:hover { color: #003f70; }
+.medium-settings-link:focus-visible { outline: 2px solid #0876c9; }
 .property-field + .property-field { margin-top: 9px; }
 .property-label { margin-bottom: 4px; }
 .properties-form .property-label label { margin: 0; line-height: 1.4; }

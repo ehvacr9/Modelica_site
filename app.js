@@ -1371,13 +1371,43 @@ function buildPropertyFields() {
   for (const {key, type, label: caption} of CircuitEngine.mediumFields[item.type] || []) {
     const label = document.createElement("label");
     label.textContent = caption;
-    const select = document.createElement("select");
-    select.dataset.field = key;
-    const automatic = structuredClone(model);
-    delete automatic.components.find(part => part.id === item.id)[key];
-    const resolved = CircuitEngine.resolveMedia(automatic).get(item.id)[key];
+    const choices = model.components.filter(part => part.type === type);
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "medium-settings-link";
+    const field = choices.length === 1 ? link : document.createElement("select");
+    field.dataset.field = key;
+    const wrapper = propertyField(item, label, field);
+    groups.get("介質設定").push(wrapper);
+
+    // A saved manual binding stays pinned even when only one package remains.
+    let resolved = choices[0].id;
+    if (choices.length > 1) {
+      const automatic = item[key] ? structuredClone(model) : model;
+      if (item[key]) delete automatic.components.find(part => part.id === item.id)[key];
+      resolved = CircuitEngine.resolveMedia(automatic).get(item.id)[key];
+    }
+    const active = item[key] ?? resolved;
+    link.textContent = active;
+    link.title = "開啟 " + active + " 的介質設定";
+    link.setAttribute("aria-label", caption + "，" + link.title);
+    link.addEventListener("click", () => {
+      selectInspectorComponent(active);
+      const section = $("properties").querySelector(".property-section");
+      section.open = true;
+      section.querySelector("summary").focus({preventScroll:true});
+    });
+    const row = document.createElement("div");
+    row.className = "medium-binding";
+    const mode = document.createElement("span");
+    mode.textContent = item[key] ? "手動指定" : "自動關聯";
+    row.append(link, mode);
+    wrapper.append(row);
+    if (choices.length === 1) continue;
+
+    const select = field;
     select.add(new Option("自動（" + resolved + "）", ""));
-    for (const medium of model.components.filter(part => part.type === type))
+    for (const medium of choices)
       select.add(new Option(medium.id, medium.id));
     select.value = item[key] ?? "";
     select.addEventListener("change", () => {
@@ -1396,7 +1426,6 @@ function buildPropertyFields() {
       render();
       invalidate();
     });
-    groups.get("介質設定").push(propertyField(item, label, select));
   }
   if (item.type === "prescribedTemperature") {
     const note = document.createElement("p");
@@ -2912,12 +2941,13 @@ function updateComponentChoices() {
   list.value = selected || "";
   list.disabled = !model.components.length;
 }
-$("parameter-component").onchange = event => {
-  selected = event.target.value || null;
+$("parameter-component").onchange = event => selectInspectorComponent(event.target.value || null);
+function selectInspectorComponent(id) {
+  selected = id;
   for (const node of $("canvas-world").querySelectorAll(".node"))
     node.classList.toggle("selected", node.dataset.componentId === selected);
   renderProperties();
-};
+}
 
 function openParameters() {
   updateComponentChoices();

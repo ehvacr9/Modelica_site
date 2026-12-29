@@ -534,6 +534,42 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(Object.keys(app.eval("definitions")).every(type => types.has(type)), "未涵蓋全部元件");
   });
 
+  test("single compatible medium links open its settings without changing the model or tab", () => {
+    app.loadSystem2();
+    const before = JSON.stringify(state());
+    for (const id of ["fan","out","vol","senTemHXOut","souWat","sinWat","cooCoi","hex"]) {
+      select(id);
+      const keys = ["cooCoi","hex"].includes(id) ? ["medium1Id","medium2Id"] : ["mediumId"];
+      for (const key of keys) {
+        const link = field(key);
+        const expected = ["souWat","sinWat"].includes(id) || (id === "cooCoi" && key === "medium1Id") ? "MediumW" : "MediumA";
+        assert(link.matches("button") && link.textContent === expected &&
+          link.parentNode.textContent.includes("自動關聯"), id + " 應僅顯示適用的介質");
+        link.click();
+        assert(field("id").value === expected && $("properties").querySelector("details").open &&
+          doc.querySelector(".node.selected")?.dataset.componentId === expected, "介質屬性及畫布應同步");
+        select(id);
+      }
+    }
+    assert(JSON.stringify(state()) === before, "查看介質不應改動模型");
+    app.addComponent("waterMedium", 1920, -384);
+    select("cooCoi");
+    assert(field("medium1Id").matches("select") && field("medium2Id").matches("button"),
+      "水側與空氣側應分別判斷可用數量");
+    change(field("medium1Id"), "MediumW2");
+    select("MediumW");
+    app.removeSelected();
+    select("cooCoi");
+    assert(field("medium1Id").matches("button") && field("medium1Id").parentNode.textContent.includes("手動指定"),
+      "刪除未使用介質後須保留手動指定狀態");
+    app.loadSystem1();
+    $("model-parameters").click();
+    select("vol");
+    field("mediumId").click();
+    assert(!$("parameters").hidden && $("parameter-component").value === "MediumA", "參數分頁應同步切換介質屬性");
+    $("tab-modeling").click();
+  });
+
   test("multiple media update selectors, links, Modelica and deletion guards", async () => {
     app.loadSystem2();
     app.addComponent("medium", 1680, -384);
@@ -549,6 +585,9 @@ document.getElementById("app").addEventListener("load", async event => {
     select("cooCoi");
     change(field("medium1Id"), "MediumW2");
     change(field("medium2Id"), "MediumA2");
+    select("fan");
+    field("mediumId").closest(".property-field").querySelector(".medium-settings-link").click();
+    assert(field("id").value === "MediumA2", "多介質連結應開啟實際跟隨的介質");
     select("fan");
     assert(field("mediumId").selectedOptions[0].textContent.includes("MediumA2"), "自動模式應顯示實際引用");
     change(field("mediumId"), "MediumA");
