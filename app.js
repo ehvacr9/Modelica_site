@@ -1375,9 +1375,9 @@ function buildPropertyFields() {
     const link = document.createElement("button");
     link.type = "button";
     link.className = "medium-settings-link";
-    const field = choices.length === 1 ? link : document.createElement("select");
-    field.dataset.field = key;
-    const wrapper = propertyField(item, label, field);
+    const select = document.createElement("select");
+    select.dataset.field = key;
+    const wrapper = propertyField(item, label, select);
     groups.get("介質設定").push(wrapper);
 
     // A saved manual binding stays pinned even when only one package remains.
@@ -1403,9 +1403,7 @@ function buildPropertyFields() {
     mode.textContent = item[key] ? "手動指定" : "自動關聯";
     row.append(link, mode);
     wrapper.append(row);
-    if (choices.length === 1) continue;
 
-    const select = field;
     select.add(new Option("自動（" + resolved + "）", ""));
     for (const medium of choices)
       select.add(new Option(medium.id, medium.id));
