@@ -241,6 +241,26 @@ test("weather input sources expose conditional ports and require signal connecti
   reader.pressureSource = "Parameter";
   fails(() => CircuitEngine.generate(model));
 });
+test("resolves exchanger sides independently and rejects incompatible medium bindings", () => {
+  const air = {id:"AirA",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01};
+  const hex = {id:"hex",type:"heatRecovery",value:1,effectiveness:0.8,medium2Id:"AirB"};
+  const sensor = {id:"sensor",type:"temperatureSensor",value:1};
+  const model = {components:[air,{...air,id:"AirB"},{type:"waterMedium",id:"water"},hex,sensor],
+    wires:[{from:{id:"sensor",port:"p"},to:{id:"hex",port:"fluid2"}}],stopTime:1};
+  const code = CircuitEngine.generate(JSON.parse(JSON.stringify(model)));
+  assert(code.includes("Medium1 = AirA, redeclare package Medium2 = AirB") &&
+    code.includes("Medium = AirB"), "第 2 側應獨立設定並傳遞至感測器");
+  for (const id of ["AirA","water","unknown",null]) {
+    sensor.mediumId = id;
+    fails(() => CircuitEngine.generate(model));
+  }
+  sensor.mediumId = "AirA";
+  model.wires = [];
+  assert(CircuitEngine.generate(model).includes("Medium = AirA"), "斷線後應可指定不同介質");
+  sensor.medium2Id = "AirB";
+  fails(() => CircuitEngine.generate(model));
+});
+
 test("water medium selection is propagated and rejects unrecognized classes", () => {
   const medium = {id:"water",type:"waterMedium"};
   const model = {components:[medium,{id:"sink",type:"waterSink"}],wires:[],stopTime:1};

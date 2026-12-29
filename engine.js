@@ -47,8 +47,73 @@ const CircuitEngine = (() => {
     medium: {className: "Buildings.Media.Air", ports: []},
     waterMedium: {className: "Buildings.Media.Water", ports: []}
   };
-  const airFluidTypes = ["mixingVolume", "temperatureSensor", "airFan", "heatRecovery", "coolingCoil", "outside"];
-  const waterFluidTypes = ["coolingCoil", "waterSource", "waterSink"];
+  const air = [{key:"mediumId", type:"medium", label:"空氣介質"}];
+  const water = [{key:"mediumId", type:"waterMedium", label:"水介質"}];
+  const mediumFields = {
+    mixingVolume:air, temperatureSensor:air, airFan:air, outside:air,
+    waterSource:water, waterSink:water,
+    heatRecovery:[
+      {key:"medium1Id", type:"medium", label:"第 1 側空氣介質（Medium1）"},
+      {key:"medium2Id", type:"medium", label:"第 2 側空氣介質（Medium2）"}
+    ],
+    coolingCoil:[
+      {key:"medium1Id", type:"waterMedium", label:"水側介質（Medium1）"},
+      {key:"medium2Id", type:"medium", label:"空氣側介質（Medium2）"}
+    ]
+  };
+
+  // Each fluid side is one node. Heat transfer and signal wires never join circuits.
+  function resolveMedia(data) {
+    const byId = new Map(data.components.filter(Boolean).map(part => [part.id, part]));
+    const nodes = new Map(), result = new Map();
+    for (const part of byId.values()) {
+      const fields = Object.hasOwn(mediumFields, part.type) ? mediumFields[part.type] : [];
+      for (const key of ["mediumId","medium1Id","medium2Id"]) {
+        if (part[key] !== undefined && !fields.some(field => field.key === key))
+          throw new Error(part.id + " 的介質欄位無效。");
+      }
+      if (!fields.length) continue;
+      result.set(part.id, {});
+      for (const field of fields) {
+        const id = part[field.key];
+        if (id !== undefined && (typeof id !== "string" || byId.get(id)?.type !== field.type))
+          throw new Error(part.id + " 的" + field.label + "不存在或類型不相容。");
+        nodes.set(part.id + "." + field.key, {part, field, id, neighbors:[]});
+      }
+    }
+    function side(end) {
+      const part = byId.get(end?.id);
+      if (!part || !result.has(part.id) || !["air","water"].includes(connectorDomain(part.type,end.port))) return;
+      const fields = mediumFields[part.type];
+      const index = fields.length === 2 && ["fluid1","fluid2"].includes(end.port) ? 1 : 0;
+      return nodes.get(part.id + "." + fields[index].key);
+    }
+    for (const wire of data.wires) {
+      const a = side(wire?.from), b = side(wire?.to);
+      if (!a || !b || a.field.type !== b.field.type) continue;
+      a.neighbors.push(b);
+      b.neighbors.push(a);
+    }
+    const visited = new Set();
+    for (const start of nodes.values()) {
+      if (visited.has(start)) continue;
+      const group = new Set([start]);
+      let chosen;
+      for (const node of group) {
+        visited.add(node);
+        for (const next of node.neighbors) group.add(next);
+        if (node.id === undefined) continue;
+        if (chosen && chosen.id !== node.id)
+          throw new Error(`同一流體迴路的介質不一致。${chosen.part.id} 指定 ${chosen.id}，${node.part.id} 指定 ${node.id}。請將其中一側改為自動或選用相同介質。`);
+        chosen = node;
+      }
+      const id = chosen?.id ?? data.components.find(part => part?.type === start.field.type)?.id;
+      if (!id) throw new Error(start.part.id + " 需要" + start.field.label + "。");
+      for (const {part,field} of group) result.get(part.id)[field.key] = id;
+    }
+    return result;
+  }
+
   const system2Types = ["airFan", "heatRecovery", "coolingCoil", "outside", "waterSource", "waterSink", "weatherReader", "weatherBus", "waterMedium"];
   const keywords = new Set("algorithm and annotation block break class connect connector constant constrainedby der discrete each else elseif elsewhen encapsulated end enumeration equation expandable extends external false final flow for function if impure import in initial inner input loop model not operator or outer output package parameter partial protected public pure record redeclare replaceable return stream then true type when while within".split(" "));
   const weatherSignals = ["TDryBul", "TWetBul", "TDewPoi", "TBlaSky", "relHum", "HDirNor", "HGloHor",
@@ -450,8 +515,7 @@ const CircuitEngine = (() => {
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
     const roomModel = volumes.length > 0;
-    const usesAir = data.components.some(part => part && airFluidTypes.includes(part.type));
-    const usesWater = data.components.some(part => part && waterFluidTypes.includes(part.type));
+    const bindings = resolveMedia(data);
     const singleVolume = volumes.length === 1;
     const automaticVolume = singleVolume && !Object.hasOwn(data.parameters || {}, "V");
     const automaticAirFlow = singleVolume && !Object.hasOwn(data.parameters || {}, "mA_flow_nominal");
@@ -467,12 +531,7 @@ const CircuitEngine = (() => {
       const result = numeric(value);
       return result >= min && result <= max;
     };
-    if (media.length > 1) throw new Error("目前每個模型只支援一個空氣介質 package。");
-    if (waterMedia.length > 1) throw new Error("目前每個模型只支援一個水介質 package。");
-    if (usesAir && media.length !== 1) throw new Error("空氣流體元件需要一個空氣介質 package。");
-    if (usesWater && waterMedia.length !== 1) throw new Error("水流體元件需要一個水介質 package。");
-    if (media.length) {
-      const medium = media[0];
+    for (const medium of media) {
       if (numeric(medium.pDefault) <= 0 || numeric(medium.pDefault) > 1e8 ||
           numeric(medium.tDefault) <= 0 || numeric(medium.tDefault) > 1e4 ||
           !inRange(medium.xWater, 0, 1))
@@ -480,14 +539,14 @@ const CircuitEngine = (() => {
       const dryAir = typeof medium.xWater === "number" ? 1 - medium.xWater : `1-(${medium.xWater})`;
       lines.push(`  replaceable package ${medium.id} = Buildings.Media.Air(p_default=${medium.pDefault}, T_default=${medium.tDefault}, X_default={${medium.xWater}, ${dryAir}}) "Medium for air";`);
     }
-    if (waterMedia.length) {
-      const mediumClass = waterMedia[0].mediumClass ?? waterMediumClasses[0];
+    for (const medium of waterMedia) {
+      const mediumClass = medium.mediumClass ?? waterMediumClasses[0];
       if (!waterMediumClasses.includes(mediumClass)) throw new Error("水介質類型無效。");
-      lines.push(`  replaceable package ${waterMedia[0].id} = ${mediumClass} "Medium for water";`);
+      lines.push(`  replaceable package ${medium.id} = ${mediumClass} "Medium for water";`);
     }
     for (const [parameter, value] of expressions.parameters)
       lines.push(`  parameter Real ${parameter}=${value};`);
-    if (usesAir || usesWater) {
+    if (bindings.size) {
       const parameterNames = [
         "system",
         ...(singleVolume ? ["V", "mA_flow_nominal"] : []),
@@ -510,6 +569,7 @@ const CircuitEngine = (() => {
       if (!part || typeof part.id !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(part.id) || keywords.has(part.id) ||
           parts.has(part.id) || !Object.hasOwn(types, part.type)) throw new Error("元件名稱重複或類型無效。");
       const definition = types[part.type];
+      const binding = bindings.get(part.id);
       if (part.type === "weatherBus" && part.weatherSignal !== undefined && !weatherSignals.includes(part.weatherSignal))
         throw new Error(`${part.id} 的天氣訊號無效。`);
       const settings = new Map();
@@ -548,11 +608,11 @@ const CircuitEngine = (() => {
         }
         const roomFlow = automaticAirFlow ? "mA_flow_nominal" : part.mFlow !== undefined ? part.mFlow :
           defaultRoomFlow(part, automaticVolume);
-        modifier = `(\n    redeclare package Medium = ${media[0].id},\n    m_flow_nominal=${roomFlow},\n    V=${automaticVolume ? "V" : value},${part.nPorts ? `\n    nPorts=${part.nPorts},` : ""}\n    energyDynamics=${dynamicSetting()},\n    mSenFac=${settings.get("mSenFac")}${initializationSettings()}\n  )`;
+        modifier = `(\n    redeclare package Medium = ${binding.mediumId},\n    m_flow_nominal=${roomFlow},\n    V=${automaticVolume ? "V" : value},${part.nPorts ? `\n    nPorts=${part.nPorts},` : ""}\n    energyDynamics=${dynamicSetting()},\n    mSenFac=${settings.get("mSenFac")}${initializationSettings()}\n  )`;
       } else if (part.type === "temperatureSensor") {
         if (numeric(part.value) <= 0 || numeric(part.value) > 1e12)
           throw new Error(`${part.id} 的額定質量流率無效。`);
-        modifier = `(redeclare package Medium = ${media[0].id}, m_flow_nominal=${part.value})`;
+        modifier = `(redeclare package Medium = ${binding.mediumId}, m_flow_nominal=${part.value})`;
       } else if (["airFan", "heatRecovery", "coolingCoil", "waterSource", "weatherReader"].includes(part.type)) {
         const valid = (field, min, max) => {
           const value = part[field];
@@ -561,13 +621,13 @@ const CircuitEngine = (() => {
           return value;
         };
         if (part.type === "airFan")
-          modifier = `(redeclare package Medium = ${media[0].id}, nominalValuesDefineDefaultPressureCurve=${settings.get("nominalValuesDefineDefaultPressureCurve")}, m_flow_nominal=${valid("value", 1e-12, 1e12)}, energyDynamics=${dynamicSetting()}${initializationSettings()})`;
+          modifier = `(redeclare package Medium = ${binding.mediumId}, nominalValuesDefineDefaultPressureCurve=${settings.get("nominalValuesDefineDefaultPressureCurve")}, m_flow_nominal=${valid("value", 1e-12, 1e12)}, energyDynamics=${dynamicSetting()}${initializationSettings()})`;
         else if (part.type === "heatRecovery")
-          modifier = `(redeclare package Medium1 = ${media[0].id}, redeclare package Medium2 = ${media[0].id}, m1_flow_nominal=${valid("value", 1e-12, 1e12)}, m2_flow_nominal=${settings.get("secondAirFlow")}, dp1_nominal=${settings.get("dp1")}, dp2_nominal=${settings.get("dp2")}, eps=${valid("effectiveness", 0, 1)})`;
+          modifier = `(redeclare package Medium1 = ${binding.medium1Id}, redeclare package Medium2 = ${binding.medium2Id}, m1_flow_nominal=${valid("value", 1e-12, 1e12)}, m2_flow_nominal=${settings.get("secondAirFlow")}, dp1_nominal=${settings.get("dp1")}, dp2_nominal=${settings.get("dp2")}, eps=${valid("effectiveness", 0, 1)})`;
         else if (part.type === "coolingCoil")
-          modifier = `(redeclare package Medium1 = ${waterMedia[0].id}, redeclare package Medium2 = ${media[0].id}, m1_flow_nominal=${valid("waterFlow", 1e-12, 1e12)}, m2_flow_nominal=${valid("value", 1e-12, 1e12)}, dp1_nominal=${settings.get("dp1")}, dp2_nominal=${settings.get("dp2")}, use_Q_flow_nominal=${settings.get("useQFlowNominal")}, ${settings.get("useQFlowNominal") ? `Q_flow_nominal=${valid("coolingCapacity", -1e12, -1e-12)}, T_a1_nominal=${valid("waterTemperature", 1e-12, 1e4)}, T_a2_nominal=${valid("airTemperature", 1e-12, 1e4)}, w_a2_nominal=${valid("airHumidity", 0, 1)}` : `UA_nominal=${settings.get("uaNominal")}`}, show_T=${settings.get("showTemperature")}, energyDynamics=${dynamicSetting()})`;
+          modifier = `(redeclare package Medium1 = ${binding.medium1Id}, redeclare package Medium2 = ${binding.medium2Id}, m1_flow_nominal=${valid("waterFlow", 1e-12, 1e12)}, m2_flow_nominal=${valid("value", 1e-12, 1e12)}, dp1_nominal=${settings.get("dp1")}, dp2_nominal=${settings.get("dp2")}, use_Q_flow_nominal=${settings.get("useQFlowNominal")}, ${settings.get("useQFlowNominal") ? `Q_flow_nominal=${valid("coolingCapacity", -1e12, -1e-12)}, T_a1_nominal=${valid("waterTemperature", 1e-12, 1e4)}, T_a2_nominal=${valid("airTemperature", 1e-12, 1e4)}, w_a2_nominal=${valid("airHumidity", 0, 1)}` : `UA_nominal=${settings.get("uaNominal")}`}, show_T=${settings.get("showTemperature")}, energyDynamics=${dynamicSetting()})`;
         else if (part.type === "waterSource")
-          modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${waterMedia[0].id}, use_m_flow_in=${settings.get("useMassFlowInput")}${settings.get("useMassFlowInput") ? "" : `, m_flow=${settings.get("massFlow")}`}, T=${valid("value", 1e-12, 1e4)})`;
+          modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId}, use_m_flow_in=${settings.get("useMassFlowInput")}${settings.get("useMassFlowInput") ? "" : `, m_flow=${settings.get("massFlow")}`}, T=${valid("value", 1e-12, 1e4)})`;
         else {
           const file = part.weatherFile ?? defaultWeatherFile;
           if (typeof file !== "string" || file.includes("..") || file.length > 240 ||
@@ -577,9 +637,9 @@ const CircuitEngine = (() => {
           modifier = `(pAtmSou=${source("pressureSource")}, TDryBulSou=${source("dryBulbSource")}, TDryBul=${valid("value", 1e-12, 1e4)}${part.atmosphericPressure === undefined ? "" : `, pAtm=${settings.get("atmosphericPressure")}`}, filNam=Modelica.Utilities.Files.loadResource(${JSON.stringify(file)}))`;
         }
       } else if (part.type === "outside") {
-        modifier = `(nPorts=${part.nPorts ?? 2}, redeclare package Medium = ${media[0].id})`;
+        modifier = `(nPorts=${part.nPorts ?? 2}, redeclare package Medium = ${binding.mediumId})`;
       } else if (part.type === "waterSink") {
-        modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${waterMedia[0].id})`;
+        modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId})`;
       }
       lines.push(`  ${definition.className} ${part.id}${modifier};`);
     }
@@ -912,7 +972,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, mediumFields, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

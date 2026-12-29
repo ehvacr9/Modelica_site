@@ -209,13 +209,15 @@ const CircuitLayout = (() => {
       top = Math.max(...group.map(part => part.y)) + nodeStep + 120;
     }
     const medium = parts.find(part => part.type === "medium"), volume = parts.find(part => part.type === "mixingVolume");
-    if (compact && viewport) {
-      const media = parts.filter(part => ["medium", "waterMedium"].includes(part.type));
+    const media = parts.filter(part => ["medium", "waterMedium"].includes(part.type));
+    const waterMedium = media.find(part => part.type === "waterMedium");
+    const separateMedia = (compact && viewport) || media.length > new Set(media.map(part => part.type)).size;
+    if (separateMedia) {
       media.forEach((part, i) => {
         part.x = i * ceilGrid(width + 36); part.y = top; part.rotation = 0;
       });
       if (media.length) groups.push(media);
-      packGroups(groups, sizes, viewport);
+      if (viewport) packGroups(groups, sizes, viewport);
     } else if (medium && volume) {
       medium.x = volume.x;
       medium.y = volume.y - 120;
@@ -223,8 +225,7 @@ const CircuitLayout = (() => {
     } else if (medium) {
       medium.x = 0; medium.y = top; medium.rotation = 0;
     }
-    const waterMedium = parts.find(part => part.type === "waterMedium");
-    if (waterMedium && !(compact && viewport)) {
+    if (waterMedium && !separateMedia) {
       waterMedium.x = medium ? medium.x + 144 : 0;
       waterMedium.y = medium ? medium.y : top;
       waterMedium.rotation = 0;

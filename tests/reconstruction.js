@@ -534,6 +534,54 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(Object.keys(app.eval("definitions")).every(type => types.has(type)), "未涵蓋全部元件");
   });
 
+  test("multiple media update selectors, links, Modelica and deletion guards", async () => {
+    app.loadSystem2();
+    app.addComponent("medium", 1680, -384);
+    app.addComponent("waterMedium", 1920, -384);
+    const options = key => [...field(key).options].map(option => option.value).join("|");
+    for (const id of ["fan","out","vol","senTemHXOut","souWat","sinWat","cooCoi","hex"]) {
+      select(id);
+      const dual = ["cooCoi","hex"].includes(id);
+      const expected = ["souWat","sinWat","cooCoi"].includes(id) ? "|MediumW|MediumW2" : "|MediumA|MediumA2";
+      assert(options(dual ? "medium1Id" : "mediumId") === expected, id + " 介質類別錯誤");
+      if (dual) assert(options("medium2Id") === "|MediumA|MediumA2", id + " 第 2 側選項錯誤");
+    }
+    select("cooCoi");
+    change(field("medium1Id"), "MediumW2");
+    change(field("medium2Id"), "MediumA2");
+    select("fan");
+    assert(field("mediumId").selectedOptions[0].textContent.includes("MediumA2"), "自動模式應顯示實際引用");
+    change(field("mediumId"), "MediumA");
+    assert(field("mediumId").value === "" && $("message").textContent.includes("介質不一致"), "衝突應取消變更");
+    select("MediumW2");
+    change(field("id"), "ChilledWater");
+    assert($("code").textContent.includes("Medium1 = ChilledWater, redeclare package Medium2 = MediumA2") &&
+      doc.querySelector('.medium-link[data-medium="ChilledWater"][data-component="sinWat"]') &&
+      doc.querySelector('.medium-link[data-medium="MediumA2"][data-component="fan"]'), "引用及關聯線應即時同步");
+    const saved = JSON.stringify(state()), code = $("code").textContent;
+    app.loadSystem1();
+    const transfer = new app.DataTransfer();
+    transfer.items.add(new app.File([saved], "media.json", {type:"application/json"}));
+    $("message").textContent = "";
+    $("load").files = transfer.files;
+    $("load").dispatchEvent(new app.Event("change", {bubbles:true}));
+    for (let i = 0; i < 100 && !$("message").textContent.includes("模型已匯入"); i++)
+      await new Promise(resolve => setTimeout(resolve, 20));
+    select("cooCoi");
+    assert($("code").textContent === code && field("medium1Id").value === "ChilledWater" &&
+      field("medium2Id").value === "MediumA2", "重新匯入應保留兩側介質及模型程式碼");
+    select("ChilledWater");
+    app.removeSelected();
+    assert(state().components.some(p => p.id === "ChilledWater"), "使用中的介質不可刪除");
+    select("cooCoi");
+    change(field("medium1Id"), "");
+    select("ChilledWater");
+    app.removeSelected();
+    assert(!state().components.some(p => p.id === "ChilledWater") &&
+      $("code").textContent.includes("Medium1 = MediumW, redeclare package Medium2 = MediumA2"), "恢復自動後應可移除未使用介質");
+    app.loadSystem1();
+  });
+
   test("property sections keep independent state across edits and component changes", () => {
     clean();
     app.addComponent("mixingVolume", 0, 0);
@@ -558,7 +606,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem2();
     select("cooCoi");
     assert(opened() === "設計參數" && headings().map(node => node.textContent).join("|") ===
-      "設計參數|壓力損失|模擬模式|顯示設定|Modelica 資訊", "盤管設定分類錯誤");
+      "設計參數|介質設定|壓力損失|模擬模式|顯示設定|Modelica 資訊", "盤管設定分類錯誤");
     assert(field("value").nextElementSibling.textContent === "= 0.6461233", "建模頁應顯示代入結果");
     const help = field("coolingCapacity").closest(".property-field").querySelector(".property-help");
     help.click();

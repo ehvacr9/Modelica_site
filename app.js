@@ -17,14 +17,14 @@ const definitions = {
   realConstant: {name: "實數常數", modelicaClass: "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
     parameter: "常數 k", unit: "1", value: 303.15, category:"控制與訊號"},
   temperatureSensor: {name: "空氣溫度感測器", modelicaClass: "Buildings.Fluid.Sensors.TemperatureTwoPort",
-    parameter: "額定質量流率 m_flow_nominal", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "感測器"},
+    parameter: "額定質量流率 m_flow_nominal", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "感測器"},
   airFan: {name: "定流量風機", modelicaClass: "Buildings.Fluid.Movers.FlowControlled_m_flow",
-    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備"},
+    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備"},
   heatRecovery: {name: "熱回收器", modelicaClass: "Buildings.Fluid.HeatExchangers.ConstantEffectiveness",
-    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air"], category: "空調設備",
+    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
     extra: [{field:"effectiveness", label:"熱回收效率", unit:"1", group:"Nominal", value:0.8, min:0, max:1}]},
   coolingCoil: {name: "濕式冷卻盤管", modelicaClass: "Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU",
-    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, media: ["air", "water"], category: "空調設備",
+    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
     extra: [
       {field:"waterFlow", label:"額定水流率", unit:"kg/s", group:"Nominal", value:system2WaterFlow, min:1e-12, max:1e12},
       {field:"coolingCapacity", label:"額定冷卻負荷", unit:"W", group:"Nominal", value:system2CoilLoad, min:-1e12, max:-1e-12},
@@ -32,10 +32,10 @@ const definitions = {
       {field:"airTemperature", label:"設計進氣溫度", unit:"K", group:"Nominal", value:298.35, min:1e-12, max:1e4},
       {field:"airHumidity", label:"設計進氣濕度比", unit:"kg/kg", group:"Nominal", value:0.0135, min:0, max:1}
     ]},
-  outside: {name: "室外空氣邊界", modelicaClass: "Buildings.Fluid.Sources.Outside", media:["air"], category:"流體邊界"},
+  outside: {name: "室外空氣邊界", modelicaClass: "Buildings.Fluid.Sources.Outside", category:"流體邊界"},
   waterSource: {name: "水流量源", modelicaClass: "Buildings.Fluid.Sources.MassFlowSource_T",
-    parameter:"供水溫度", unit:"K", value:285.15, media:["water"], category:"流體邊界"},
-  waterSink: {name: "水壓力邊界", modelicaClass: "Buildings.Fluid.Sources.Boundary_pT", media:["water"], category:"流體邊界"},
+    parameter:"供水溫度", unit:"K", value:285.15, category:"流體邊界"},
+  waterSink: {name: "水壓力邊界", modelicaClass: "Buildings.Fluid.Sources.Boundary_pT", category:"流體邊界"},
   weatherReader: {name: "天氣資料讀取器", modelicaClass: "Buildings.BoundaryConditions.WeatherData.ReaderTMY3",
     parameter:"室外乾球溫度", unit:"K", value:303.15, category:"天氣資料"},
   weatherBus: {name: "天氣資料總線", modelicaClass: "Buildings.BoundaryConditions.WeatherData.Bus", category:"天氣資料"},
@@ -459,21 +459,23 @@ function drawWires() {
   placeLabels(routes);
   const geometry = WireRouter.crossings(model.wires, routes);
   const ns = "http://www.w3.org/2000/svg";
-  for (const [type, usedBy] of [
-    ["medium", ["mixingVolume", "temperatureSensor", "airFan", "heatRecovery", "coolingCoil", "outside"]],
-    ["waterMedium", ["coolingCoil", "waterSource", "waterSink"]]
-  ]) {
-    const medium = model.components.find(part => part.type === type);
-    if (!medium) continue;
-    for (const fluidPart of model.components.filter(part => usedBy.includes(part.type))) {
+  const media = CircuitEngine.resolveMedia(model);
+  for (const fluidPart of model.components) {
+    const links = media.get(fluidPart.id);
+    if (!links) continue;
+    const ids = [...new Set(Object.values(links))];
+    for (const id of ids) {
+      const medium = model.components.find(part => part.id === id);
       const start = {x: medium.x + 60, y: medium.y + 72};
-      const end = {x: fluidPart.x + 60, y: fluidPart.y};
+      const end = {x: fluidPart.x + 60 + (ids.length === 1 ? 0 : id === links.medium1Id ? -12 : 12), y: fluidPart.y};
       const middleY = WireRouter.snap((start.y + end.y) / 2);
       const path = document.createElementNS(ns, "path");
       path.setAttribute("d", `M ${start.x} ${start.y} L ${start.x} ${middleY} L ${end.x} ${middleY} L ${end.x} ${end.y}`);
       path.setAttribute("class", "medium-link");
       const title = document.createElementNS(ns, "title");
-      title.textContent = "Medium package 設定關聯；不是物理端口連線";
+      path.dataset.medium = id;
+      path.dataset.component = fluidPart.id;
+      title.textContent = id + " → " + fluidPart.id;
       path.append(title);
       svg.append(path);
     }
@@ -1199,7 +1201,10 @@ const propertyHelp = {
   dryBulbSource:"TDryBulSou · 選擇室外溫度的來源。外部訊號需要連線。",
   weatherFile:"filNam · 填寫 Buildings 天氣資源檔路徑，留空使用預設檔案。",
   weatherSignal:"從天氣總線選取一個訊號，傳給相連的元件。",
-  mediumClass:"選擇水的密度是否隨溫度改變。所有水側元件共用這個模型。",
+  mediumId:"自動跟隨同一迴路指定的介質。若未指定，使用第一個同類介質。",
+  medium1Id:"對應 port_a1、port_b1。自動跟隨這一側迴路指定的介質，未指定時使用第一個同類介質。",
+  medium2Id:"對應 port_a2、port_b2。自動跟隨這一側迴路指定的介質，未指定時使用第一個同類介質。",
+  mediumClass:"選擇使用此介質的元件是否依溫度計算水的密度。",
   pDefault:"p_default · 空氣介質的預設絕對壓力。",
   tDefault:"T_default · 空氣介質的預設絕對溫度。",
   xWater:"X_default[1] · 每公斤濕空氣中水蒸氣的質量。"
@@ -1290,11 +1295,19 @@ function buildPropertyFields() {
     const previous = item.id, next = detail.value.trim();
     if (next === previous) { detail.value = previous; return; }
     const candidate = structuredClone(model);
-    candidate.components.find(part => part.id === previous).id = next;
-    for (const wire of candidate.wires) {
-      if (wire.from.id === previous) wire.from.id = next;
-      if (wire.to.id === previous) wire.to.id = next;
+    function rename(data) {
+      data.components.find(part => part.id === previous).id = next;
+      for (const part of data.components) {
+        for (const {key} of CircuitEngine.mediumFields[part.type] || []) {
+          if (part[key] === previous) part[key] = next;
+        }
+      }
+      for (const wire of data.wires) {
+        if (wire.from.id === previous) wire.from.id = next;
+        if (wire.to.id === previous) wire.to.id = next;
+      }
     }
+    rename(candidate);
     try { CircuitEngine.generate(candidate); }
     catch (error) {
       detail.value = previous;
@@ -1303,11 +1316,7 @@ function buildPropertyFields() {
     }
     container.dataset.component = next;
     states.delete(previous);
-    item.id = next;
-    for (const wire of model.wires) {
-      if (wire.from.id === previous) wire.from.id = next;
-      if (wire.to.id === previous) wire.to.id = next;
-    }
+    rename(model);
     if (pending?.id === previous) pending.id = next;
     selected = next;
     render();
@@ -1331,7 +1340,7 @@ function buildPropertyFields() {
   label.htmlFor = detail.id = "property-id";
   container.append(heading, label, detail);
   const primary = propertyHeadings[item.type];
-  const groups = new Map([primary, "資料來源", "壓力損失", "壓力特性", "初始條件", "模擬模式", "顯示設定", "Modelica 資訊"]
+  const groups = new Map([primary, "介質設定", "資料來源", "壓力損失", "壓力特性", "初始條件", "模擬模式", "顯示設定", "Modelica 資訊"]
     .map(name => [name, []]));
   groups.get("Modelica 資訊").push(kind);
   function appendProperty(group, label, control) {
@@ -1355,6 +1364,36 @@ function buildPropertyFields() {
       container.append(section);
     }
   }
+  for (const {key, type, label: caption} of CircuitEngine.mediumFields[item.type] || []) {
+    const label = document.createElement("label");
+    label.textContent = caption;
+    const select = document.createElement("select");
+    select.dataset.field = key;
+    const automatic = structuredClone(model);
+    delete automatic.components.find(part => part.id === item.id)[key];
+    const resolved = CircuitEngine.resolveMedia(automatic).get(item.id)[key];
+    select.add(new Option("自動（" + resolved + "）", ""));
+    for (const medium of model.components.filter(part => part.type === type))
+      select.add(new Option(medium.id, medium.id));
+    select.value = item[key] ?? "";
+    select.addEventListener("change", () => {
+      const candidate = structuredClone(model);
+      const target = candidate.components.find(part => part.id === item.id);
+      if (select.value) target[key] = select.value;
+      else delete target[key];
+      try { CircuitEngine.generate(candidate); }
+      catch (error) {
+        select.value = item[key] ?? "";
+        notify(error.message, true);
+        return;
+      }
+      if (select.value) item[key] = select.value;
+      else delete item[key];
+      render();
+      invalidate();
+    });
+    groups.get("介質設定").push(propertyField(item, label, select));
+  }
   if (item.type === "prescribedTemperature") {
     const note = document.createElement("p");
     note.className = "property-note";
@@ -1364,7 +1403,7 @@ function buildPropertyFields() {
   if (item.type === "medium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
-    note.textContent = "空氣側元件共用以下預設值。";
+    note.textContent = "使用此空氣介質的元件共用以下預設值。";
     appendProperty("General", note);
     for (const [field, title, unit, min, max] of [
       ["pDefault", "預設壓力 p_default", "Pa", 0.000001, 1e8],
@@ -1385,7 +1424,7 @@ function buildPropertyFields() {
   if (item.type === "waterMedium") {
     const note = document.createElement("p");
     note.className = "detail medium-description";
-    note.textContent = "所有水側元件共用此設定。";
+    note.textContent = "此設定適用於選用本介質的水側元件。";
     const label = document.createElement("label");
     label.textContent = "水介質模型";
     const select = document.createElement("select");
@@ -1594,10 +1633,6 @@ function render(refreshProperties = true) {
 }
 
 function addComponent(type, x, y) {
-  if (["medium", "waterMedium"].includes(type) && model.components.some(item => item.type === type)) {
-    notify("每種介質共用一個 Medium package。", true);
-    return;
-  }
   const baseId = type === "medium" ? "MediumA" : type === "waterMedium" ? "MediumW" : type;
   let index = 1;
   let id = ["medium", "waterMedium"].includes(type) ? baseId : `${type}${index}`;
@@ -1616,25 +1651,18 @@ function addComponent(type, x, y) {
     component.pDefault = 101325;
     component.tDefault = 293.15;
     component.xWater = 0.01;
-    const volume = model.components.find(item => item.type === "mixingVolume");
-    if (volume) { component.x = volume.x; component.y = volume.y - 120; }
   }
   const candidate = structuredClone(model);
-  const requiredMedia = type === "mixingVolume" ? ["air"] : definitions[type].media || [];
-  for (const mediumKind of requiredMedia) {
-    const mediumType = mediumKind === "air" ? "medium" : "waterMedium";
-    let medium = candidate.components.find(item => item.type === mediumType);
-    if (!medium) {
+  for (const {type:mediumType} of CircuitEngine.mediumFields[type] || []) {
+    if (!candidate.components.some(item => item.type === mediumType)) {
+      const mediumKind = mediumType === "medium" ? "air" : "water";
       const mediumBase = mediumKind === "air" ? "MediumA" : "MediumW";
       let mediumId = mediumBase, suffix = 1;
       while (identifierInUse(candidate, mediumId) || mediumId === component.id) mediumId = `${mediumBase}${++suffix}`;
-      medium = {id: mediumId, type: mediumType, rotation: 0,
+      const medium = {id: mediumId, type: mediumType, rotation: 0,
         x: component.x + (mediumKind === "water" ? 144 : 0), y: component.y - 120};
       if (mediumKind === "air") Object.assign(medium, {pDefault:101325, tDefault:293.15, xWater:0.01});
       candidate.components.push(medium);
-    } else if (type === "mixingVolume" && mediumKind === "air") {
-      medium.x = component.x;
-      medium.y = component.y - 120;
     }
   }
   candidate.components.push(component);
@@ -2555,9 +2583,8 @@ function removeSelected() {
   if (!selected) return;
   const selectedPart = model.components.find(item => item.id === selected);
   if (selectedPart && ["medium", "waterMedium"].includes(selectedPart.type) &&
-      model.components.some(item => item.type === "mixingVolume" && selectedPart.type === "medium" ||
-        (definitions[item.type].media || []).includes(selectedPart.type === "medium" ? "air" : "water"))) {
-    notify("此 Medium package 正由流體元件使用；請先移除這些元件。", true);
+      [...CircuitEngine.resolveMedia(model).values()].some(links => Object.values(links).includes(selected))) {
+    notify("此介質仍在使用中，請先在「介質設定」改用其他介質，或移除使用它的元件。", true);
     return;
   }
   const removed = dependentWires(model.wires.map((wire, index) =>
