@@ -701,6 +701,68 @@ document.getElementById("app").addEventListener("load", async event => {
       "分支與介質應一併更新 " + $("message").textContent);
   });
 
+  test("System1 and System2 re-evaluate inherited media after cutting and rejoining circuits", () => {
+    const engine = app.eval("CircuitEngine");
+    const binding = (id, key = "mediumId") => engine.resolveMedia(state()).get(id)[key];
+    const port = (id, key) => doc.querySelector('.node[data-component-id="' + id + '"] .port.' + key + ':not(.port-add)').click();
+    const choose = id => {
+      assert($("medium-conflict-dialog").open, "不同介質接線應提供選擇");
+      $("medium-conflict-options").querySelector('button[value="' + id + '"]').click();
+    };
+    const cut = (from, to) => {
+      const i = state().wires.findIndex(w => w.from.id === from && w.to.id === to);
+      const saved = app.confirm;
+      try {
+        app.confirm = () => true;
+        $("wires").querySelectorAll(":scope > .wire")[i].dispatchEvent(new app.MouseEvent("click", {bubbles:true}));
+      } finally { app.confirm = saved; }
+    };
+    app.loadSystem1();
+    app.addComponent("medium", 0, -360);
+    select("vol");
+    changeMedium("mediumId", "MediumA2");
+    app.addComponent("temperatureSensor", 840, 120);
+    port("temperatureSensor1","p");
+    doc.querySelector('.node[data-component-id="vol"] .port-add').click();
+    choose("MediumA2");
+    assert(binding("temperatureSensor1") === "MediumA2", "感測器應跟隨房間介質");
+    cut("temperatureSensor1","vol");
+    assert(binding("vol") === "MediumA2" && binding("temperatureSensor1") === "MediumA",
+      "斷開後保留房間指定值，感測器回到預設介質");
+
+    app.loadSystem2();
+    app.addComponent("medium", 0, -360);
+    app.addComponent("waterMedium", 300, -360);
+    select("fan");
+    changeMedium("mediumId","MediumA2");
+    select("souWat");
+    changeMedium("mediumId","MediumW2");
+    select("sinWat");
+    cut("cooCoi","sinWat");
+    assert(field("mediumId").value === "MediumW" && binding("cooCoi","medium1Id") === "MediumW2" &&
+      doc.querySelector('.medium-link[data-medium="MediumW"][data-component="sinWat"]'),
+      "斷線後水側選單、虛線與指定值應同步");
+    let error;
+    try { engine.generate(state(),true); } catch (e) { error = e.message; }
+    assert(error?.includes("sinWat.p"), "斷線未重接前不可執行模擬");
+    const snapshot = JSON.stringify(state());
+    port("cooCoi","n"); port("sinWat","p");
+    $("medium-conflict-cancel").click();
+    assert(JSON.stringify(state()) === snapshot, "取消應保留斷線狀態");
+    port("sinWat","p"); port("cooCoi","n"); choose("MediumW2");
+    assert(binding("sinWat") === "MediumW2", "反向連接應統一水介質");
+    cut("fan","vol");
+    assert(binding("vol") === "MediumA2", "尚有回風通路時介質不應重設");
+    cut("senTemSupAir","fan");
+    assert(binding("vol") === "MediumA" && binding("fan") === "MediumA2", "完全斷開後應分別解析介質");
+    port("fan","n"); port("vol","fluid1"); choose("MediumA");
+    port("senTemSupAir","n"); port("fan","p");
+    assert(!$("medium-conflict-dialog").open && binding("fan") === "MediumA" &&
+      binding("cooCoi","medium1Id") === "MediumW2" && engine.generate(state(),true) === $("code").textContent,
+      "重接後空氣側統一，水側不變，產生碼與畫布一致");
+    app.loadSystem1();
+  });
+
   test("property sections keep independent state across edits and component changes", () => {
     clean();
     app.addComponent("mixingVolume", 0, 0);
