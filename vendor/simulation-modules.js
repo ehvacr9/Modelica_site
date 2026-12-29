@@ -1,4 +1,4 @@
-import {createResourceCache} from "./resource-cache.js";
+import {createResourceCache} from "./resource-cache.js?v=2";
 
 const VERSION = "omc-3d51a586ef-msl-4.1.0-buildings-14.0.0-1";
 const RECEIPT = "module:installation";
@@ -53,23 +53,40 @@ export async function withModuleLock(task) {
   });
 }
 
+export async function readDownload(response, progress) {
+  const length = Number(response.headers.get("content-length"));
+  const total = !response.headers.get("content-encoding") && Number.isSafeInteger(length) && length > 0 ? length : 0;
+  const reader = response.body.getReader();
+  let buffer = new Uint8Array(Math.min(total, 128 * 1024 * 1024));
+  let received = 0, last = performance.now();
+  progress(0, total);
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    if (received + value.length > buffer.length) {
+      const larger = new Uint8Array(Math.max(received + value.length, Math.ceil(buffer.length * 1.5)));
+      larger.set(buffer);
+      buffer = larger;
+    }
+    buffer.set(value, received);
+    received += value.length;
+    const now = performance.now();
+    if (now - last >= 100) {
+      progress(received, total);
+      last = now;
+    }
+  }
+  progress(received, total);
+  return buffer.subarray(0, received);
+}
+
 async function download(url, status) {
   const label = url.split("/").pop();
   const response = await fetch(url, {cache: "no-store"});
   if (!response.ok) throw new Error(`${label} 下載失敗：HTTP ${response.status}`);
-  const total = Number(response.headers.get("content-length")) || 0;
-  const reader = response.body.getReader(), chunks = [];
-  let received = 0;
-  for (;;) {
-    const {done, value} = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
+  const bytes = await readDownload(response, (received, total) => {
     status(`下載 ${label}：${(received / 1048576).toFixed(1)} MB${total ? ` / ${(total / 1048576).toFixed(1)} MB` : ""}`);
-  }
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  });
   await modules.storage.put(url, bytes);
 }
 
@@ -77,9 +94,18 @@ export async function installModules(prepare, status) {
   return withModuleLock(async () => {
     await modules.begin();
     const persistent = navigator.storage?.persist ? await navigator.storage.persist() : false;
-    for (const url of runtimeFiles) {
-      if (!await modules.storage.get(url)) await download(url, status);
+    const cached = new Set((await modules.storage.entries()).map(entry => entry.url));
+    const pending = runtimeFiles.filter(url => !cached.has(url));
+    // Keep the lock until every active write has settled, even after a failure.
+    let failure;
+    async function next() {
+      while (!failure && pending.length) {
+        try { await download(pending.shift(), status); }
+        catch (error) { failure = error; }
+      }
     }
+    await Promise.all([next(), next(), next()]);
+    if (failure) throw failure;
     await prepare();
     await modules.complete();
     return {persistent, ...await modules.status()};

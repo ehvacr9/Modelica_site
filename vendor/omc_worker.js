@@ -45,8 +45,8 @@ import * as OmcModule from "./omc/OpenModelicaCompiler.js";
 import { installWasmBlobs } from "./wasm-blobs.js";
 import { installFmuAot } from "./fmu-aot.js";
 import { describeError } from "./wasm-stack.js";
-import { createResourceCache } from "./resource-cache.js";
-import { runtimeFiles } from "./simulation-modules.js";
+import { createResourceCache } from "./resource-cache.js?v=2";
+import { runtimeFiles, readDownload } from "./simulation-modules.js?v=2";
 
 // Self-ID so a page console shows which omc_worker.js loaded (cache diagnosis).
 console.log("omc_worker.js loaded (WASI file surface)");
@@ -111,14 +111,15 @@ async function initializeRuntime() {
   const wasm = await resourceCache.get(runtimeFiles[0]);
   if (!wasm) throw new Error("尚未下載 OpenModelica 引擎，請先下載運算模組。");
   self.postMessage({kind: "status", message: "初始化 OpenModelica WebAssembly 引擎…"});
-  await init({module_or_path: wasm});
-  const blobs = new Map();
-  for (const url of runtimeFiles.slice(1)) {
-    const bytes = await resourceCache.get(url);
-    if (!bytes) throw new Error("運算模組不完整，請重新下載。");
-    blobs.set(url.split("/").pop(), bytes);
-  }
-  installWasmBlobs(blobs);
+  const [, ...entries] = await Promise.all([
+    init({module_or_path: wasm}),
+    ...runtimeFiles.slice(1).map(async url => {
+      const bytes = await resourceCache.get(url);
+      if (!bytes) throw new Error("運算模組不完整，請重新下載。");
+      return [url.split("/").pop(), bytes];
+    })
+  ]);
+  installWasmBlobs(new Map(entries));
   omc_set_env("OPENMODELICAHOME", "/usr");
 }
 
@@ -134,25 +135,9 @@ const cleanError = (s) => trim(unquote(trim(s)));
 async function fetchWithProgress(url, label) {
   const resp = await fetch(url, {cache: "no-store"});
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const total = Number(resp.headers.get("content-length")) || 0;
-  const reader = resp.body.getReader();
-  const chunks = [];
-  let received = 0;
-  self.postMessage({ kind: "progress", file: label, done: 0, total });
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    self.postMessage({ kind: "progress", file: label, done: received, total });
-  }
-  const out = new Uint8Array(received);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.length;
-  }
-  return out;
+  return readDownload(resp, (done, total) => {
+    self.postMessage({kind: "progress", file: label, done, total});
+  });
 }
 
 // Simulation reads installed files only; explicit installation may try mirrors.

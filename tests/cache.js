@@ -1,5 +1,5 @@
 import {createResourceCache} from "../vendor/resource-cache.js";
-import {createModuleStore, runtimeFiles, withModuleLock} from "../vendor/simulation-modules.js";
+import {readDownload, createModuleStore, runtimeFiles, withModuleLock} from "../vendor/simulation-modules.js?v=2";
 
 const output = document.getElementById("results");
 const databaseName = `modelica-studio-cache-test-${Date.now()}-${Math.random()}`;
@@ -8,6 +8,21 @@ const url = "https://cache-test.invalid/resource.bin";
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 
 try {
+  for (const headers of [{}, {"Content-Length":"2"}, {"Content-Length":"9"}, {"Content-Encoding":"gzip","Content-Length":"2"}]) {
+    const result = await readDownload(new Response(new Uint8Array([7,8,9]), {headers}), () => {});
+    assert(result.join() === "7,8,9", "下載長度不符時仍應完整保留內容");
+  }
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1);
+    request.onupgradeneeded = () => {
+      const store = request.result.createObjectStore("resources", {keyPath:"url"});
+      store.put({url:"legacy", bytes:new Uint8Array([42]).buffer});
+    };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => { request.result.close(); resolve(); };
+  });
+  assert((await cache.entries())[0].size === 1 && (await cache.get("legacy"))[0] === 42, "舊快取升級失敗");
+  await cache.remove("legacy");
   assert(await cache.get(url) === null, "空快取應回傳未命中");
   await cache.put(url, new Uint8Array([0, 7, 128, 255]));
   const first = await cache.get(url);

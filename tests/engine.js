@@ -519,7 +519,7 @@ const sessionModel = () => ({
 });
 
 async function withMockWorker(run) {
-  const {moduleState} = await import("../vendor/simulation-modules.js");
+  const {moduleState} = await import("../vendor/simulation-modules.js?v=2");
   assert(moduleState, "必須使用測試資源包，禁止操作實際儲存空間");
   const OriginalWorker = window.Worker, workers = [];
   class MockWorker {

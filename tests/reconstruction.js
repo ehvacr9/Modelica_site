@@ -537,7 +537,7 @@ document.getElementById("app").addEventListener("load", async event => {
   if (new URLSearchParams(location.search).get("simulate") === "1") {
     let status;
     try {
-      const modules = await import("../vendor/simulation-modules.js");
+      const modules = await import("../vendor/simulation-modules.js?v=2");
       status = await modules.getModuleStatus();
     } catch (error) {
       failures++;

@@ -499,8 +499,12 @@ const CircuitEngine = (() => {
   function parseCsv(bytes) {
     const text = new TextDecoder().decode(bytes);
     const rows = [];
+    const newline = text.search(/[\r\n]/);
+    // OMC normally quotes only the header. Parse numeric rows one at a time.
+    const numericStart = newline >= 0 && text.lastIndexOf('"') < newline
+      ? newline + (text.startsWith("\r\n", newline) ? 2 : 1) : 0;
     let fields = [], field = "", quoted = false, closedQuote = false;
-    for (let i = 0; i < text.length; i++) {
+    for (let i = 0; i < (numericStart || text.length); i++) {
       const char = text[i];
       if (quoted) {
         if (char === '"' && text[i + 1] === '"') { field += '"'; i++; }
@@ -518,14 +522,18 @@ const CircuitEngine = (() => {
     }
     if (quoted) throw new Error("模擬結果 CSV 引號未結束。");
     if (field !== "" || fields.length || closedQuote) { fields.push(field); rows.push(fields); }
-    if (rows.length < 2 || rows.length > 10001) throw new Error("模擬結果點數無效。");
+    const lines = numericStart ? text.slice(numericStart).split(/\r\n|\r|\n/) : [];
+    if (lines.at(-1) === "") lines.pop();
+    const count = rows.length + lines.length;
+    if (count < 2 || count > 10001) throw new Error("模擬結果點數無效。");
     const headers = rows.shift();
     if (headers.length > 2000 || new Set(headers).size !== headers.length || headers.some(name => !name))
       throw new Error("模擬結果變數名稱無效或超出數量上限。");
     const timeIndex = headers.indexOf("time");
     if (timeIndex < 0) throw new Error("模擬結果缺少時間欄位。");
     const columns = headers.map(() => []);
-    for (const row of rows) {
+    for (let index = 0; index < count - 1; index++) {
+      const row = numericStart ? lines[index].split(",") : rows[index];
       if (row.length !== headers.length) throw new Error("模擬結果欄位數量不一致。");
       row.forEach((value, i) => {
         const number = Number(value);
@@ -548,7 +556,7 @@ const CircuitEngine = (() => {
   }
 
   async function clearModules() {
-    const modules = await import("./vendor/simulation-modules.js");
+    const modules = await import("./vendor/simulation-modules.js?v=2");
     await modules.clearModules();
     releaseSession();
   }
@@ -582,7 +590,7 @@ const CircuitEngine = (() => {
   async function simulate(data, status, {signal} = {}) {
     signal?.throwIfAborted();
     generate(data, true);
-    const modules = await import("./vendor/simulation-modules.js");
+    const modules = await import("./vendor/simulation-modules.js?v=2");
     signal?.throwIfAborted();
     return modules.withModuleLock(async () => {
       signal?.throwIfAborted();
@@ -596,7 +604,7 @@ const CircuitEngine = (() => {
   }
 
   async function installModules(status) {
-    const modules = await import("./vendor/simulation-modules.js");
+    const modules = await import("./vendor/simulation-modules.js?v=2");
     return modules.installModules(async () => {
       status("安裝函式庫並驗證房間熱交換模型…");
       await runSimulation({
@@ -634,7 +642,7 @@ const CircuitEngine = (() => {
       ...(loadBuildings ? ["準備已下載的 Buildings 函式庫", "載入 Buildings 函式庫（首次載入可能需要數分鐘）"] : []),
       "載入模型", "編譯與執行模擬"];
     const worker = session?.worker ||
-      new Worker(new URL("./vendor/omc_worker.js?v=20261209-2", document.baseURI), {type: "module"});
+      new Worker(new URL("./vendor/omc_worker.js?v=3", document.baseURI), {type: "module"});
     let timer, initTimer, abort, complete = false;
     let currentStage = "初始化引擎";
     const report = (text, percent) => {

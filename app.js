@@ -873,8 +873,11 @@ function makeNode(item) {
         originalWires = model.wires.map(wire => ({...wire, branch: wire.branch && {...wire.branch}}));
       }
       const limit = Math.floor(positionLimit / WireRouter.gridSize) * WireRouter.gridSize;
-      item.x = Math.max(-limit, Math.min(limit, WireRouter.snap(x + dx / view.scale)));
-      item.y = Math.max(-limit, Math.min(limit, WireRouter.snap(y + dy / view.scale)));
+      const nextX = Math.max(-limit, Math.min(limit, WireRouter.snap(x + dx / view.scale)));
+      const nextY = Math.max(-limit, Math.min(limit, WireRouter.snap(y + dy / view.scale)));
+      if (item.x === nextX && item.y === nextY) return;
+      item.x = nextX;
+      item.y = nextY;
       moveComponentRoutes(item, originalRoutes, originalWires);
       node.style.left = item.x + "px";
       node.style.top = item.y + "px";
@@ -2395,7 +2398,7 @@ async function refreshModuleStatus() {
   $("download-modules").disabled = true;
   $("clear-modules").disabled = true;
   try {
-    const modules = await import("./vendor/simulation-modules.js");
+    const modules = await import("./vendor/simulation-modules.js?v=2");
     const info = await modules.getModuleStatus();
     const persistent = navigator.storage?.persisted ? await navigator.storage.persisted() : false;
     $("modules-status").textContent = `${info.ready ? "已安裝，可直接模擬" : info.bytes ? "尚未完成安裝，請繼續下載" : "尚未下載"} · 已用 ${(info.bytes / 1048576).toFixed(1)} MB`;
