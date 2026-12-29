@@ -1205,9 +1205,9 @@ const propertyHelp = {
   dryBulbSource:"TDryBulSou · 選擇室外溫度的來源。外部訊號需要連線。",
   weatherFile:"filNam · 填寫 Buildings 天氣資源檔路徑，留空使用預設檔案。",
   weatherSignal:"從天氣總線選取一個訊號，傳給相連的元件。",
-  mediumId:"自動跟隨同一迴路指定的介質。若未指定，使用第一個同類介質。",
-  medium1Id:"對應 port_a1、port_b1。自動跟隨這一側迴路指定的介質，未指定時使用第一個同類介質。",
-  medium2Id:"對應 port_a2、port_b2。自動跟隨這一側迴路指定的介質，未指定時使用第一個同類介質。",
+  mediumId:"同一流體迴路共用介質。變更前會提示受影響的元件。",
+  medium1Id:"對應 port_a1、port_b1。變更前會提示此側迴路中受影響的元件。",
+  medium2Id:"對應 port_a2、port_b2。變更前會提示此側迴路中受影響的元件。",
   mediumClass:"選擇使用此介質的元件是否依溫度計算水的密度。",
   pDefault:"p_default · 空氣介質的預設絕對壓力。",
   tDefault:"T_default · 空氣介質的預設絕對溫度。",
@@ -1379,33 +1379,36 @@ function buildPropertyFields() {
     const current = CircuitEngine.resolveMedia(model).get(item.id)[key];
     for (const medium of choices) select.add(new Option(medium.id, medium.id));
     select.value = current;
-    function setMedium(id) {
+    select.addEventListener("change", () => {
+      const next = select.value;
+      if (!next || next === current) return;
+      const circuit = CircuitEngine.mediumCircuits(model).find(group =>
+        group.some(node => node.part === item && node.field.key === key));
+      const affected = circuit.filter(node => node.part !== item || node.field.key !== key);
+      if (affected.length) {
+        const names = affected.map(({part, field}) => field.key === "mediumId" ? part.id :
+          part.id + " " + field.label).join("、");
+        if (!confirm(`介質衝突：${item.id} 改用 ${next} 後，將與同一流體迴路使用的 ${current} 不一致。\n\n受影響的元件：${names}\n\n要將這些元件一併切換為 ${next} 嗎？`)) {
+          select.value = current;
+          return;
+        }
+      }
+      // Keep inherited bindings implicit so they still follow their circuit after rewiring.
+      const updates = circuit.filter(node => node.id !== undefined ||
+        (node.part === item && node.field.key === key));
       const candidate = structuredClone(model);
-      const target = candidate.components.find(part => part.id === item.id);
-      if (id) target[key] = id;
-      else delete target[key];
+      for (const {part, field} of updates)
+        candidate.components.find(entry => entry.id === part.id)[field.key] = next;
       try { CircuitEngine.generate(candidate); }
       catch (error) {
         select.value = current;
         notify(error.message, true);
         return;
       }
-      if (id) item[key] = id;
-      else delete item[key];
+      for (const {part, field} of updates) part[field.key] = next;
       render();
       invalidate();
-    }
-    select.addEventListener("change", () => {
-      if (select.value && select.value !== current) setMedium(select.value);
     });
-    if (item[key]) {
-      const reset = document.createElement("button");
-      reset.type = "button";
-      reset.className = "button subtle";
-      reset.textContent = "解除指定，跟隨迴路";
-      reset.onclick = () => setMedium(null);
-      select.parentNode.querySelector(".property-note").append(" ", reset);
-    }
   }
   if (item.type === "prescribedTemperature") {
     const note = document.createElement("p");

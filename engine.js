@@ -63,9 +63,9 @@ const CircuitEngine = (() => {
   };
 
   // Each fluid side is one node. Heat transfer and signal wires never join circuits.
-  function resolveMedia(data) {
+  function mediumCircuits(data) {
     const byId = new Map(data.components.filter(Boolean).map(part => [part.id, part]));
-    const nodes = new Map(), result = new Map();
+    const nodes = new Map(), groups = [];
     for (const part of byId.values()) {
       const fields = Object.hasOwn(mediumFields, part.type) ? mediumFields[part.type] : [];
       for (const key of ["mediumId","medium1Id","medium2Id"]) {
@@ -73,7 +73,6 @@ const CircuitEngine = (() => {
           throw new Error(part.id + " 的介質欄位無效。");
       }
       if (!fields.length) continue;
-      result.set(part.id, {});
       for (const field of fields) {
         const id = part[field.key];
         if (id !== undefined && (typeof id !== "string" || byId.get(id)?.type !== field.type))
@@ -83,7 +82,7 @@ const CircuitEngine = (() => {
     }
     function side(end) {
       const part = byId.get(end?.id);
-      if (!part || !result.has(part.id) || !["air","water"].includes(connectorDomain(part.type,end.port))) return;
+      if (!part || !Object.hasOwn(mediumFields, part.type) || !["air","water"].includes(connectorDomain(part.type,end.port))) return;
       const fields = mediumFields[part.type];
       const index = fields.length === 2 && ["fluid1","fluid2"].includes(end.port) ? 1 : 0;
       return nodes.get(part.id + "." + fields[index].key);
@@ -98,18 +97,32 @@ const CircuitEngine = (() => {
     for (const start of nodes.values()) {
       if (visited.has(start)) continue;
       const group = new Set([start]);
-      let chosen;
       for (const node of group) {
         visited.add(node);
         for (const next of node.neighbors) group.add(next);
+      }
+      groups.push(Array.from(group, ({part, field, id}) => ({part, field, id})));
+    }
+    return groups;
+  }
+
+  function resolveMedia(data) {
+    const result = new Map();
+    for (const group of mediumCircuits(data)) {
+      const start = group[0];
+      let chosen;
+      for (const node of group) {
         if (node.id === undefined) continue;
         if (chosen && chosen.id !== node.id)
-          throw new Error(`同一流體迴路的介質不一致。${chosen.part.id} 指定 ${chosen.id}，${node.part.id} 指定 ${node.id}。請選用相同介質，或在已指定的介質欄位點選 ⓘ 解除指定。`);
+          throw new Error(`同一流體迴路的介質不一致。${chosen.part.id} 指定 ${chosen.id}，${node.part.id} 指定 ${node.id}。請先將兩端切換為相同介質。`);
         chosen = node;
       }
       const id = chosen?.id ?? data.components.find(part => part?.type === start.field.type)?.id;
       if (!id) throw new Error(start.part.id + " 需要" + start.field.label + "。");
-      for (const {part,field} of group) result.get(part.id)[field.key] = id;
+      for (const {part,field} of group) {
+        if (!result.has(part.id)) result.set(part.id, {});
+        result.get(part.id)[field.key] = id;
+      }
     }
     return result;
   }
@@ -972,7 +985,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, mediumFields, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

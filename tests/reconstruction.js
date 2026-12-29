@@ -534,6 +534,15 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(Object.keys(app.eval("definitions")).every(type => types.has(type)), "未涵蓋全部元件");
   });
 
+  function changeMedium(key, value, accept = true) {
+    const original = app.confirm;
+    let warning = "";
+    app.confirm = message => { warning = message; return accept; };
+    try { change(field(key), value); }
+    finally { app.confirm = original; }
+    return warning;
+  }
+
   test("medium fields show the binding only in the dropdown", () => {
     app.loadSystem2();
     const before = JSON.stringify(state());
@@ -553,7 +562,7 @@ document.getElementById("app").addEventListener("load", async event => {
     select("cooCoi");
     assert(field("medium1Id").options.length === 2 && field("medium2Id").options.length === 1,
       "水側與空氣側應分別判斷可用數量");
-    change(field("medium1Id"), "MediumW2");
+    changeMedium("medium1Id", "MediumW2");
     select("MediumW");
     app.removeSelected();
     select("cooCoi");
@@ -564,13 +573,19 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(field("medium1Id").value === "MediumW2", "新增介質後應保留手動指定");
     const wrapper = field("medium1Id").closest(".property-field");
     wrapper.querySelector(".property-help").click();
-    wrapper.querySelector(".property-note button").click();
-    assert(field("medium1Id").value === "MediumW2" &&
-      !state().components.find(part => part.id === "cooCoi").medium1Id, "解除指定應顯示實際使用的介質");
+    assert(!wrapper.querySelector(".property-note button"), "說明中不應提供解除指定操作");
+    const warning = changeMedium("medium1Id", "MediumW");
+    assert(warning.includes("souWat") && warning.includes("sinWat") && !warning.includes("fan"),
+      "盤管水側應只提示水迴路");
     app.loadSystem1();
+    app.addComponent("medium", 900, 100);
+    select("vol");
+    assert(!changeMedium("mediumId", "MediumA2") && field("mediumId").value === "MediumA2",
+      "只有熱傳連線時更換介質不應警告");
     $("model-parameters").click();
     select("vol");
-    assert(field("mediumId").options.length === 1 && field("mediumId").value === "MediumA" && $("parameter-component").value === "vol", "參數頁只顯示介質選單");
+    assert(field("mediumId").options.length === 2 && field("mediumId").value === "MediumA2" &&
+      $("parameter-component").value === "vol", "參數頁應保留剛切換的介質");
     $("tab-modeling").click();
   });
 
@@ -587,13 +602,22 @@ document.getElementById("app").addEventListener("load", async event => {
       if (dual) assert(options("medium2Id") === "MediumA|MediumA2", id + " 第 2 側選項錯誤");
     }
     select("cooCoi");
-    change(field("medium1Id"), "MediumW2");
-    change(field("medium2Id"), "MediumA2");
+    changeMedium("medium1Id", "MediumW2");
+    changeMedium("medium2Id", "MediumA2");
     select("fan");
     assert(!field("mediumId").nextElementSibling, "多介質選單下方不應重複顯示關聯");
     assert(field("mediumId").selectedOptions[0].textContent === "MediumA2", "自動模式應顯示實際引用");
-    change(field("mediumId"), "MediumA");
-    assert(field("mediumId").value === "MediumA2" && $("message").textContent.includes("介質不一致"), "衝突應取消變更");
+    const original = JSON.stringify(state());
+    const warning = changeMedium("mediumId", "MediumA", false);
+    assert(warning.includes("介質衝突") && warning.includes("cooCoi") && warning.includes("vol") &&
+      !warning.includes("souWat") && field("mediumId").value === "MediumA2" &&
+      JSON.stringify(state()) === original, "取消應保留整個迴路的設定");
+    changeMedium("mediumId", "MediumA");
+    select("cooCoi");
+    assert(field("medium2Id").value === "MediumA" && field("medium1Id").value === "MediumW2" &&
+      doc.querySelector('.medium-link[data-medium="MediumA"][data-component="vol"]'),
+      "確認後應同步風機、盤管空氣側和房間，保留水側");
+    changeMedium("medium2Id", "MediumA2");
     select("MediumW2");
     change(field("id"), "ChilledWater");
     assert($("code").textContent.includes("Medium1 = ChilledWater, redeclare package Medium2 = MediumA2") &&
@@ -615,7 +639,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.removeSelected();
     assert(state().components.some(p => p.id === "ChilledWater"), "使用中的介質不可刪除");
     select("cooCoi");
-    change(field("medium1Id"), "MediumW");
+    changeMedium("medium1Id", "MediumW");
     select("ChilledWater");
     app.removeSelected();
     assert(!state().components.some(p => p.id === "ChilledWater") &&
