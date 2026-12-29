@@ -243,6 +243,25 @@ document.getElementById("app").addEventListener("load", async event => {
     $("cancel-parameters").click();
   });
 
+  test("parameter tab keeps both sidebars, splitter positions and selected fields", () => {
+    app.loadSystem2();
+    select("vol");
+    const bounds = () => ["library-panel","sidebar-resizer","inspector-resizer","inspector-panel"].map(id => {
+      const rect = $(id).getBoundingClientRect();
+      assert(rect.width > 0 && rect.height > 0, id + " 未顯示");
+      return [rect.x,rect.width];
+    });
+    const before = bounds(), volume = field("value");
+    $("model-parameters").click();
+    assert(!$("parameters").hidden && $("modeling").hidden && $("plotting").hidden &&
+      JSON.stringify(bounds()) === JSON.stringify(before) && volume === field("value") && volume.offsetWidth,
+      "切換參數時只能變更中央工作區");
+    change(volume, "220");
+    assert($("quick-settings").querySelector('[data-part="vol"]').value === "220", "側欄編輯未同步");
+    $("tab-modeling").click();
+    assert(field("value").value === "220" && JSON.stringify(bounds()) === JSON.stringify(before), "切回建模後狀態改變");
+  });
+
   test("parameter page validates before simulation and supports binding or direct input", () => {
     app.loadSystem1();
     $("model-parameters").click();

@@ -575,8 +575,6 @@ h3 { font-size: 14px; margin: 9px 0; }
   .workspace-column-resizer { display: none; }
 }
 
-.layout.editing-parameters > :not(.workspace) { display: none; }
-.layout.editing-parameters > .workspace { grid-column: 1 / -1; width: 100%; max-width: 1180px; margin: auto; height: 100%; }
 #parameters { min-height: 0; overflow: auto; padding: 8px 2px 20px; color: #23394c; }
 .parameter-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .parameter-heading h2 { margin: 0; font-size: 20px; }

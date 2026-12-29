@@ -145,7 +145,6 @@ function activateTab(tabId, choices, discard = false) {
       if (!$("parameters").hidden) return true;
       openParameters();
     } else if (!discard && !$("parameters").hidden && !applyParameters()) return false;
-    document.querySelector(".layout").classList.toggle("editing-parameters", tabId === "model-parameters");
   }
   for (const [id, panel] of choices) {
     const active = id === tabId;
@@ -1082,6 +1081,7 @@ function bindNumber(input, item, field, valid, message, optional = false) {
     if (empty && item[field] === undefined || !empty && item[field] === value) return;
     if (empty) delete item[field];
     else item[field] = value;
+    if (!$("parameters").hidden) syncInspectorField(item, field);
     for (const setting of CircuitEngine.editableParameters[item.type] || []) {
       if (setting.fallback !== field || item[setting.field] !== undefined) continue;
       const dependent = $("properties").querySelector(`[data-field="${setting.field}"]`);
@@ -1137,6 +1137,12 @@ function renderProperties() {
       return;
     }
     item.id = next;
+    if (!$("parameters").hidden) {
+      for (const input of $("quick-settings").querySelectorAll("[data-part], [data-control]")) {
+        if (input.dataset.part === previous) input.dataset.part = next;
+        if (input.dataset.control === previous) input.dataset.control = next;
+      }
+    }
     for (const wire of model.wires) {
       if (wire.from.id === previous) wire.from.id = next;
       if (wire.to.id === previous) wire.to.id = next;
@@ -2212,7 +2218,8 @@ $("component-dialog").addEventListener("keydown", event => event.stopPropagation
 $("add-preview-component").addEventListener("click", () => {
   const type = previewComponent;
   $("component-dialog").close();
-  activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
+  if (!activateTab("tab-modeling", primaryTabs)) return;
+  activateTab("tab-model-view", viewTabs);
   const canvas = $("canvas"), rect = canvas.getBoundingClientRect();
   const center = canvasPoint(rect.left + canvas.clientWidth / 2, rect.top + canvas.clientHeight / 2);
   addComponent(type, center.x - 60, center.y - 36);
@@ -2465,6 +2472,7 @@ function showFlowSettings(root, group) {
   const raw = shared ? model.parameters[name] : signal.value;
   input.defaultValue = displayParameter(raw);
   input.dataset.flow = name;
+  input.dataset.control = control;
   input.title = shared ? name + " = " + raw : control;
   row.append(label + (shared ? "額定流率" : "控制流率"), input, unit);
   section.append(row);
@@ -2502,12 +2510,12 @@ function displayParameter(value) {
 
 function applyFlowSettings(candidate) {
   for (const group of flowGroups) {
-    const {name, control} = group;
+    const {name} = group;
     const input = $("quick-settings").querySelector('[data-flow="' + name + '"]');
     if (!input) continue;
     const section = input.closest(".flow-setting");
     const linked = section.querySelector("input[type=checkbox]")?.checked;
-    const signal = candidate.components.find(item => item.id === control);
+    const signal = candidate.components.find(item => item.id === input.dataset.control);
     const read = (field, original) => {
       if (!field.value.trim()) {
         field.focus();
@@ -2522,12 +2530,41 @@ function applyFlowSettings(candidate) {
       signal.value = linked ? name : read(section.querySelector("[data-setpoint]"), original);
     } else if (linked) {
       if (Object.hasOwn(candidate.parameters, name)) throw new Error(name + " 已在自訂參數中定義。");
-      bindSharedFlow(candidate, group);
+      bindSharedFlow(candidate, {...group, control:input.dataset.control});
       candidate.parameters[name] = read(input, candidate.parameters[name]);
     } else {
       signal.value = read(input, signal.value);
     }
   }
+}
+
+function setQuickValue(input, item, field) {
+  const raw = item[field], unit = input.dataset.unit;
+  const celsius = unit === "K" && typeof raw === "number";
+  input.value = input.defaultValue = displayParameter(celsius ? raw - 273.15 : raw);
+  input.title = item.id + " · " + raw + " " + unit;
+  input.toggleAttribute("data-celsius", celsius);
+  input.inputMode = celsius ? "decimal" : "text";
+  input.nextElementSibling.textContent = celsius ? "°C" : unit;
+}
+
+function syncInspectorField(item, field) {
+  const root = $("quick-settings");
+  const input = root.querySelector(`[data-part="${item.id}"][data-key="${field}"]`);
+  if (input) setQuickValue(input, item, field);
+  const nominal = root.querySelector(`[data-control="${item.id}"]`);
+  if (!nominal || field !== "value") return;
+  const group = flowGroups.find(entry => entry.name === nominal.dataset.flow);
+  const section = nominal.closest(".flow-setting");
+  const toggle = section.querySelector("input[type=checkbox]");
+  if (toggle) {
+    toggle.checked = item.value === group.name;
+    toggle.onchange();
+  }
+  const setpoint = Object.hasOwn(model.parameters || {}, group.name) ?
+    section.querySelector("[data-setpoint]") : nominal;
+  setpoint.value = setpoint.defaultValue = displayParameter(item.value === group.name ?
+    CircuitEngine.evaluateParameter(model, group.name) : item.value);
 }
 
 function showQuickSettings() {
@@ -2556,16 +2593,12 @@ function showQuickSettings() {
       if (part?.[key] == null) continue;
       const row = document.createElement("label");
       const input = document.createElement("input"), suffix = document.createElement("span");
-      const raw = part[key], celsius = unit === "K" && typeof raw === "number";
-      const value = celsius ? raw - 273.15 : raw;
-      input.defaultValue = displayParameter(value);
+      input.dataset.unit = unit;
       input.dataset.part = id;
       input.dataset.key = key;
-      input.title = id + " · " + raw + " " + unit;
       input.spellcheck = false;
-      if (celsius) { input.dataset.celsius = "true"; input.inputMode = "decimal"; }
-      suffix.textContent = celsius ? "°C" : unit;
       row.append(name, input, suffix);
+      setQuickValue(input, part, key);
       section.append(row);
     }
     if (section.querySelector("input")) root.append(section);
@@ -2579,7 +2612,7 @@ function applyQuickSettings(candidate) {
     if (input.value.trim() === input.defaultValue) continue;
     const part = candidate.components.find(item => item.id === input.dataset.part);
     let value = parameterInputValue(input.value);
-    if (input.dataset.celsius) {
+    if (input.hasAttribute("data-celsius")) {
       if (!Number.isFinite(value) || value <= -273.15) {
         input.focus();
         throw new Error("請輸入大於 −273.15 °C 的溫度。");
@@ -2698,13 +2731,15 @@ $("system2-thumbnail").addEventListener("error", () => {
 $("load-system2").addEventListener("click", () => {
   if (model.components.length && !confirm("載入範例會取代目前的模型，確定繼續？")) return;
   $("system2-dialog").close();
-  activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
+  if (!activateTab("tab-modeling", primaryTabs)) return;
+  activateTab("tab-model-view", viewTabs);
   loadSystem2();
 });
 $("load-example").addEventListener("click", () => {
   if (model.components.length && !confirm("載入範例會取代目前的模型，確定繼續？")) return;
   $("example-dialog").close();
-  activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
+  if (!activateTab("tab-modeling", primaryTabs)) return;
+  activateTab("tab-model-view", viewTabs);
   loadSystem1();
 });
 $("stop-time").addEventListener("change", event => {
