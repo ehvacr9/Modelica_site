@@ -548,6 +548,7 @@ h3 { font-size: 14px; margin: 9px 0; }
 #parameters { min-height: 0; overflow: auto; padding: 8px 2px 20px; color: #23394c; }
 #parameters table { width: 100%; min-width: 490px; table-layout: fixed; border-spacing: 0; background: white; font-size: 14px; }
 #parameters th, #parameters td { border-bottom: 1px solid #dce5ec; padding: 0 12px; text-align: left; }
+#parameters th + th, #parameters td + td { border-left: 1px solid #dce5ec; }
 #parameters th { position: sticky; top: 0; z-index: 1; background: #edf3f8; color: #38536b; height: 38px; }
 #parameters th:last-child { width: 130px; }
 #parameter-rows tr:is(:hover,:focus-within) { background: #f3f9ff; }
