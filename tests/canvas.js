@@ -266,7 +266,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const conductor = model.components.find(item => item.id === "theCon");
       const constant = model.components.find(item => item.id === "mAir_flow");
       assert(label("theCon") === `G=${conductor.value}` && code.includes(`theCon(${label("theCon")})`) &&
-        label("hex") === "eps=0.8" && code.includes(label("hex")) &&
+        label("hex") === "eps=eps" && code.includes(label("hex")) &&
         label("mAir_flow") === `k=${constant.value}` && code.includes(`mAir_flow(${label("mAir_flow")})`) &&
         label("preHea") === "Q_flow=QRooInt_flow" && code.includes(label("preHea")) &&
         label("vol") === "V=V" && code.includes(label("vol")),
@@ -433,13 +433,13 @@ document.getElementById("app").addEventListener("load", async event => {
           code === app.eval("CircuitEngine.generate(model)") &&
           !new RegExp(`\\b${id}[.(]`).test(code), `刪除 ${id} 後應立即移除宣告與相關接線`);
         if (id === "preHea")
-          assert(!code.includes("QRooInt_flow"), "刪除熱源不可留下其模型參數");
+          assert(!code.includes("preHea(") && code.includes("QRooInt_flow="), "刪除熱源應保留表格參數");
       }
       for (const id of ["MediumA", "TOut", "theCon", "preHea"]) {
         app.eval(`selected = "${id}"; removeSelected()`);
       }
       assert(app.eval("model.components.length") === 0 &&
-        $("code").textContent === "model CircuitPrototype\nequation\nend CircuitPrototype;\n",
+        $("code").textContent === "model CircuitPrototype\n  parameter Real V=6*10*3;\n  parameter Real mA_flow_nominal=V*1.2*6/3600;\n  parameter Real QRooInt_flow=1000;\nequation\nend CircuitPrototype;\n",
         "刪至空白畫布仍應產生相符的模型程式碼");
     } finally { app.loadSystem1(); }
   });
@@ -685,8 +685,8 @@ document.getElementById("app").addEventListener("load", async event => {
     try {
       app.loadSystem2();
       $("model-parameters").click();
-      $("parameters-text").value = "eps=4/5";
-      $("save-parameters").click();
+      [...$("parameter-rows").rows].find(row => row.querySelector("input").value === "eps").cells[1].firstChild.value = "4/5";
+      $("tab-modeling").click();
       app.eval('selected = "hex"; renderProperties()');
       for (const [field, value] of [["effectiveness", "eps"], ["dp1", "10000/30"]]) {
         const input = $("properties").querySelector(`[data-field="${field}"]`);

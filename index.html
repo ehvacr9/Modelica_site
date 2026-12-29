@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261229-8">
+  <link rel="stylesheet" href="./workspace.css?v=20261229-9">
 </head>
 <body>
   <header class="topbar">
@@ -39,26 +39,11 @@
         <span class="pill" id="result-state" role="status">尚未執行</span>
       </div>
       <section id="parameters" role="tabpanel" aria-labelledby="model-parameters" hidden>
-        <div class="parameter-content">
-          <div class="parameter-heading"><h2>模型參數</h2>
-            <div class="module-actions"><button id="cancel-parameters" class="button subtle">放棄變更</button><button id="save-parameters" class="button primary">套用並建模</button></div>
-          </div>
-          <p class="muted">點選右側屬性的數值欄位即可代入參數。切換分頁或執行模擬時會自動套用。</p>
-          <p id="parameters-error" role="alert" hidden></p>
-          <div class="parameter-columns">
-            <section class="parameter-card">
-              <div class="parameter-heading"><h3>自訂參數</h3><button class="button subtle" id="add-parameter">＋ 新增參數</button></div>
-              <div class="parameter-row parameter-legend"><span>名稱</span><span>數值或公式</span></div>
-              <div id="parameter-rows"></div>
-              <details id="parameter-advanced">
-                <summary>批次編輯</summary>
-                <label for="parameters-text">每行一個名稱與數值或公式，例如 eps=min(0.8, 1)</label>
-                <textarea id="parameters-text" rows="5" spellcheck="false"></textarea>
-              </details>
-            </section>
-            <section class="parameter-card" id="quick-card"><h3>常用設定</h3><div id="quick-settings"></div></section>
-          </div>
-        </div>
+        <p id="parameters-error" role="alert" hidden></p>
+        <table aria-label="模型參數">
+          <thead><tr><th>參數名稱</th><th>數值</th><th>單位（預設）</th></tr></thead>
+          <tbody id="parameter-rows"></tbody>
+        </table>
       </section>
       <section id="modeling" role="tabpanel" aria-labelledby="tab-modeling">
         <div class="modeling-toolbar">
@@ -182,6 +167,6 @@
   <script src="./engine.js?v=20261229-1"></script>
   <script src="./router.js?v=20261229-4"></script>
   <script src="./layout.js?v=20261229-6"></script>
-  <script src="./app.js?v=20261229-8"></script>
+  <script src="./app.js?v=20261229-9"></script>
 </body>
 </html>

@@ -139,14 +139,14 @@ function clearResults() {
   $("workspace-count").textContent = "0";
 }
 
-function activateTab(tabId, choices, discard = false) {
+function activateTab(tabId, choices) {
   const leavingParameters = choices === primaryTabs && !$("parameters").hidden;
   if (choices === primaryTabs) {
     if (tabId === "model-parameters") {
       if (!$("parameters").hidden) return true;
       openParameters();
     } else if (!$("parameters").hidden) {
-      if (!discard && !applyParameters()) return false;
+      if (!applyParameters()) return false;
       inspectorDraft.clear();
     }
   }
@@ -175,7 +175,10 @@ function activateTab(tabId, choices, discard = false) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
     if (tabId === "tab-code-view") updateCode();
   }
-  if ((tabId === "tab-modeling" || tabId === "tab-model-view") && !$("model-view").hidden) drawWires();
+  if ((tabId === "tab-modeling" || tabId === "tab-model-view") && !$("model-view").hidden) {
+    if (fitOnShow) fitView();
+    drawWires();
+  }
   return true;
 }
 
@@ -220,8 +223,11 @@ function zoomAt(scale, x, y) {
   updateView();
 }
 
+let fitOnShow = false;
 function fitView() {
   const canvas = $("canvas");
+  fitOnShow = !canvas.clientWidth || !canvas.clientHeight;
+  if (fitOnShow) return;
   const router = WireRouter.create(model.components, model.wires);
   const routes = model.wires.map((wire, index) =>
     wire.route && router.validManual(index, wire.route) ? wire.route : router.route(index));
@@ -1102,7 +1108,6 @@ function bindNumber(input, item, field, valid, message, optional = false) {
     if (editing) {
       if (!inspectorDraft.has(item)) inspectorDraft.set(item, new Map());
       inspectorDraft.get(item).set(field, empty ? undefined : value);
-      syncInspectorField(candidate.components.find(part => part.id === item.id), field);
       refreshParameterPreview();
       return;
     }
@@ -1142,12 +1147,6 @@ function buildPropertyFields() {
     if (!$("parameters").hidden) {
       hint.textContent = model.components.length ? "從上方選擇元件，再點選數值欄位。" : "請先加入元件或載入範例。";
       container.append(hint);
-    } else if (roomSettingsAvailable()) {
-      const quick = document.createElement("button");
-      quick.className = "button subtle";
-      quick.textContent = "調整常用參數";
-      quick.onclick = () => $("model-parameters").click();
-      container.append(quick, hint);
     } else container.append(icon, title, hint);
     return;
   }
@@ -1175,12 +1174,6 @@ function buildPropertyFields() {
       return;
     }
     item.id = next;
-    if (!$("parameters").hidden) {
-      for (const input of $("quick-settings").querySelectorAll("[data-part], [data-control]")) {
-        if (input.dataset.part === previous) input.dataset.part = next;
-        if (input.dataset.control === previous) input.dataset.control = next;
-      }
-    }
     for (const wire of model.wires) {
       if (wire.from.id === previous) wire.from.id = next;
       if (wire.to.id === previous) wire.to.id = next;
@@ -1589,12 +1582,13 @@ function alignImportedModel(candidate) {
 function loadSystem1() {
   const sample = {
     diagramVersion: 2,
+    parameters: {V:"6*10*3", mA_flow_nominal:"V*1.2*6/3600", QRooInt_flow:1000},
     components: [
       {id: "MediumA", type: "medium", pDefault: 101325, tDefault: 293.15, xWater: 0.01, x: 480, y: -48},
       {id: "TOut", type: "fixedTemperature", value: 263.15, rotation: 90, x: 0, y: 120},
       {id: "theCon", type: "thermalConductor", value: 10000 / 30, rotation: 270, x: 240, y: 120},
-      {id: "vol", type: "mixingVolume", value: 180, rotation: 270, x: 480, y: 120},
-      {id: "preHea", type: "fixedHeatFlow", value: 1000, rotation: 0, x: 360, y: 288}
+      {id: "vol", type: "mixingVolume", value: "V", mFlow: "mA_flow_nominal", rotation: 270, x: 480, y: 120},
+      {id: "preHea", type: "fixedHeatFlow", value: "QRooInt_flow", rotation: 0, x: 360, y: 288}
     ],
     wires: [
       {from: {id: "TOut", port: "p"}, to: {id: "theCon", port: "p"}},
@@ -1606,57 +1600,51 @@ function loadSystem1() {
   installModel(sample);
 }
 
-const flowGroups = [
-  {name:"mA_flow_nominal", label:"空氣", control:"mAir_flow", targets:[
-    ["vol","mixingVolume","mFlow"], ["hex","heatRecovery","value"],
-    ["senTemHXOut","temperatureSensor","value"], ["senTemSupAir","temperatureSensor","value"],
-    ["cooCoi","coolingCoil","value"], ["fan","airFan","value"]
-  ]},
-  {name:"mWat_flow_nominal", label:"冷水", control:"mWat_flow", targets:[
-    ["cooCoi","coolingCoil","waterFlow"]
-  ]}
-];
-
-function flowTargets(data, group) {
-  return [...group.targets, [group.control,"realConstant","value"]].map(([id,type,key]) =>
-    [data.components.find(item => item.id === id && item.type === type), key]);
-}
-
-function bindSharedFlow(data, group) {
-  const targets = flowTargets(data, group);
-  const [first, key] = targets[0];
-  data.parameters ??= {};
-  data.parameters[group.name] = first[key];
-  for (const [item, field] of targets) item[field] = group.name;
-}
-
-function system2Model(shared = true) {
+function system2Model() {
   const component = (id, type, x, y, extra = {}) => ({
     id, type, x, y, rotation: defaultRotation(type), ...extra
   });
   const wire = (a, ap, b, bp) => ({from:{id:a, port:ap}, to:{id:b, port:bp}});
   const sample = {
     diagramVersion: 2,
+    parameters: {
+      V: "6*10*3",
+      eps: 0.8,
+      TASup_nominal: 291.15,
+      wASup_nominal: 0.012,
+      TRooSet: 297.15,
+      TOut_nominal: 303.15,
+      THeaRecLvg: "TOut_nominal - eps*(TOut_nominal - TRooSet)",
+      wHeaRecLvg: 0.0135,
+      QRooInt_flow: 1000,
+      QRooC_flow_nominal: "-QRooInt_flow - 10E3/30*(TOut_nominal - TRooSet)",
+      mA_flow_nominal: "1.3*QRooC_flow_nominal/1006/(TASup_nominal - TRooSet)",
+      dTFan: 2,
+      QCoiC_flow_nominal: "mA_flow_nominal*(TASup_nominal - THeaRecLvg - dTFan)*1006 + mA_flow_nominal*(wASup_nominal - wHeaRecLvg)*2458.3e3",
+      TWSup_nominal: 285.15,
+      TWRet_nominal: 289.15,
+      mW_flow_nominal: "-QCoiC_flow_nominal/(TWRet_nominal - TWSup_nominal)/4200"
+    },
     components: [
       component("MediumA", "medium", 1440, -168, {pDefault:101325, tDefault:293.15, xWater:0.01}),
       component("MediumW", "waterMedium", 1680, -168),
-      component("weaDat", "weatherReader", 0, 0, {value:303.15}),
+      component("weaDat", "weatherReader", 0, 0, {value:"TOut_nominal"}),
       component("weaBus", "weatherBus", 240, 0, {rotation:270}),
       component("TOut", "prescribedTemperature", 480, 0),
       component("theCon", "thermalConductor", 720, 0, {value:10000/30}),
-      component("vol", "mixingVolume", 1440, 0, {value:180, nPorts:2, mFlow:system2AirFlow, rotation:0}),
-      component("preHea", "fixedHeatFlow", 960, -168, {value:1000, rotation:180}),
+      component("vol", "mixingVolume", 1440, 0, {value:"V", nPorts:2, mFlow:"mA_flow_nominal", rotation:0}),
+      component("preHea", "fixedHeatFlow", 960, -168, {value:"QRooInt_flow", rotation:180}),
       component("out", "outside", 0, 360, {rotation:90}),
-      component("hex", "heatRecovery", 240, 360, {value:system2AirFlow, effectiveness:0.8}),
-      component("senTemHXOut", "temperatureSensor", 480, 348, {value:system2AirFlow}),
-      component("cooCoi", "coolingCoil", 720, 360, {value:system2AirFlow, waterFlow:system2WaterFlow,
-        coolingCapacity:system2CoilLoad, waterTemperature:285.15, airTemperature:298.35, airHumidity:0.0135, rotation:90}),
-      component("senTemSupAir", "temperatureSensor", 960, 348, {value:system2AirFlow}),
-      component("fan", "airFan", 1200, 348, {value:system2AirFlow}),
-      component("souWat", "waterSource", 720, 696, {value:285.15}),
+      component("hex", "heatRecovery", 240, 360, {value:"mA_flow_nominal", effectiveness:"eps"}),
+      component("senTemHXOut", "temperatureSensor", 480, 348, {value:"mA_flow_nominal"}),
+      component("cooCoi", "coolingCoil", 720, 360, {value:"mA_flow_nominal", waterFlow:"mW_flow_nominal",
+        coolingCapacity:"QCoiC_flow_nominal", waterTemperature:"TWSup_nominal", airTemperature:"THeaRecLvg", airHumidity:"wHeaRecLvg", rotation:90}),
+      component("senTemSupAir", "temperatureSensor", 960, 348, {value:"mA_flow_nominal"}),
+      component("fan", "airFan", 1200, 348, {value:"mA_flow_nominal"}),
+      component("souWat", "waterSource", 720, 696, {value:"TWSup_nominal"}),
       component("sinWat", "waterSink", 480, 528),
-      component("mAir_flow", "realConstant", 1200, 204, {value:system2AirFlow, rotation:180}),
-      component("mWat_flow", "realConstant", 240, 696, {value:system2WaterFlow, rotation:90})
+      component("mAir_flow", "realConstant", 1200, 204, {value:"mA_flow_nominal", rotation:180}),
+      component("mWat_flow", "realConstant", 240, 696, {value:"mW_flow_nominal", rotation:90})
     ],
     wires: [
       wire("weaDat","p","weaBus","p"),
@@ -1676,7 +1664,6 @@ function system2Model(shared = true) {
     ],
     stopTime: 10800
   };
-  if (shared) for (const group of flowGroups) bindSharedFlow(sample, group);
   return sample;
 }
 
@@ -1693,6 +1680,8 @@ function installModel(sample) {
   model = {...sample, components: layout.components, wires: layout.wires};
   $("stop-time").value = model.stopTime;
   selected = null; pending = null; $("wire-hint").textContent = "就緒";
+  inspectorDraft.clear();
+  openParameters();
   render(); fitView(); invalidate();
 }
 
@@ -2488,218 +2477,54 @@ $("clear").addEventListener("click", () => {
   model.components = []; model.wires = []; delete model.parameters;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
-function roomSettingsAvailable() {
-  return model.components.some(part => part.id === "vol" && part.type === "mixingVolume");
-}
-
-function showFlowSettings(root, group) {
-  const {name, label, control} = group;
-  const targets = flowTargets(model, group);
-  const signal = targets.at(-1)[0];
-  if (!signal) return;
-  const shared = Object.hasOwn(model.parameters || {}, name);
-  const canLink = !shared && !model.components.some(item => item.id === name) &&
-    typeof signal.value === "number" && signal.value > 0 &&
-    targets.every(([item, key]) => item?.[key] === signal.value);
-  const section = document.createElement("div");
-  section.className = "flow-setting";
-  const row = document.createElement("label");
-  const input = document.createElement("input");
-  const unit = document.createElement("span");
-  unit.textContent = "kg/s";
-  const raw = shared ? model.parameters[name] : signal.value;
-  input.defaultValue = displayParameter(raw);
-  input.dataset.flow = name;
-  input.dataset.control = control;
-  input.title = shared ? name + " = " + raw : control;
-  row.append(label + (shared ? "額定流率" : "控制流率"), input, unit);
-  section.append(row);
-  if (shared || canLink) {
-    const option = document.createElement("label");
-    option.className = "flow-option";
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.setAttribute("aria-label", label + (shared ? "控制值跟隨額定流率" : "共用額定流率"));
-    toggle.checked = shared && signal.value === name;
-    const independent = document.createElement("label");
-    const setpoint = document.createElement("input");
-    setpoint.dataset.setpoint = control;
-    setpoint.defaultValue = displayParameter(toggle.checked ? CircuitEngine.evaluateParameter(model, name) : signal.value);
-    independent.append(label + "控制流率", setpoint, unit.cloneNode(true));
-    independent.hidden = !shared || toggle.checked;
-    toggle.onchange = () => { independent.hidden = !shared || toggle.checked; };
-    option.append(toggle, shared ? "控制值跟隨額定流率" : "將相同的設備額定值與控制值設為共用參數");
-    section.append(option, independent);
-  }
-  if (shared) {
-    const info = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "查看連動設備";
-    const linked = targets.slice(0,-1).filter(([item,key]) => item?.[key] === name);
-    info.append(summary, name + " → " + (linked.map(([item]) => item.id).join("、") || "目前沒有連動設備"));
-    section.querySelector(".flow-option").after(info);
-  }
-  root.append(section);
-}
-
 function displayParameter(value) {
   return typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
 }
 
-function applyFlowSettings(candidate) {
-  for (const group of flowGroups) {
-    const {name} = group;
-    const input = $("quick-settings").querySelector('[data-flow="' + name + '"]');
-    if (!input) continue;
-    const section = input.closest(".flow-setting");
-    const linked = section.querySelector("input[type=checkbox]")?.checked;
-    const signal = candidate.components.find(item => item.id === input.dataset.control);
-    const read = (field, original) => {
-      if (!field.value.trim()) {
-        throw new Error("請填寫" + group.label + "質量流率。");
-      }
-      return field.value.trim() === field.defaultValue ? original : parameterInputValue(field.value);
-    };
-    if (Object.hasOwn(model.parameters || {}, name)) {
-      if (Object.hasOwn(candidate.parameters, name)) throw new Error(name + " 已在額定流率設定中定義。");
-      candidate.parameters[name] = read(input, model.parameters[name]);
-      const original = signal.value === name ? CircuitEngine.evaluateParameter(model, name) : signal.value;
-      signal.value = linked ? name : read(section.querySelector("[data-setpoint]"), original);
-    } else if (linked) {
-      if (Object.hasOwn(candidate.parameters, name)) throw new Error(name + " 已在自訂參數中定義。");
-      bindSharedFlow(candidate, {...group, control:input.dataset.control});
-      candidate.parameters[name] = read(input, candidate.parameters[name]);
-    } else {
-      signal.value = read(input, signal.value);
-    }
-  }
-}
-
-function setQuickValue(input, item, field) {
-  const raw = item[field], unit = input.dataset.unit;
-  const celsius = unit === "K" && typeof raw === "number";
-  input.value = input.defaultValue = displayParameter(celsius ? raw - 273.15 : raw);
-  input.title = item.id + " · " + raw + " " + unit;
-  input.toggleAttribute("data-celsius", celsius);
-  input.inputMode = celsius ? "decimal" : "text";
-  input.nextElementSibling.textContent = celsius ? "°C" : unit;
-}
-
-function syncInspectorField(item, field) {
-  const root = $("quick-settings");
-  const input = root.querySelector(`[data-part="${item.id}"][data-key="${field}"]`);
-  if (input) setQuickValue(input, item, field);
-  const nominal = root.querySelector(`[data-control="${item.id}"]`);
-  if (!nominal || field !== "value") return;
-  const group = flowGroups.find(entry => entry.name === nominal.dataset.flow);
-  const section = nominal.closest(".flow-setting");
-  const toggle = section.querySelector("input[type=checkbox]");
-  if (toggle) {
-    toggle.checked = item.value === group.name;
-    toggle.onchange();
-  }
-  const setpoint = Object.hasOwn(model.parameters || {}, group.name) ?
-    section.querySelector("[data-setpoint]") : nominal;
-  setpoint.value = setpoint.defaultValue = displayParameter(item.value === group.name ?
-    CircuitEngine.evaluateParameter(model, group.name) : item.value);
-}
-
-function showQuickSettings() {
-  const root = $("quick-settings");
-  root.replaceChildren();
-  if (!roomSettingsAvailable()) return;
-  const sections = [
-    ["房間", [
-      ["vol", "mixingVolume", "房間容積", "m³"],
-      ["preHea", "fixedHeatFlow", "室內熱源", "W"],
-      ["theCon", "thermalConductor", "牆體熱導", "W/K"],
-      ["TOut", "fixedTemperature", "室外溫度", "K"]
-    ]],
-    ["空調", [
-      ["souWat", "waterSource", "冷水供水溫度", "K"],
-      ["hex", "heatRecovery", "熱回收效率", "0–1", "effectiveness"]
-    ]]
-  ];
-  for (const [title, fields] of sections) {
-    const section = document.createElement("fieldset");
-    const legend = document.createElement("legend");
-    legend.textContent = title;
-    section.append(legend);
-    for (const [id, type, name, unit, key = "value"] of fields) {
-      const part = model.components.find(item => item.id === id && item.type === type);
-      if (part?.[key] == null) continue;
-      const row = document.createElement("label");
-      const input = document.createElement("input"), suffix = document.createElement("span");
-      input.dataset.unit = unit;
-      input.dataset.part = id;
-      input.dataset.key = key;
-      input.spellcheck = false;
-      row.append(name, input, suffix);
-      setQuickValue(input, part, key);
-      section.append(row);
-    }
-    if (section.querySelector("input")) root.append(section);
-    if (title === "空調") for (const group of flowGroups) showFlowSettings(root, group);
-  }
-}
-
-function applyQuickSettings(candidate) {
-  for (const input of $("quick-settings").querySelectorAll("input[data-part]")) {
-    // Keep full precision and original expressions when the display value is unchanged.
-    if (input.value.trim() === input.defaultValue) continue;
-    const part = candidate.components.find(item => item.id === input.dataset.part);
-    let value = parameterInputValue(input.value);
-    if (input.hasAttribute("data-celsius")) {
-      if (!Number.isFinite(value) || value <= -273.15) {
-        throw new Error("請輸入大於 −273.15 °C 的溫度。");
-      }
-      value = Number((value + 273.15).toFixed(12));
-    }
-    if (value === "") {
-      throw new Error("請填寫常用參數。");
-    }
-    part[input.dataset.key] = value;
-  }
-}
+const defaultParameterUnits = {
+  V:"m³", eps:"1", TASup_nominal:"K", wASup_nominal:"kg/kg", TRooSet:"K",
+  TOut_nominal:"K", THeaRecLvg:"K", wHeaRecLvg:"kg/kg", QRooInt_flow:"W",
+  QRooC_flow_nominal:"W", mA_flow_nominal:"kg/s", dTFan:"K", QCoiC_flow_nominal:"W",
+  TWSup_nominal:"K", TWRet_nominal:"K", mW_flow_nominal:"kg/s", mWat_flow_nominal:"kg/s"
+};
 
 function addParameterRow(name = "", value = "") {
-  const row = document.createElement("div");
-  row.className = "parameter-row";
-  for (const [title, hint, initial] of [["參數名稱","例如 roomTemp",name],["數值或公式","例如 273.15 + 25",value]]) {
+  const row = $("parameter-rows").insertRow();
+  for (const [title, hint, initial] of [["參數名稱","＋ 新增參數",name],["數值或公式","數值或公式",value]]) {
     const field = document.createElement("input");
     field.setAttribute("aria-label", title);
     field.spellcheck = false;
     field.placeholder = hint;
     field.value = initial;
-    field.oninput = syncParameterText;
-    row.append(field);
+    field.oninput = () => {
+      if (!row.nextElementSibling && field.value.trim()) addParameterRow();
+    };
+    row.insertCell().append(field);
   }
+  const unit = row.insertCell();
   const remove = document.createElement("button");
   remove.textContent = "×";
   remove.setAttribute("aria-label","刪除參數");
-  remove.onclick = () => { row.remove(); syncParameterText(); refreshParameterPreview(); };
-  row.append(remove);
-  $("parameter-rows").append(row);
+  remove.onclick = () => { row.remove(); refreshParameterPreview(); };
+  unit.append(document.createElement("span"), remove);
   return row;
 }
 
-function syncParameterText() {
-  $("parameters-text").value = [...$("parameter-rows").children].map(row => {
-    const [name, value] = [...row.querySelectorAll("input")].map(field => field.value.trim());
-    return name || value ? name + "=" + value : "";
-  }).filter(Boolean).join("\n");
-}
-
-$("add-parameter").onclick = () => addParameterRow().firstChild.focus();
-$("parameters-text").oninput = () => {
-  $("parameter-rows").replaceChildren();
-  for (const line of $("parameters-text").value.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const index = line.indexOf("=");
-    if (index < 0) addParameterRow(line);
-    else addParameterRow(line.slice(0,index).trim(), line.slice(index+1).trim());
+function updateParameterCells(candidate) {
+  for (const row of $("parameter-rows").rows) {
+    const [key, field] = row.querySelectorAll("input");
+    const name = key.value.trim();
+    row.cells[2].firstChild.textContent = Object.hasOwn(defaultParameterUnits, name) ?
+      defaultParameterUnits[name] : name ? "—" : "";
+    let result = "";
+    if (typeof candidate?.parameters?.[name] === "string") {
+      try { result = displayParameter(CircuitEngine.evaluateParameter(candidate, name)); }
+      catch { /* Validation below reports invalid expressions. */ }
+    }
+    field.title = result ? field.value : "";
+    row.cells[1].dataset.result = result;
   }
-};
+}
 
 function updateComponentChoices() {
   const list = $("parameter-component");
@@ -2719,30 +2544,33 @@ $("parameter-component").onchange = event => {
 
 function openParameters() {
   updateComponentChoices();
-  showQuickSettings();
-  const flows = new Set([...$("quick-settings").querySelectorAll("[data-flow]")].map(input => input.dataset.flow));
-  const custom = Object.entries(model.parameters || {}).filter(([name]) => !flows.has(name));
-  $("quick-card").hidden = !$("quick-settings").childElementCount;
-  $("parameter-advanced").open = false;
   $("parameter-rows").replaceChildren();
-  for (const [name,value] of custom) addParameterRow(name,value);
-  if (!custom.length) addParameterRow();
-  $("parameters-text").value = custom.map(([name, value]) => `${name}=${value}`).join("\n");
+  for (const [name,value] of Object.entries(model.parameters || {})) addParameterRow(name,value);
+  addParameterRow();
+  updateParameterCells(model);
   $("parameters-error").hidden = true;
   $("parameters").scrollTop = 0;
 }
-$("cancel-parameters").onclick = () => activateTab("tab-modeling", primaryTabs, true);
-$("save-parameters").onclick = () => activateTab("tab-modeling",primaryTabs);
+$("parameters").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    inspectorDraft.clear();
+    openParameters();
+    renderProperties();
+  }
+});
 // Keep numeric inspector edits on the same draft as the center panel until it is applied.
 const inspectorDraft = new Map();
-function parameterCandidate() {
+function parameterCandidate(preview = false) {
   const parameters = Object.create(null);
-  for (const line of $("parameters-text").value.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const match = /^\s*([A-Za-z][A-Za-z0-9_]{0,39})\s*=\s*(.+?)\s*$/.exec(line);
-    if (!match || Object.hasOwn(parameters, match[1]))
-      throw new Error("請每行輸入唯一的「名稱=表達式」。");
-    parameters[match[1]] = parameterInputValue(match[2]);
+  for (const row of $("parameter-rows").rows) {
+    const [name, value] = [...row.querySelectorAll("input")].map(field => field.value.trim());
+    if (!name && !value) continue;
+    // Keep existing formulas visible while the user fills in a new row.
+    if (preview && (!name || !value) && !Object.hasOwn(model.parameters || {}, name)) continue;
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name) || Object.hasOwn(parameters, name))
+      throw new Error("請輸入不重複的參數名稱，以英文字母開頭，可包含數字與底線，最多 40 字。");
+    if (!value) throw new Error("請填寫 " + name + " 的數值或公式。");
+    parameters[name] = parameterInputValue(value);
   }
   const candidate = {...model, components:structuredClone(model.components), parameters};
   model.components.forEach((item,index) => {
@@ -2753,12 +2581,6 @@ function parameterCandidate() {
       else candidate.components[index][key] = value;
     }
   });
-  applyQuickSettings(candidate);
-  applyFlowSettings(candidate);
-  for (const {name, label} of flowGroups) {
-    if ($("quick-settings").querySelector('[data-flow="' + name + '"]') && Object.hasOwn(parameters, name) &&
-        CircuitEngine.evaluateParameter(candidate, name) <= 0) throw new Error(label + "額定流率必須大於 0。");
-  }
   return candidate;
 }
 
@@ -2772,11 +2594,12 @@ function refreshParameterPreview() {
   $("parameters-error").hidden = true;
   let candidate, part;
   try {
-    candidate = parameterCandidate();
+    candidate = parameterCandidate(true);
     part = candidate.components.find(entry => entry.id === selected);
   } catch (error) {
     showParameterError(error);
   }
+  updateParameterCells(candidate);
   for (const input of fields) {
     const key = input.dataset.field;
     const value = part?.[key];
@@ -2834,20 +2657,15 @@ $("system2-thumbnail").addEventListener("error", () => {
   $("system2-thumbnail").hidden = true;
   $("system2-image-error").hidden = false;
 });
-$("load-system2").addEventListener("click", () => {
-  if (model.components.length && !confirm("載入範例會取代目前的模型，確定繼續？")) return;
-  $("system2-dialog").close();
-  if (!activateTab("tab-modeling", primaryTabs)) return;
-  activateTab("tab-model-view", viewTabs);
-  loadSystem2();
-});
-$("load-example").addEventListener("click", () => {
-  if (model.components.length && !confirm("載入範例會取代目前的模型，確定繼續？")) return;
-  $("example-dialog").close();
-  if (!activateTab("tab-modeling", primaryTabs)) return;
-  activateTab("tab-model-view", viewTabs);
-  loadSystem1();
-});
+function loadExample(dialog, load) {
+  const hasDraft = !$("parameters").hidden && $("parameter-rows").rows.length > 1;
+  if ((model.components.length || Object.keys(model.parameters || {}).length || hasDraft) &&
+      !confirm("載入範例會取代目前的模型，確定繼續？")) return;
+  $(dialog).close();
+  load();
+}
+$("load-system2").addEventListener("click", () => loadExample("system2-dialog", loadSystem2));
+$("load-example").addEventListener("click", () => loadExample("example-dialog", loadSystem1));
 $("stop-time").addEventListener("change", event => {
   const value = Number(event.target.value);
   if (!event.target.value || !Number.isFinite(value) || value <= 0 || value > 1e6) {

@@ -6,6 +6,32 @@ document.getElementById("app").addEventListener("load", async event => {
   const $ = id => doc.getElementById(id);
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const state = () => app.eval("structuredClone(model)");
+  function literalModel(base) {
+    const data = structuredClone(base);
+    for (const part of data.components) for (const key of Object.keys(part)) {
+      if (Object.hasOwn(base.parameters, part[key]))
+        part[key] = app.eval("CircuitEngine").evaluateParameter(base, part[key]);
+    }
+    delete data.parameters;
+    return data;
+  }
+  function loadLiteralRoom() {
+    app.loadSystem1();
+    const room = literalModel(state());
+    delete room.components.find(part => part.id === "vol").mFlow;
+    app.installModel(room);
+  }
+  function setParameters(text) {
+    $("parameter-rows").replaceChildren();
+    for (const line of text.split("\n").filter(Boolean)) app.addParameterRow(...line.split("="));
+    app.addParameterRow();
+  }
+  const parameterValue = name => [...$("parameter-rows").rows].find(row =>
+    row.querySelector("input").value === name).cells[1].firstChild;
+  function discardParameters() {
+    $("parameters").dispatchEvent(new app.KeyboardEvent("keydown", {key:"Escape"}));
+    $("tab-modeling").click();
+  }
   const select = id => app.eval(`selected = ${JSON.stringify(id)}; renderProperties()`);
   const field = name => {
     const input = $("properties").querySelector(`[data-field="${name}"]`);
@@ -106,8 +132,8 @@ document.getElementById("app").addEventListener("load", async event => {
       assert(state().components.length === 0 && state().wires.length === 0, "重建前畫布必須為空");
       if (expected.parameters) {
         $("model-parameters").click();
-        $("parameters-text").value = Object.entries(expected.parameters).map(([key,value]) => key + "=" + value).join("\n");
-        $("save-parameters").click();
+        setParameters(Object.entries(expected.parameters).map(([key,value]) => key + "=" + value).join("\n"));
+        $("tab-modeling").click();
       }
       for (const part of expected.components) {
         addFromLibrary(part.type);
@@ -150,7 +176,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const actual = state();
       const {components:ignoredComponents, wires:ignoredWires, ...actualSettings} = actual;
       const {components:ignoredExpectedComponents, wires:ignoredExpectedWires, ...expectedSettings} = expected;
-      assert(JSON.stringify(actualSettings) === JSON.stringify(expectedSettings), "模型其他狀態不一致");
+      assert(JSON.stringify(Object.entries(actualSettings).sort()) === JSON.stringify(Object.entries(expectedSettings).sort()), "模型其他狀態不一致");
       assert(JSON.stringify(actual.components.map(componentState)) === JSON.stringify(expected.components.map(componentState)),
         "元件參數或資料型別不一致");
       assert(JSON.stringify(actual.wires) === JSON.stringify(expected.wires), "連接端點、分支或路徑不一致");
@@ -189,10 +215,10 @@ document.getElementById("app").addEventListener("load", async event => {
   });
 
   test("room volume can bind to an explicit model parameter", () => {
-    app.loadSystem1();
+    loadLiteralRoom();
     $("model-parameters").click();
-    $("parameters-text").value = "V=200";
-    $("save-parameters").click();
+    setParameters("V=200");
+    $("tab-modeling").click();
     assert($("parameters").hidden && state().parameters.V === 200,
       "無法明確定義房間體積");
     select("vol");
@@ -203,21 +229,21 @@ document.getElementById("app").addEventListener("load", async event => {
       $("code").textContent.includes("mA_flow_nominal=(V)*1.2*6/3600") &&
       $("code").textContent.includes("V=V,"), "房間體積未綁定模型參數");
     $("model-parameters").click();
-    $("parameters-text").value = "V=-1";
-    $("save-parameters").click();
+    setParameters("V=-1");
+    $("tab-modeling").click();
     assert(!$("parameters").hidden && !$("parameters-error").hidden && state().parameters.V === 200,
       "不應接受超出房間體積範圍的參數");
-    $("parameters-text").value = "";
-    $("save-parameters").click();
+    setParameters("");
+    $("tab-modeling").click();
     assert(!$("parameters").hidden && !$("parameters-error").hidden, "移除仍在使用的參數應被拒絕");
-    $("cancel-parameters").click();
+    discardParameters();
   });
 
   test("room and control signal can bind to an explicit nominal air flow parameter", () => {
-    app.installModel(app.system2Model(false));
+    app.installModel(literalModel(app.system2Model()));
     $("model-parameters").click();
-    $("parameters-text").value = "mA_flow_nominal=0.7";
-    $("save-parameters").click();
+    setParameters("mA_flow_nominal=0.7");
+    $("tab-modeling").click();
     assert($("parameters").hidden && state().parameters.mA_flow_nominal === 0.7,
       "無法明確定義額定空氣流率");
     const original = state().components.find(item => item.id === "vol").mFlow;
@@ -231,16 +257,16 @@ document.getElementById("app").addEventListener("load", async event => {
       state().components.find(item => item.id === "mAir_flow").value === "mA_flow_nominal" &&
       $("code").textContent.includes("mAir_flow(k=mA_flow_nominal)"), "無法綁定額定流率");
     $("model-parameters").click();
-    const nominal = $("quick-settings").querySelector("[data-flow=mA_flow_nominal]");
+    const nominal = parameterValue("mA_flow_nominal");
     nominal.value = "-1";
-    $("save-parameters").click();
+    $("tab-modeling").click();
     assert(!$("parameters").hidden && !$("parameters-error").hidden &&
       state().parameters.mA_flow_nominal === 0.7, "不應接受超出房間流率範圍的參數");
     nominal.value = "";
-    $("save-parameters").click();
+    $("tab-modeling").click();
     assert(!$("parameters").hidden && !$("parameters-error").hidden,
       "移除仍在使用的參數應被拒絕");
-    $("cancel-parameters").click();
+    discardParameters();
   });
 
   test("parameter tab keeps both sidebars, splitter positions and selected fields", () => {
@@ -257,7 +283,7 @@ document.getElementById("app").addEventListener("load", async event => {
       JSON.stringify(bounds()) === JSON.stringify(before) && volume === field("value") && volume.offsetWidth,
       "切換參數時只能變更中央工作區");
     change(volume, "220");
-    assert($("quick-settings").querySelector('[data-part="vol"]').value === "220", "側欄編輯未同步");
+    assert(app.parameterCandidate().components.find(part => part.id === "vol").value === 220, "側欄編輯未同步");
     $("tab-modeling").click();
     assert(field("value").value === "220" && JSON.stringify(bounds()) === JSON.stringify(before), "切回建模後狀態改變");
   });
@@ -271,8 +297,9 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
     $("model-parameters").click();
     change($("parameter-component"), "vol");
-    const [name,value] = $("parameter-rows").querySelectorAll("input");
+    const [name,value] = $("parameter-rows").lastElementChild.querySelectorAll("input");
     enter(name,"roomSize");
+    assert(parameterValue("V").parentNode.dataset.result === "180", "新增參數時應保留公式結果");
     enter(value,"100+120");
     const volume = field("value");
     volume.focus();
@@ -289,25 +316,28 @@ document.getElementById("app").addEventListener("load", async event => {
     change($("parameter-component"),"vol");
     assert(field("value").value === "roomSize" && field("value").nextElementSibling.textContent === "= 250", "切換元件遺失代入值");
     $("tab-modeling").click();
-    assert(app.eval('CircuitEngine.evaluateParameter(model,"V")') === 250 && field("value").value === "roomSize","未套用新綁定");
+    assert(app.eval('CircuitEngine.evaluateParameter(model,"roomSize")') === 250 && field("value").value === "roomSize","未套用新綁定");
     $("model-parameters").click();
-    enter($("parameters-text"),"roomSize=300\nother=roomSize*2");
+    enter(parameterValue("roomSize"),"300");
+    const other = $("parameter-rows").lastElementChild.querySelectorAll("input");
+    enter(other[0],"other");
+    enter(other[1],"roomSize*2");
     field("value").focus();
     $("parameter-option-other").click();
-    assert(field("value").nextElementSibling.textContent === "= 600", "批次編輯未即時同步");
-    $("cancel-parameters").click();
+    assert(field("value").nextElementSibling.textContent === "= 600", "公式編輯未即時同步");
+    discardParameters();
     assert(field("value").value === "roomSize" && state().parameters.roomSize === 250 &&
       !Object.hasOwn(state().parameters,"other"), "放棄變更未還原綁定");
     app.loadSystem2();
     select("fan");
     $("model-parameters").click();
-    enter($("quick-settings").querySelector("[data-flow=mA_flow_nominal]"),"0.72");
+    enter(parameterValue("mA_flow_nominal"),"0.72");
     assert(field("value").nextElementSibling.textContent === "= 0.72", "共用流率未同步");
-    $("cancel-parameters").click();
+    discardParameters();
   });
 
   test("parameter page validates before simulation and supports binding or direct input", () => {
-    app.loadSystem1();
+    loadLiteralRoom();
     $("model-parameters").click();
     const [name, value] = $("parameter-rows").querySelectorAll("input");
     const enter = (input, text) => { input.value = text; input.dispatchEvent(new app.Event("input")); };
@@ -335,65 +365,35 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(state().components.find(p=>p.id==="vol").value === 200, "無法解除參數綁定");
   });
 
-  test("System2 shared air and water flows, operating overrides and legacy opt-in", () => {
-    const flow = name => $("quick-settings").querySelector("[data-flow=" + name + "]");
-    const follow = input => input.closest(".flow-setting").querySelector("input[type=checkbox]");
-    app.loadSystem2();
-    $("model-parameters").click();
-    const air = flow("mA_flow_nominal"), water = flow("mWat_flow_nominal");
-    assert(follow(air).checked && follow(water).checked, "新範例應共用流率");
-    air.value = "0.72";
-    water.value = "0.4";
-    follow(air).click();
-    $("quick-settings").querySelector("[data-setpoint=mAir_flow]").value = "0.35";
-    $("save-parameters").click();
-    const data = state(), code = $("code").textContent;
-    assert(data.parameters.mA_flow_nominal === 0.72 && data.parameters.mWat_flow_nominal === 0.4 &&
-      code.includes("mAir_flow(k=0.35)") && code.includes("mWat_flow(k=mWat_flow_nominal)") &&
-      code.includes("m1_flow_nominal=mWat_flow_nominal") && code.includes("m2_flow_nominal=mA_flow_nominal"), "控制與額定流率錯誤");
-    for (const id of ["vol","fan","hex","senTemHXOut","senTemSupAir","cooCoi"]) {
-      const part = data.components.find(item => item.id === id);
-      assert(part[id === "vol" ? "mFlow" : "value"] === "mA_flow_nominal", id + " 未連動");
+  test("example loads preserve the active tab and replace the three-column parameter table", () => {
+    const confirm = app.confirm;
+    try {
+      app.confirm = () => true;
+      $("model-parameters").click();
+      $("sample").click();
+      $("load-example").click();
+      const rows = $("parameter-rows").rows;
+      assert(!$("parameters").hidden && rows.length === 4 && rows[0].cells.length === 3 &&
+        rows[0].cells[2].firstChild.textContent === "m³" && rows[0].cells[1].dataset.result === "180", "System1 參數錯誤");
+      $("sample-system2").click();
+      $("load-system2").click();
+      assert(!$("parameters").hidden && rows.length === 17 && parameterValue("mW_flow_nominal").closest("tr")
+        .cells[2].firstChild.textContent === "kg/s", "System2 參數錯誤");
+      change($("parameter-component"), "fan");
+      const heat = parameterValue("QRooInt_flow");
+      heat.value = "1500";
+      heat.dispatchEvent(new app.Event("input", {bubbles:true}));
+      assert(parameterValue("QRooC_flow_nominal").parentNode.dataset.result === "-3500" &&
+        field("value").nextElementSibling.textContent === "= 0.7538105", "流率公式未同步");
+      $("tab-plotting").click();
+      assert(state().parameters.QRooInt_flow === 1500, "未套用表格");
+      $("sample").click();
+      $("load-example").click();
+      assert(!$("plotting").hidden && rows.length === 4, "結果頁載入範例跳回建模");
+    } finally {
+      app.confirm = confirm;
+      $("tab-modeling").click();
     }
-    $("model-parameters").click();
-    follow(flow("mA_flow_nominal")).click();
-    $("save-parameters").click();
-    assert($("code").textContent.includes("mAir_flow(k=mA_flow_nominal)"), "無法恢復連動");
-    const old = app.system2Model(false);
-    old.components.find(item => item.id === "fan").value = 0.2;
-    app.installModel(old);
-    $("model-parameters").click();
-    assert(!follow(flow("mA_flow_nominal")), "舊模型不同的流率不應自動合併");
-    follow(flow("mWat_flow_nominal")).click();
-    $("save-parameters").click();
-    assert(state().components.find(item => item.id === "fan").value === 0.2 &&
-      $("code").textContent.includes("mWat_flow(k=mWat_flow_nominal)"), "舊模型連動錯誤");
-  });
-
-  test("SpaceCooling quick settings preserve precision and validate before saving", () => {
-    const quick = id => $("quick-settings").querySelector('[data-part="' + id + '"]');
-    app.loadSystem1();
-    const original = state();
-    $("model-parameters").click();
-    assert(quick("TOut").value === "-10" && !$("parameter-advanced").open, "室外溫度或預設分類不正確");
-    quick("vol").value = "200";
-    quick("TOut").value = "-300";
-    $("save-parameters").click();
-    assert(!$("parameters").hidden && JSON.stringify(state()) === JSON.stringify(original), "錯誤輸入不得部分套用");
-    quick("TOut").value = "20";
-    $("save-parameters").click();
-    const value = id => state().components.find(part => part.id === id).value;
-    assert(value("TOut") === 293.15 && value("vol") === 200 && value("theCon") === 10000/30, "溫度轉換或精度錯誤");
-    app.loadSystem2();
-    $("model-parameters").click();
-    assert(!quick("TOut") && quick("souWat").value === "12", "空調欄位錯誤");
-    quick("hex").value = "0.7";
-    $("cancel-parameters").click();
-    $("model-parameters").click();
-    assert(quick("hex").value === "0.8", "取消不應變更效率");
-    quick("hex").value = "0.75";
-    $("save-parameters").click();
-    assert($("code").textContent.includes("eps=0.75"), "效率未更新");
   });
 
   test("parameter tabs group editable fields and preserve selection after updates", () => {
@@ -433,8 +433,8 @@ document.getElementById("app").addEventListener("load", async event => {
     app.addComponent("mixingVolume", 0, 0);
     app.addComponent("heatRecovery", 240, 0);
     $("model-parameters").click();
-    $("parameters-text").value = "eps=min(4/5, sin(Modelica.Constants.pi/2))";
-    $("save-parameters").click();
+    setParameters("eps=min(4/5, sin(Modelica.Constants.pi/2))");
+    $("tab-modeling").click();
     assert($("parameters").hidden && state().parameters.eps === "min(4/5, sin(Modelica.Constants.pi/2))", "模型參數未儲存");
     change(field("effectiveness"), "eps");
     change(field("value"), "mA_flow_nominal");
@@ -454,19 +454,19 @@ document.getElementById("app").addEventListener("load", async event => {
     change(field("effectiveness"), "1; end hacked");
     assert(state().components.at(-1).effectiveness === "eps", "不安全表達式應被拒絕");
     $("model-parameters").click();
-    $("parameters-text").value = "eps=missing";
-    $("save-parameters").click();
+    setParameters("eps=missing");
+    $("tab-modeling").click();
     assert(!$("parameters").hidden && !$("parameters-error").hidden &&
       state().parameters.eps === "min(4/5, sin(Modelica.Constants.pi/2))",
       "無效參數不應覆蓋模型");
-    $("cancel-parameters").click();
+    discardParameters();
   });
 
   test("room heat gain can bind to an explicitly defined model parameter", () => {
-    app.loadSystem1();
+    loadLiteralRoom();
     $("model-parameters").click();
-    $("parameters-text").value = "QRooInt_flow=500+1000";
-    $("save-parameters").click();
+    setParameters("QRooInt_flow=500+1000");
+    $("tab-modeling").click();
     assert($("parameters").hidden && state().parameters.QRooInt_flow === "500+1000",
       "無法明確定義室內熱增益參數");
     select("preHea");
@@ -475,15 +475,15 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(state().components.find(item => item.id === "preHea").value === "QRooInt_flow" &&
       $("code").textContent.includes("preHea(Q_flow=QRooInt_flow)"), "熱源無法引用模型參數");
     $("model-parameters").click();
-    $("parameters-text").value = "";
-    $("save-parameters").click();
+    setParameters("");
+    $("tab-modeling").click();
     assert(!$("parameters").hidden && !$("parameters-error").hidden &&
       state().parameters.QRooInt_flow === "500+1000", "移除仍在使用的參數應被拒絕");
-    $("cancel-parameters").click();
+    discardParameters();
   });
 
   test("component changes preserve implicit parameters referenced by other components", () => {
-    app.loadSystem1();
+    loadLiteralRoom();
     app.addComponent("realConstant", 1800, 0);
     change(field("value"), "mA_flow_nominal");
     const before = JSON.stringify(state());
@@ -495,8 +495,8 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(JSON.stringify(state()) === before && $("message").textContent.includes("無法刪除元件"),
       "刪除唯一房間不得使既有額定流率參照失效");
     $("model-parameters").click();
-    $("parameters-text").value = "mA_flow_nominal=0.36";
-    $("save-parameters").click();
+    setParameters("mA_flow_nominal=0.36");
+    $("tab-modeling").click();
     assert($("parameters").hidden, "應能先將共用流率改為明確參數");
     app.addComponent("mixingVolume", 1920, 0);
     assert(state().components.filter(part => part.type === "mixingVolume").length === 2,
@@ -507,7 +507,7 @@ document.getElementById("app").addEventListener("load", async event => {
       $("code").textContent.includes("realConstant1(k=mA_flow_nominal)"),
       "明確定義參數後應能刪除原房間");
 
-    app.loadSystem1();
+    loadLiteralRoom();
     app.addComponent("realConstant", 1800, 0);
     change(field("value"), "QRooInt_flow");
     const heatBefore = JSON.stringify(state());
@@ -523,8 +523,8 @@ document.getElementById("app").addEventListener("load", async event => {
   test("new components and automatically added media avoid model parameter names", () => {
     clean();
     $("model-parameters").click();
-    $("parameters-text").value = "MediumA=1\nmixingVolume1=2\nrealConstant1=3";
-    $("save-parameters").click();
+    setParameters("MediumA=1\nmixingVolume1=2\nrealConstant1=3");
+    $("tab-modeling").click();
     assert($("parameters").hidden, "無法建立測試模型參數");
     app.addComponent("mixingVolume", 240, 120);
     assert(state().components.some(part => part.type === "medium" && part.id === "MediumA2") &&
@@ -749,7 +749,7 @@ document.getElementById("app").addEventListener("load", async event => {
         if (example === "System1") {
           checkRoomPhysics(first, 1000);
           const volumeModel = structuredClone(expected);
-          volumeModel.parameters = {V:180};
+          volumeModel.parameters.V = 180;
           volumeModel.components.find(part => part.id === "vol").value = "V";
           const volumeResult = await engine.simulate(volumeModel, stage => {
             output.dataset.simulationStatus = `房間體積參數: ${stage}`;
@@ -764,7 +764,7 @@ document.getElementById("app").addEventListener("load", async event => {
           }
           output.textContent += "PASS 房間體積參數: OpenModelica 模擬結果一致\n";
           const parameterModel = structuredClone(expected);
-          parameterModel.parameters = {QRooInt_flow:"500+1000"};
+          parameterModel.parameters.QRooInt_flow = "500+1000";
           parameterModel.components.find(part => part.id === "preHea").value = "QRooInt_flow";
           const result = await engine.simulate(parameterModel, stage => {
             output.dataset.simulationStatus = `室內熱增益參數: ${stage}`;
@@ -780,11 +780,7 @@ document.getElementById("app").addEventListener("load", async event => {
         }
         if (example === "System2" && status?.ready && reconstructed.length === 2) {
           const base = reconstructed.find(item => item.example === "System2").expected;
-          const flowModel = structuredClone(base);
-          for (const part of flowModel.components)
-            for (const key of ["value","mFlow","waterFlow"])
-              if (Object.hasOwn(base.parameters,part[key])) part[key] = base.parameters[part[key]];
-          delete flowModel.parameters;
+          const flowModel = literalModel(base);
           const flowResult = await engine.simulate(flowModel, stage => {
             output.dataset.simulationStatus = `額定空氣流率參數: ${stage}`;
           });
@@ -800,17 +796,12 @@ document.getElementById("app").addEventListener("load", async event => {
           assert(Math.abs(fanFlow[fanFlow.length - 1] - base.parameters.mA_flow_nominal) < 1e-8,
             "風機穩定後流率未等於綁定的設定值");
           output.textContent += "PASS 額定空氣流率參數: OpenModelica 模擬結果一致\n";
-          checkSystemFlows(first, base.parameters.mA_flow_nominal, base.parameters.mWat_flow_nominal);
+          checkSystemFlows(first, engine.evaluateParameter(base,"mA_flow_nominal"), engine.evaluateParameter(base,"mW_flow_nominal"));
           const edited = structuredClone(base);
-          edited.parameters = {mA_flow_nominal:"0.35*2", mWat_flow_nominal:"0.2+0.2"};
+          edited.parameters = {...base.parameters, mA_flow_nominal:"0.35*2", mW_flow_nominal:"0.2+0.2"};
           const changed = await engine.simulate(edited, log);
           checkSystemFlows(changed, 0.7, 0.4);
-          const direct = structuredClone(edited);
-          for (const part of direct.components) for (const key of ["value","mFlow","waterFlow"]) {
-            if (part[key] === "mA_flow_nominal") part[key] = 0.7;
-            if (part[key] === "mWat_flow_nominal") part[key] = 0.4;
-          }
-          delete direct.parameters;
+          const direct = literalModel(edited);
           const numeric = await engine.simulate(direct, log);
           for (const name of ["time","vol.T","senTemSupAir.T","fan.m_flow","cooCoi.Q2_flow"]) {
             const a = changed.columns[changed.names.indexOf(name)], b = numeric.columns[numeric.names.indexOf(name)];
@@ -819,7 +810,7 @@ document.getElementById("app").addEventListener("load", async event => {
           }
           const override = structuredClone(base);
           override.components.find(part => part.id === "mAir_flow").value = 0.35;
-          checkSystemFlows(await engine.simulate(override, log), 0.35, base.parameters.mWat_flow_nominal);
+          checkSystemFlows(await engine.simulate(override, log), 0.35, engine.evaluateParameter(base,"mW_flow_nominal"));
           output.textContent += "PASS 空氣與冷水流率修改、直接輸入與獨立控制\n";
           const inputModel = structuredClone(base);
           inputModel.components.find(part => part.id === "MediumW").mediumClass =
