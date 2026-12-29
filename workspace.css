@@ -558,7 +558,7 @@ h3 { font-size: 14px; margin: 9px 0; }
 }
 
 #parameters { min-height: 0; overflow: auto; padding: 8px 2px 20px; color: #23394c; }
-#parameters table { width: 100%; min-width: 700px; table-layout: fixed; border-spacing: 0; background: white; font-size: 14px; }
+#parameters table { width: 100%; min-width: 540px; table-layout: fixed; border-spacing: 0; background: white; font-size: 14px; }
 #parameters th, #parameters td { border-bottom: 1px solid #dce5ec; padding: 0 12px; text-align: left; }
 #parameters th + th, #parameters td + td { border-left: 1px solid #dce5ec; }
 #parameters th { position: sticky; top: 0; z-index: 1; background: #edf3f8; color: #38536b; height: 38px; }
@@ -577,12 +577,16 @@ h3 { font-size: 14px; margin: 9px 0; }
 #parameters td:last-child { padding-right: 32px; color: #536676; }
 #parameter-rows input { text-overflow: ellipsis; }
 #parameter-rows input:focus { text-overflow: clip; }
-#parameter-rows input[aria-invalid="true"] { color: #a52723; }
-#parameter-rows tr:not(:last-child) input::placeholder { color: transparent; }
+#parameter-rows textarea[aria-invalid="true"] { color: #a52723; }
+#parameter-rows tr:not(:last-child) :is(input, textarea)::placeholder { color: transparent; }
 #parameter-rows tr:is(:hover,:focus-within) { background: #f3f9ff; }
 #parameter-rows td { position: relative; }
-#parameter-rows input { display: block; width: 100%; height: 38px; padding: 0; border: none; color: inherit; background: transparent; font: inherit; font-variant-numeric: tabular-nums; }
-#parameter-rows input:focus { outline: 2px solid #0876c9; outline-offset: 2px; }
+#parameter-rows :is(input, textarea) { display: block; width: 100%; height: 38px; padding: 0; border: none; color: inherit; background: transparent; font: inherit; font-variant-numeric: tabular-nums; }
+#parameter-rows textarea {
+  field-sizing: content; height: auto; min-height: 38px; padding: 9px 0;
+  line-height: 20px; resize: none; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap;
+}
+#parameter-rows :is(input, textarea):focus { outline: 2px solid #0876c9; outline-offset: 2px; }
 #parameter-rows button { position: absolute; right: 6px; top: 4px; height: 30px; border: none; background: transparent; font-size: 20px; color: #63778a; cursor: pointer; }
 #parameter-rows tr:last-child button { display: none; }
 @media (hover: hover) {

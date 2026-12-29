@@ -2602,6 +2602,14 @@ function displayParameter(value) {
   return typeof value === "number" ? String(Number(value.toPrecision(7))) : value;
 }
 
+function fitParameterText(field) {
+  if (CSS.supports("field-sizing", "content") || $("parameters").hidden) return;
+  const fields = field ? [field] : $("parameter-rows").querySelectorAll("textarea");
+  for (const input of fields) input.style.height = "auto";
+  const heights = Array.from(fields, input => input.scrollHeight);
+  fields.forEach((input,i) => { input.style.height = heights[i] + "px"; });
+}
+
 function setupParameterColumns() {
   const table = $("parameter-rows").closest("table");
   const headers = [...table.tHead.rows[0].cells];
@@ -2627,6 +2635,7 @@ function setupParameterColumns() {
   } catch { /* Use the responsive defaults. */ }
 
   const observer = new ResizeObserver(entries => {
+    fitParameterText();
     for (const {target} of entries) {
       if (target.offsetWidth) target.lastElementChild.setAttribute("aria-valuenow", target.offsetWidth);
     }
@@ -2709,7 +2718,8 @@ const exampleDescriptions = {
 function addParameterRow(name = "", value = "", description = "") {
   const row = $("parameter-rows").insertRow();
   function inputCell(title, hint, initial) {
-    const field = document.createElement("input");
+    const field = document.createElement(title === "Name" ? "input" : "textarea");
+    if (field instanceof HTMLTextAreaElement) field.rows = 1;
     field.setAttribute("aria-label", title);
     field.spellcheck = false;
     field.placeholder = hint;
@@ -2717,6 +2727,7 @@ function addParameterRow(name = "", value = "", description = "") {
     field.title = field.value;
     field.oninput = () => {
       field.title = field.value;
+      if (field instanceof HTMLTextAreaElement) fitParameterText(field);
       if (!row.nextElementSibling && field.value.trim()) addParameterRow();
     };
     row.insertCell().append(field);
@@ -2783,6 +2794,7 @@ function openParameters() {
   $("parameter-rows").replaceChildren();
   for (const [name,value] of Object.entries(model.parameters || {})) addParameterRow(name,value,model.parameterDescriptions?.[name] ?? "");
   addParameterRow();
+  fitParameterText();
   updateParameterCells(model);
   $("parameters-error").hidden = true;
   $("parameters").scrollTop = 0;
@@ -2799,7 +2811,7 @@ const inspectorDraft = new Map();
 function parameterCandidate(preview = false) {
   const parameters = Object.create(null), descriptions = Object.create(null);
   for (const row of $("parameter-rows").rows) {
-    const [name, value, description] = [...row.querySelectorAll("input")].map(field => field.value.trim());
+    const [name, value, description] = [...row.querySelectorAll("input, textarea")].map(field => field.value.trim());
     if (!name && !value && !description) continue;
     // Keep existing formulas visible while the user fills in a new row.
     if (preview && (!name || !value) && !Object.hasOwn(model.parameters || {}, name)) continue;
