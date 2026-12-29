@@ -1206,7 +1206,10 @@ const propertyHelp = {
 
 function propertyField(item, label, control) {
   const key = control.dataset.field;
-  const help = key === "value" ? mainFieldHelp[item.type] : propertyHelp[key];
+  let help = key === "value" ? mainFieldHelp[item.type] : propertyHelp[key];
+  if (key === "nPorts" && CircuitEngine.arrayPorts[item.type].domain === "air") {
+    help = "nPorts · 可連接的空氣管路數量。例如 System2 的房間有兩個連接口，分別接送風和回風。減少連接口前，請先移除對應的連線。";
+  }
   const wrapper = document.createElement("div");
   wrapper.className = "property-field";
   if (item.type === "coolingCoil") {
@@ -1497,7 +1500,7 @@ function buildPropertyFields() {
   if (CircuitEngine.arrayPorts[item.type]) {
     const label = document.createElement("label");
     const array = CircuitEngine.arrayPorts[item.type];
-    label.textContent = array.domain === "air" ? "空氣流體端口數" : "水流體端口數";
+    label.textContent = array.domain === "air" ? "空氣管路連接口數" : "水流體端口數";
     const select = document.createElement("select");
     select.dataset.field = "nPorts";
     select.setAttribute("aria-label", label.textContent);

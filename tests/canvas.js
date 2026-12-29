@@ -294,7 +294,8 @@ document.getElementById("app").addEventListener("load", async event => {
   test("room air ports and the sensor are editable and preserve connections", () => {
     try {
       app.eval('selected = "vol"; renderProperties()');
-      let select = $("properties").querySelector('select[aria-label="空氣流體端口數"]');
+      let select = $("properties").querySelector('select[aria-label="空氣管路連接口數"]');
+      assert($(select.getAttribute("aria-describedby")).textContent.includes("送風和回風"), "空氣管路說明應包含送風與回風範例");
       select.value = "2";
       select.dispatchEvent(new app.Event("change", {bubbles:true}));
       app.eval('addComponent("temperatureSensor", 960, 240)');
@@ -311,7 +312,7 @@ document.getElementById("app").addEventListener("load", async event => {
       assert($("code").textContent.includes(`connect(vol.ports[1], ${sensor}.port_a);`),
         "空氣流體端口應能相連");
       app.eval('selected = "vol"; renderProperties()');
-      select = $("properties").querySelector('select[aria-label="空氣流體端口數"]');
+      select = $("properties").querySelector('select[aria-label="空氣管路連接口數"]');
       select.value = "0";
       select.dispatchEvent(new app.Event("change", {bubbles:true}));
       assert(select.value === "2" && room.nPorts === 2 &&
@@ -327,7 +328,7 @@ document.getElementById("app").addEventListener("load", async event => {
     try {
       app.loadSystem1();
       app.eval('selected = "vol"; renderProperties()');
-      let select = $("properties").querySelector('select[aria-label="空氣流體端口數"]');
+      let select = $("properties").querySelector('select[aria-label="空氣管路連接口數"]');
       select.value = "3";
       select.dispatchEvent(new app.Event("change", {bubbles:true}));
       app.eval('addComponent("temperatureSensor", 960, 240)');
@@ -343,7 +344,7 @@ document.getElementById("app").addEventListener("load", async event => {
       assert($("code").textContent.includes("connect(vol.ports[3], temperatureSensor1.port_a);") &&
         doc.querySelector('[aria-label="連接 vol.ports[3]"]'), "第三個端口須可連接並產生正確程式碼");
       app.eval('selected = "vol"; renderProperties()');
-      select = $("properties").querySelector('select[aria-label="空氣流體端口數"]');
+      select = $("properties").querySelector('select[aria-label="空氣管路連接口數"]');
       select.value = "2";
       select.dispatchEvent(new app.Event("change", {bubbles:true}));
       assert(select.value === "3" && room.nPorts === 3 && $("message").textContent.includes("請先移除"),
