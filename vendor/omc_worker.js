@@ -276,6 +276,25 @@ async function doEval(src, keepErrors) {
   };
 }
 
+let buildingsMount = "";
+async function prepareBuildings() {
+  try {
+    const {archiveURL, externalsURL, mount, projectBuildings} = await import("./buildings.js?v=1");
+    const [bytes, externals] = await Promise.all([resourceCache.get(archiveURL),resourceCache.get(externalsURL)]);
+    if (!bytes || !externals) return false;
+    const written = OmcModule.omc_vfs_load_zip(mount + "Resources/Library/wasm32-wasip1/omc-1", externals);
+    if (written < 1) throw new Error("Missing Buildings WebAssembly resources");
+    const files = await projectBuildings(bytes, wasi_write_files);
+    buildingsMount = mount;
+    self.postMessage({kind:"status", message:"已準備 Buildings 元件與相依資源（" + files + " 個檔案）"});
+    return true;
+  } catch (error) {
+    console.warn("使用完整 Buildings 函式庫", error);
+    self.postMessage({kind:"status", message:"改用完整 Buildings 函式庫：" + error.message});
+    return false;
+  }
+}
+
 self.onmessage = async (e) => {
   const msg = e.data;
   // One-way setup message (no reply): store the shared control block. Before
@@ -303,7 +322,17 @@ self.onmessage = async (e) => {
       self.postMessage({kind: "runtimeReady"});
       self.postMessage(await doInit(msg.installMsl !== false));
     } else if (msg.cmd === "eval") {
-      const { msg: reply, transfer } = await doEval(msg.src, msg.keepErrors);
+      const prepare = msg.projectBuildings && msg.src === 'installPackage(Buildings, "14.0.0")';
+      // Explicit installation still lets OMC resolve and cache all dependencies.
+      if (prepare && !allowDownloads && await prepareBuildings()) {
+        resetControl();
+        self.postMessage({kind: "done", result: "true", projected: true});
+        return;
+      }
+      const src = buildingsMount && msg.src === "loadModel(Buildings)" ?
+        'loadFile("' + buildingsMount + 'package.mo", uses=false)' : msg.src;
+      const { msg: reply, transfer } = await doEval(src, msg.keepErrors);
+      if (prepare && allowDownloads && reply.result === "true") reply.projected = await prepareBuildings();
       resetControl();
       // Transfer the result-file buffers (zero-copy) rather than clone them.
       self.postMessage(reply, transfer);

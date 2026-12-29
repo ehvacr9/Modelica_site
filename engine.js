@@ -779,6 +779,16 @@ const CircuitEngine = (() => {
   }
 
   async function runSimulation(data, status, allowDownloads, signal) {
+    try {
+      return await runAttempt(data, status, allowDownloads, signal, true);
+    } catch (error) {
+      if (!error.retryFull || signal?.aborted) throw error;
+      status("重新載入完整 Buildings 函式庫…");
+      return runAttempt(data, status, allowDownloads, signal, false);
+    }
+  }
+
+  async function runAttempt(data, status, allowDownloads, signal, fast) {
     signal?.throwIfAborted();
     const code = generate(data, true);
     const name = modelName(data);
@@ -792,11 +802,12 @@ const CircuitEngine = (() => {
     commands.push(`loadString(${JSON.stringify(code)})`,
       `simulate(${name}, stopTime=${data.stopTime}, numberOfIntervals=500, outputFormat="csv")`);
     const stages = [...(session ? [] : ["載入 Modelica 函式庫"]),
-      ...(loadBuildings ? ["準備已下載的 Buildings 函式庫", "載入 Buildings 函式庫（首次載入可能需要數分鐘）"] : []),
+      ...(loadBuildings ? ["準備 Buildings 函式庫", "載入 Buildings 函式庫"] : []),
       "載入模型", "編譯與執行模擬"];
     const worker = session?.worker ||
-      new Worker(new URL("./vendor/omc_worker.js?v=3", document.baseURI), {type: "module"});
+      new Worker(new URL("./vendor/omc_worker.js?v=4", document.baseURI), {type: "module"});
     let timer, initTimer, abort, complete = false;
+    let projected = !!session?.projected;
     let currentStage = "初始化引擎";
     const report = (text, percent) => {
       currentStage = text;
@@ -805,9 +816,15 @@ const CircuitEngine = (() => {
     try {
       const response = await new Promise((resolve, reject) => {
         let stage = 0;
+        const compilerFailure = message => {
+          const error = new Error(message);
+          error.retryFull = projected && (commands[stage] === "loadModel(Buildings)" ||
+            /not found|no prebuilt|no wasm library|failed to load|cannot find|could not find|not installed|not available|not defined|missing .*file|\/studio\/Buildings\//i.test(message));
+          reject(error);
+        };
         const runCommand = () => {
           report(stages[stage]);
-          worker.postMessage({cmd: "eval", src: commands[stage]});
+          worker.postMessage({cmd: "eval", src: commands[stage], projectBuildings: fast && commands[stage].startsWith("installPackage(Buildings")});
         };
         abort = () => reject(new DOMException("模擬已中斷。", "AbortError"));
         signal?.addEventListener("abort", abort, {once: true});
@@ -852,13 +869,14 @@ const CircuitEngine = (() => {
             if (!msg.ok) { reject(new Error(msg.error || "OpenModelica 初始化失敗。")); return; }
             runCommand();
           } else if (msg.kind === "done") {
+            if (msg.projected) projected = true;
             if (stage < commands.length - 1) {
-              if (msg.result !== "true") { reject(new Error(msg.error || msg.result || "載入模型失敗。")); return; }
+              if (msg.result !== "true") { compilerFailure(msg.error || msg.result || "載入模型失敗。"); return; }
               stage++;
               runCommand();
             } else {
               if (!/resultFile\s*=\s*"[^"]+_res\.csv"/.test(msg.result || "")) {
-                reject(new Error(`OpenModelica 模擬失敗：\n${msg.error || msg.result || "未產生結果"}`)); return;
+                compilerFailure(`OpenModelica 模擬失敗：\n${msg.error || msg.result || "未產生結果"}`); return;
               }
               report("讀取模擬結果");
               worker.postMessage({cmd: "vfsGet", id: 1, path: `${name}_res.csv`});
@@ -883,8 +901,8 @@ const CircuitEngine = (() => {
       if (abort) signal?.removeEventListener("abort", abort);
       worker.onmessage = null;
       worker.onmessageerror = null;
-      if (complete && !allowDownloads) {
-        preparedSession = {worker, buildings: needsBuildings || !!session?.buildings};
+      if (complete) {
+        preparedSession = {worker, projected, buildings: needsBuildings || !!session?.buildings};
         worker.onerror = event => {
           if (preparedSession?.worker === worker) releaseSession();
           console.error("OpenModelica 閒置引擎失敗：", event.message);

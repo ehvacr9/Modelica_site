@@ -560,6 +560,10 @@ async function withMockWorker(run) {
         reply = {kind: message.cmd === "init" ? "ready" : "reused", ok: true};
       else if (message.cmd === "vfsGet")
         reply = {kind: "vfsResult", bytes: csv('"time","x"\n0,1\n1,2\n')};
+      else if (message.projectBuildings)
+        reply = {kind: "done", result: "true", projected: true};
+      else if (this.missingClass && message.src.startsWith("simulate("))
+        reply = {kind: "done", result: "", error: "Class Buildings.Example not found"};
       else if (this.failLoad && message.src.startsWith("loadString("))
         reply = {kind: "done", result: "false", error: "測試載入失敗"};
       else
@@ -624,6 +628,29 @@ test("allows library preparation after the WebAssembly runtime is ready", () =>
         "WebAssembly 已就緒後函式庫準備不得受初始化逾時限制");
     } finally { window.setTimeout = setTimer; }
   }));
+
+test("reuses installation offline and retries a missing dependency with full Buildings", () =>
+  withMockWorker(async workers => {
+    await CircuitEngine.installModules(() => {});
+    const first = workers[0];
+    assert(first.commands.some(m => m.projectBuildings && m.src.startsWith("installPackage(Buildings")), "安裝應準備精簡函式庫");
+    const model = sessionModel();
+    model.components.push({id: "MediumA", type: "medium", pDefault: 101325, tDefault: 293.15, xWater: 0.01});
+    first.missingClass = true;
+    await CircuitEngine.simulate(model, () => {});
+    assert(first.commands.some(m => m.cmd === "reuse" && !m.allowDownloads), "安裝後應離線重用");
+    assert(first.terminated && workers.length === 2, "缺少相依類別時應重建引擎一次");
+    assert(workers[1].commands.some(m => m.src === "loadModel(Buildings)") &&
+      !workers[1].commands.some(m => m.allowDownloads || m.projectBuildings), "重試應使用本機完整函式庫");
+  }));
+
+test("rejects incomplete Buildings archives before writing files", async () => {
+  const {projectBuildings} = await import("../vendor/buildings.js?v=1");
+  let writes = 0, rejected = false;
+  try { await projectBuildings(new Uint8Array(32), () => writes++); }
+  catch { rejected = true; }
+  assert(rejected && !writes, "無效壓縮檔應回到原本的安裝流程");
+});
 
 test("reuses the compiler, reloads edited models and loads Buildings only when needed", () =>
   withMockWorker(async workers => {

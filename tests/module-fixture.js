@@ -12,3 +12,8 @@ export async function withModuleLock(task) {
 export async function clearModules() {
   moduleState.clears++;
 }
+
+export async function installModules(prepare) {
+  await prepare();
+  return {ready: true};
+}
