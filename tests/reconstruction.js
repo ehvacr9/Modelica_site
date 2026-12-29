@@ -23,7 +23,10 @@ document.getElementById("app").addEventListener("load", async event => {
   }
   function setParameters(text) {
     $("parameter-rows").replaceChildren();
-    for (const line of text.split("\n").filter(Boolean)) app.addParameterRow(...line.split("="));
+    for (const line of text.split("\n").filter(Boolean)) {
+      const [name, value] = line.split("=");
+      app.addParameterRow(name, app.parameterInputValue(value));
+    }
     app.addParameterRow();
   }
   const parameterValue = name => [...$("parameter-rows").rows].find(row =>
@@ -374,11 +377,11 @@ document.getElementById("app").addEventListener("load", async event => {
       $("load-example").click();
       const rows = $("parameter-rows").rows;
       assert(!$("parameters").hidden && rows.length === 4 && rows[0].cells.length === 3 &&
-        rows[0].cells[2].firstChild.textContent === "m³" && rows[0].cells[1].dataset.result === "180", "System1 參數錯誤");
+        rows[0].cells[2].firstChild.value === "m³" && rows[0].cells[1].dataset.result === "180", "System1 參數錯誤");
       $("sample-system2").click();
       $("load-system2").click();
       assert(!$("parameters").hidden && rows.length === 17 && parameterValue("mW_flow_nominal").closest("tr")
-        .cells[2].firstChild.textContent === "kg/s", "System2 參數錯誤");
+        .cells[2].firstChild.value === "kg/s", "System2 參數錯誤");
       change($("parameter-component"), "fan");
       const heat = parameterValue("QRooInt_flow");
       heat.value = "1500";
@@ -394,6 +397,47 @@ document.getElementById("app").addEventListener("load", async event => {
       app.confirm = confirm;
       $("tab-modeling").click();
     }
+  });
+
+  test("display units preserve simulation inputs, formulas and dependent values", () => {
+    const unit = name => parameterValue(name).closest("tr").querySelector("select");
+    const result = name => parameterValue(name).parentNode.dataset.result;
+    const code = () => app.eval("CircuitEngine.generate(model, true)");
+    for (const load of [app.loadSystem1, app.loadSystem2]) {
+      load();
+      const before = JSON.stringify(state()), source = code(), revision = app.eval("revision");
+      $("model-parameters").click();
+      for (const row of [...$("parameter-rows").rows].slice(0,-1)) {
+        const select = row.querySelector("select");
+        for (const option of select.options) change(select, option.value);
+      }
+      change(unit("V"), "L");
+      change(unit("QRooInt_flow"), "kW");
+      assert(result("V") === "180000" && parameterValue("QRooInt_flow").value === "1", "容積或熱量單位換算錯誤");
+      if (load === app.loadSystem2) {
+        for (const name of ["TRooSet","THeaRecLvg","dTFan"]) change(unit(name), "°C");
+        assert(parameterValue("TRooSet").value === "24" && result("THeaRecLvg") === "25.2" &&
+          parameterValue("dTFan").value === "2", "溫度、公式或溫差換算錯誤");
+        assert(parameterValue("eps").value === "80" && ![...unit("eps").options].some(o => o.value === "K"), "無因次比例錯誤");
+      }
+      $("tab-modeling").click();
+      assert(JSON.stringify(state()) === before && source === code() && revision === app.eval("revision"),
+        "切換顯示單位不應變更模型、模擬輸入或清除結果");
+    }
+    $("model-parameters").click();
+    assert(unit("TRooSet").value === "°C", "切換分頁應保留顯示單位");
+    const temp = parameterValue("TRooSet");
+    temp.value = "25";
+    temp.dispatchEvent(new app.Event("input", {bubbles:true}));
+    assert(result("THeaRecLvg") === "26", "攝氏輸入未連動公式");
+    change(unit("TRooSet"), "K");
+    assert(temp.value === "298.15", "攝氏輸入未還原為 K");
+    $("tab-modeling").click();
+    assert(state().parameters.TRooSet === 298.15, "應以 K 計算");
+    app.loadSystem2();
+    $("model-parameters").click();
+    assert(unit("THeaRecLvg").value === "K", "重新載入範例應使用預設單位");
+    $("tab-modeling").click();
   });
 
   test("parameter tabs group editable fields and preserve selection after updates", () => {
