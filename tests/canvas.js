@@ -463,6 +463,11 @@ document.getElementById("app").addEventListener("load", async event => {
       app.confirm = () => true;
       $("load-system2").click();
       const sample = app.eval("structuredClone(model)");
+      for (const id of ["vol", "out", "fan"]) {
+        const shape = doc.querySelector(`[data-component-id="${id}"] .symbol :is(.icon-dark, .icon-fan)`);
+        const box = shape.getBBox();
+        assert(box.width === 72 && box.height === 72, id + " 圖示尺寸應統一為 72 × 72");
+      }
       const wireRouter = app.eval("WireRouter"), engine = app.eval("CircuitEngine");
       const router = wireRouter.create(sample.components, sample.wires);
       const routes = sample.wires.map((_, i) => router.route(i));
@@ -1207,9 +1212,9 @@ document.getElementById("app").addEventListener("load", async event => {
         const svg = app.symbol(type, rotation);
         const matrix = svg.querySelector("g").transform.baseVal.consolidate().matrix;
         const endpoints = type === "outside" ?
-          [["p", 36, 48], ["n", 36, 24], ["signal", 84, 36]] :
+          [["p", 24, 48], ["n", 24, 24], ["signal", 96, 36]] :
           type === "mixingVolume" ?
-          [["p", 36, 36], ["fluid1", 84, 48], ["fluid2", 84, 24]] :
+          [["p", 24, 36], ["fluid1", 96, 48], ["fluid2", 96, 24]] :
           [["p", 24, 24], ["n", 96, 24], ["fluid1", 96, 48], ["fluid2", 24, 48]];
         for (const [name, x, y] of endpoints) {
           const point = new app.DOMPoint(x, y).matrixTransform(matrix), expected = router.port(part, name);
@@ -1223,8 +1228,8 @@ document.getElementById("app").addEventListener("load", async event => {
           assert(first.dx === second.dx && first.dy === second.dy &&
             first.dx === -opposite.dx && first.dy === -opposite.dy &&
             (first.x !== second.x || first.y !== second.y) &&
-            Math.hypot(first.x - 60, first.y - 36) < 28 &&
-            Math.hypot(opposite.x - 60, opposite.y - 36) === 24,
+            Math.hypot(first.x - 60, first.y - 36) === Math.hypot(36, 12) &&
+            Math.hypot(opposite.x - 60, opposite.y - 36) === 36,
             `${type} 的三個接點應位於圓形兩側：${rotation}`);
         } else {
           const a2 = router.port(part, "fluid1"), b2 = router.port(part, "fluid2");

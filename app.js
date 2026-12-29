@@ -269,8 +269,8 @@ function symbol(type, rotation = 0) {
       {d: "M 24 12 V 60 M 96 12 V 60", className: "icon-detail"}
     ],
     mixingVolume: [
-      {d: "M 36 36 C 36 20 46 12 60 12 C 72 12 82 18 84 24 V 48 C 82 54 72 60 60 60 C 46 60 36 52 36 36 Z", className: "icon-dark"},
-      {d: "M 40 39 C 46 33 53 45 60 39 S 74 33 80 39", className: "icon-light-line"}
+      {d: "M 24 36 C 24 12 39 0 60 0 C 78 0 93 9 96 18 V 54 C 93 63 78 72 60 72 C 39 72 24 60 24 36 Z", className: "icon-dark"},
+      {d: "M 30 40.5 C 39 31.5 49.5 49.5 60 40.5 S 81 31.5 90 40.5", className: "icon-light-line"}
     ],
     fixedHeatFlow: [
       {d: "M 24 24 H 72 M 24 48 H 72", className: "icon-flow"},
@@ -308,8 +308,8 @@ function symbol(type, rotation = 0) {
       {d:"M 75 44 L 69 48 L 75 52",className:"icon-air-line"}
     ],
     outside: [
-      {d:"M 84 36 C 84 20 74 12 60 12 C 48 12 38 18 36 24 V 48 C 38 54 48 60 60 60 C 74 60 84 52 84 36 Z",className:"icon-dark"},
-      {d:"M 40 36 C 47 28 54 44 61 36 S 74 28 80 36",className:"icon-light-line"}
+      {d:"M 96 36 C 96 12 81 0 60 0 C 42 0 27 9 24 18 V 54 C 27 63 42 72 60 72 C 81 72 96 60 96 36 Z",className:"icon-dark"},
+      {d:"M 30 36 C 40.5 24 51 48 61.5 36 S 81 24 90 36",className:"icon-light-line"}
     ],
     waterSource: [
       {d:"M 24 36 A 36 36 0 1 0 96 36 A 36 36 0 1 0 24 36 Z",className:"icon-control"},
@@ -1470,10 +1470,10 @@ function system2Model(shared = true) {
       {...wire("out","signal","weaDat","p"), branch:{parent:0,fraction:0.5}},
       wire("weaBus","n","TOut","n"), wire("TOut","p","theCon","p"),
       wire("theCon","n","vol","p"),
-      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:19/61}},
+      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:19/62}},
       wire("fan","n","vol","fluid1"),
       {...wire("vol","fluid2","hex","fluid1"),
-        route:[{x:1512,y:60},{x:1512,y:84},{x:396,y:84},{x:396,y:408},{x:336,y:408}]},
+        route:[{x:1512,y:72},{x:1512,y:84},{x:396,y:84},{x:396,y:408},{x:336,y:408}]},
       wire("out","p","hex","p"), wire("out","n","hex","fluid2"),
       wire("souWat","p","cooCoi","p"),
       wire("cooCoi","n","sinWat","p"),

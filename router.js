@@ -13,7 +13,6 @@ const WireRouter = (() => {
     const outsidePort = part.type === "outside" && ["p", "n", "fluid3"].includes(name);
     const waterArrayPort = ["waterSource", "waterSink"].includes(part.type) && ["p", "fluid2", "fluid3"].includes(name);
     const weatherInput = part.type === "weatherReader" && (name === "pressure" || name === "temperature");
-    const round = ["mixingVolume", "outside"].includes(part.type);
     const side = exchanger ? (name === "n" || name === "fluid1" ? 2 : 0) :
       outsidePort || waterArrayPort ? 0 : part.type === "outside" && name === "signal" ? 2 :
       part.type === "mixingVolume" && ["fluid1", "fluid2", "fluid3"].includes(name) ? 2 : name === "n" || weatherInput ? 2 : name === "signal" ? 1 :
@@ -27,8 +26,8 @@ const WireRouter = (() => {
     const clockwise = rotation / 90;
     const tangent = (exchanger || outsidePort || waterArrayPort || weatherInput || part.type === "mixingVolume" ? [[1, 0], [0, 1], [-1, 0], [0, -1]] :
       [[0, 1], [-1, 0], [0, -1], [1, 0]])[clockwise];
-    return {x: part.x + 60 + direction[0] * (round ? 24 : 36) + tangent[0] * offset,
-      y: part.y + 36 + direction[1] * (round ? 24 : 36) + tangent[1] * offset,
+    return {x: part.x + 60 + direction[0] * 36 + tangent[0] * offset,
+      y: part.y + 36 + direction[1] * 36 + tangent[1] * offset,
       dx: direction[0], dy: direction[1]};
   }
 
@@ -258,11 +257,10 @@ const WireRouter = (() => {
     }
     const parts = new Map(components.map(part => [part.id, part]));
     const obstacles = components.map(part => {
-      const round = ["mixingVolume", "outside"].includes(part.type);
-      return {id: part.id, left: part.x + (round ? 36 : 24) - spacing,
-        right: part.x + (round ? 84 : 96) + spacing,
-        top: part.y + (round ? 12 : 0) - spacing,
-        bottom: part.y + (round ? 60 : 72) + spacing};
+      return {id: part.id, left: part.x + 24 - spacing,
+        right: part.x + 96 + spacing,
+        top: part.y - spacing,
+        bottom: part.y + 72 + spacing};
     });
     for (const part of components) {
       const label = options.labels && options.labels[part.id];
