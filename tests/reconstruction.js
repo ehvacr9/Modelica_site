@@ -543,29 +543,32 @@ document.getElementById("app").addEventListener("load", async event => {
       for (const key of keys) {
         const menu = field(key);
         const expected = ["souWat","sinWat"].includes(id) || (id === "cooCoi" && key === "medium1Id") ? "MediumW" : "MediumA";
-        assert(menu.matches("select") && menu.options.length === 2 && menu.value === "" &&
-          menu.options[1].value === expected && menu.options[0].textContent === "自動（" + expected + "）" &&
+        assert(menu.matches("select") && menu.options.length === 1 && menu.value === expected &&
+          menu.options[0].textContent === expected &&
           !menu.nextElementSibling, id + " 應只透過選單顯示介質");
       }
     }
     assert(JSON.stringify(state()) === before, "查看介質不應改動模型");
     app.addComponent("waterMedium", 1920, -384);
     select("cooCoi");
-    assert(field("medium1Id").options.length === 3 && field("medium2Id").options.length === 2,
+    assert(field("medium1Id").options.length === 3 && field("medium2Id").options.length === 1,
       "水側與空氣側應分別判斷可用數量");
     change(field("medium1Id"), "MediumW2");
     select("MediumW");
     app.removeSelected();
     select("cooCoi");
-    assert(field("medium1Id").options.length === 2 && field("medium1Id").value === "MediumW2",
+    assert(field("medium1Id").options.length === 1 && field("medium1Id").value === "MediumW2",
       "刪除未使用介質後須保留手動指定狀態");
+    app.addComponent("waterMedium", 1920, -576);
+    select("cooCoi");
+    assert(field("medium1Id").value === "MediumW2", "新增介質後應保留手動指定");
     change(field("medium1Id"), "");
-    assert(field("medium1Id").value === "" && field("medium1Id").selectedOptions[0].textContent === "自動（MediumW2）",
-      "只剩一個介質時仍可切回自動");
+    assert(field("medium1Id").selectedOptions[0].textContent === "自動（MediumW2）",
+      "多個介質時應可切回自動");
     app.loadSystem1();
     $("model-parameters").click();
     select("vol");
-    assert(!field("mediumId").nextElementSibling && $("parameter-component").value === "vol", "參數頁只顯示介質選單");
+    assert(field("mediumId").options.length === 1 && field("mediumId").value === "MediumA" && $("parameter-component").value === "vol", "參數頁只顯示介質選單");
     $("tab-modeling").click();
   });
 

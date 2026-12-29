@@ -1376,14 +1376,14 @@ function buildPropertyFields() {
     select.dataset.field = key;
     groups.get("介質設定").push(propertyField(item, label, select));
 
-    // A saved manual binding stays pinned even when only one package remains.
-    let resolved = choices[0].id;
-    if (choices.length > 1) {
-      const automatic = item[key] ? structuredClone(model) : model;
-      if (item[key]) delete automatic.components.find(part => part.id === item.id)[key];
-      resolved = CircuitEngine.resolveMedia(automatic).get(item.id)[key];
+    // Display the only compatible package without changing a saved binding.
+    if (choices.length === 1) {
+      select.add(new Option(choices[0].id, choices[0].id));
+      continue;
     }
-
+    const automatic = item[key] ? structuredClone(model) : model;
+    if (item[key]) delete automatic.components.find(part => part.id === item.id)[key];
+    const resolved = CircuitEngine.resolveMedia(automatic).get(item.id)[key];
     select.add(new Option("自動（" + resolved + "）", ""));
     for (const medium of choices)
       select.add(new Option(medium.id, medium.id));
