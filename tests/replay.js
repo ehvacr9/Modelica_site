@@ -523,6 +523,52 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { engine.simulate = simulate; }
   });
 
+  test("System3 flow view shares event-aware playback with the chart", () => {
+    const engine = app.eval("CircuitEngine");
+    const data = engine.createTutorial("SpaceCooling.System3");
+    const fields = {
+      time:[100,110,110,120], "vol.T":[293.15,294.15,295.15,296.15],
+      "fan.m_flow":[0,0,0.5,0.5], "hex.port_a1.m_flow":[0,0,0.5,0.5],
+      "hex.port_a2.m_flow":[0,0,0.5,0.5], "cooCoi.port_a1.m_flow":[0,0,-0.4,1e-8],
+      "cooCoi.Q2_flow":[0,0,-4321,0], "fan.P":[0,0,600,600], "hex.Q1_flow":[0,0,500,500],
+      "fan.port_a.p":[1e5,1e5,1e5,1e5], "fan.port_b.p":[1e5,1e5,101000,101000],
+      "cooCoi.port_a1.p":[3e5,3e5,306000,3e5]
+    };
+    for (const k of ["TOut.T","senTemHXOut.T","senTemSupAir.T","hex.T_in2",
+        "fan.heatPort.T","cooCoi.sta_a1.T","cooCoi.sta_b1.T"])
+      fields[k] = [290,290,285.15,290];
+    const raw = {names:Object.keys(fields),columns:Object.values(fields),timeIndex:0};
+    const reading = id => doc.querySelector('[data-reading="'+id+'"]').textContent;
+    app.installModel(data);
+    app.showResults(raw);
+    $("tab-plotting").click();
+    assert(!$("flow-replay").hidden && reading("cold")==="停流", "停流不顯示冰水端口溫度");
+    $("flow-peak").click();
+    assert(reading("cooling")==="4.32 kW" && reading("room")==="22.0 °C" &&
+      reading("waterP")==="306.00 kPa" && reading("cold")==="12.0 °C", "應選用事件後的資料和顯示單位");
+    assert(doc.querySelectorAll(".flow-pipe.reverse").length===2, "反向流量應反轉兩段箭頭");
+    $("curve-mode").click();
+    assert($("flow-replay").hidden && $("replay-progress").value==="5000", "切回曲線應保留時間");
+    $("flow-mode").click();
+    input("flow-seek",2500);
+    assert(reading("cold")==="停流" && $("replay-progress").value==="2500", "不可提早顯示閥門開啟");
+    $("replay-speed").value="1";
+    $("flow-play").click(); frame(0); frame(5000);
+    assert($("flow-clock").textContent==="00:00:10" && $("flow-replay").classList.contains("running"),"共用播放時間");
+    $("flow-play").click();
+    assert(!$("flow-replay").classList.contains("running"),"暫停應凍結流向動畫");
+    input("replay-progress",10000);
+    assert($("flow-seek").value==="10000" && reading("warm")==="停流","側欄時間同步失敗");
+    app.clearResults();
+    assert($("flow-modes").hidden && !$("flow-replay").childElementCount,"清除舊資料");
+    app.showResults({names:["time","vol.T"],columns:[fields.time,fields["vol.T"]],timeIndex:0});
+    assert($("flow-modes").hidden,"欄位不足應只顯示曲線");
+    app.clearResults();
+    app.eval("model.wires.pop()");
+    app.showResults(raw);
+    assert($("flow-modes").hidden,"改線後不可顯示原始示意圖");
+    app.loadSystem1();
+  });
   let failures = 0;
   for (const [name, run] of tests) {
     try { await run(); output.textContent += `PASS ${name}\n`; }

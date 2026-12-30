@@ -1,0 +1,71 @@
+#plotting.flow-open { overflow:auto; min-width:0 }
+#plotting.flow-open :is(#plot-empty,#plot-area) { display:none }
+#plotting .panel-heading:has(#flow-modes:not([hidden])) {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap
+}
+#flow-modes { display:flex; border-radius:8px; background:#edf2f7; padding:3px }
+#flow-modes button, .flow-timebar button {
+  border:0; font:inherit; font-size:13px; font-weight:600; cursor:pointer;
+  padding:7px 13px; background:none; color:#51647b; border-radius:6px
+}
+#flow-modes [aria-pressed=true] { background:white; color:#075bad; box-shadow:0 1px 4px #27405d26 }
+#flow-replay { color:#233e58; font-size:13px; font-variant-numeric:tabular-nums; max-width:1260px; margin:14px auto 0; container-type:inline-size }
+.flow-meta,.flow-timebar,.flow-ticks,.flow-key,.flow-scale { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.flow-meta { border-top:1px solid #e0e7ef; padding:12px 0 }
+.flow-scale { margin-left:auto; font-size:12px; gap:6px }
+.flow-scale i { width:86px; height:7px; border-radius:5px; background:linear-gradient(90deg,#1c78d5,#e45626) }
+#flow-state { border-radius:18px; padding:4px 10px; background:#edf1f5; color:#50647a; font-size:12px }
+#flow-state.active { color:#006e5e; background:#d8f6ed }
+.flow-scroll { border:1px solid #dee7ef; background:#f8fbfe; border-radius:10px; overflow:auto }
+.flow-scroll svg { display:block; width:100%; max-height:clamp(275px,calc(100dvh - 424px),550px) }
+.flow-scroll text { text-anchor:middle; font-size:17px; fill:#435f78; paint-order:stroke; stroke:#f8fbfe; stroke-width:6px; stroke-linejoin:round }
+.flow-scroll .flow-title { font-size:19px; font-weight:600; fill:#1b3c57 }
+.flow-scroll .flow-reading { font-size:21px; font-weight:650; fill:#133858 }
+.flow-scroll .flow-section { font-size:19px; font-weight:600; fill:#165685 }
+.flow-pipe { stroke:currentColor; fill:none; stroke-linejoin:round }
+.flow-line { stroke-width:7 }
+.flow-dots { stroke:#fff; stroke-width:2.5; stroke-dasharray:4 18; stroke-linecap:round; animation:flow-drift 1s linear infinite paused }
+.flow-arrow { stroke-width:4; stroke-linecap:round; fill:currentColor }
+.flow-pipe.reverse .flow-arrow { transform:rotate(180deg) }
+.flow-pipe.stopped .flow-line { stroke:#b4c1ce; stroke-width:4; stroke-dasharray:8 7 }
+.flow-pipe.stopped :is(.flow-arrow,.flow-dots) { display:none }
+#flow-rotor { animation:flow-spin 2s linear infinite paused }
+#flow-replay.running:not(.fan-off) #flow-rotor, #flow-replay.running .flow-dots { animation-play-state:running }
+#flow-rotor.reverse,.flow-pipe.reverse .flow-dots { animation-direction:reverse }
+@keyframes flow-spin { to { transform:rotate(360deg) } }
+@keyframes flow-drift { to { stroke-dashoffset:-44 } }
+@media (prefers-reduced-motion:reduce) {
+  .flow-dots { display:none }
+  #flow-rotor { animation:none }
+}
+.flow-key,.flow-ticks { color:#51677f; font-size:12px; gap:4px 16px; justify-content:center }
+.flow-key { margin:8px 0 16px }
+.flow-timebar #flow-play { background:#155eae; color:white; min-width:76px }
+.flow-timebar #flow-peak { margin-left:auto; background:#edf5ff; color:#165ca2 }
+.flow-timebar button:hover, #flow-modes button:hover { filter:brightness(.94) }
+.flow-timebar button:disabled { opacity:.5; cursor:default }
+#flow-clock { font-size:17px; font-weight:600 }
+.flow-speed { color:#546779 }
+.flow-scrub { position:relative; height:58px; margin:10px 7px 4px }
+.flow-scrub svg { width:100%; height:100%; display:block }
+#flow-seek { position:absolute; inset:0 -7px; width:calc(100% + 14px); height:100%; margin:0; cursor:ew-resize; appearance:none; background:transparent }
+#flow-seek::-webkit-slider-thumb { appearance:none; width:14px; height:14px; border:2px solid white; background:#174e81; border-radius:50% }
+#flow-seek::-moz-range-thumb { width:12px; height:12px; border:2px solid white; background:#174e81; border-radius:50% }
+.flow-ticks { justify-content:space-between }
+.flow-traces { color:#2767ab }
+.flow-traces span { color:#007867 }
+@media (max-height:760px) and (min-width:701px) {
+  #plotting.flow-open { padding:9px 12px }
+  #flow-replay { margin-top:6px }
+  .flow-meta { padding:6px 0 }
+  .flow-key { margin:5px 0 7px }
+  .flow-scrub { height:41px; margin:5px 7px 2px }
+  .flow-scroll svg { max-height:max(250px,calc(100dvh - 360px)) }
+}
+@container (max-width:624.99px) {
+  .flow-scroll svg { max-height:none }
+  .flow-scale { margin:0 }
+  .flow-key { justify-content:flex-start }
+  .flow-timebar { gap:6px }
+  .flow-timebar button { padding:7px }
+}
