@@ -17,6 +17,8 @@
 | CDL | System1 至 System6 | 1296000 – 1382400 |
 | SimpleHouse | SimpleHouse0 至 SimpleHouse6 | 0 – 1000000 |
 
+Boiler 和 CDL 的供水主線由左往右，回水管位於下方，旁通支路垂直對齊。Boiler.System7 左側是啟停狀態機。SimpleHouse 以天氣與牆體熱傳為主線，供暖迴路在下方，SimpleHouse6 的通風迴路在上方。
+
 載入後可修改元件屬性、增刪元件、拆線或重新配線。參數分頁可改公式、數值和說明。JSON 保存元件、連線及參數，先前只含教學範例識別碼的存檔會在開啟時轉為可編輯模型。匯出的 `.mo` 依目前畫布產生，需搭配 Buildings 14.0.0。這 21 個範例的模擬使用官方起始時間，為減少泵浦切換時的跨平台差異，Boiler.System2 和 System4 的容差收緊為 `1e-8`。CDL.System5、System6 及 SimpleHouse3、4、6 採用 `1e-9`，Boiler.System7 為 `1e-7`，其餘為 `1e-6`。結束時間可以調整，每次最長 1000000 秒。
 
 [23 個範例的初始化與原始結果比對](result-validation.md) · [先前 21 個範例的雙平台模擬比對](tutorial-simulation-report.md)

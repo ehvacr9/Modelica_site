@@ -2028,7 +2028,9 @@ function coolingLayout(sample) {
 function exampleLayout(sample) {
   if (sample.tutorial === "SpaceCooling.System3") return coolingLayout(sample);
   if (!sample.tutorial && sample.wires.every(w => w.route)) return sample;
-  return sample.tutorial ? WireRouter.prepareTutorial(sample,CircuitEngine.tutorialGraph(sample.tutorial)) : CircuitLayout.optimize(sample.components, sample.wires);
+  if (sample.tutorial) return CircuitLayout.tutorial(sample) ||
+    WireRouter.prepareTutorial(sample,CircuitEngine.tutorialGraph(sample.tutorial));
+  return CircuitLayout.optimize(sample.components, sample.wires);
 }
 
 function installModel(sample) {
@@ -3546,7 +3548,7 @@ $("load").addEventListener("change", async event => {
     if (file.size > 256000) throw new Error("檔案超過大小上限。");
     let candidate = JSON.parse(await file.text());
     if (candidate?.tutorial && !candidate.editable && candidate.components?.length === 0 && candidate.wires?.length === 0) {
-      const base = WireRouter.prepareTutorial(CircuitEngine.createTutorial(candidate.tutorial),CircuitEngine.tutorialGraph(candidate.tutorial));
+      const base = exampleLayout(CircuitEngine.createTutorial(candidate.tutorial));
       candidate = {...base,...candidate,components:base.components,wires:base.wires,editable:true};
     }
     if (candidate && Array.isArray(candidate.components)) {

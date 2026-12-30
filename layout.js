@@ -489,5 +489,91 @@ const CircuitLayout = (() => {
     }
     return best;
   }
-  return {arrange, optimize, metricsFor, viewportFor};
+  // Tutorial coordinates are columns, rows, clockwise rotation and optional
+  // vertical port offset. Keep shared equipment in the same lanes across lessons.
+  function tutorial(sample) {
+    const [family, name] = sample.tutorial.split(".");
+    const stage = Number(name.match(/\d+$/)?.[0]);
+    const house = family === "SimpleHouse", cdl = family === "CDL";
+    if (!house && !cdl && family !== "Boiler") return null;
+    const boiler = family === "Boiler";
+    const positions = house ? {
+      // Weather, wall conduction and solar gain.
+      weaDat:[0,4,90], weaBus:[1,4,270], TOut:[2,4],
+      walRes:[3,4], walCap:[Math.min(6,stage+3),4], gaiWin:[2,5], win:[3,5],
+      MediumAir:[0,3,0], MediumWater:[1,3,0], conRes:[5,3,0], zon:[6,2,180],
+      // Heating loop and thermostat.
+      heaWat:[5,6], rad:[6,6], pum:[5,7,90], bouWat:[4,7,90],
+      conHea:[3,6,270], conPum:[3,7,270], senTemZonAir:[4,3,90],
+      hysRad:[1,6], not1:[2,6], booRea:[3,6], booRea1:[3,7],
+      // Ventilation, fan and damper commands.
+      bouAir:[0,0,0], hexRec:[1,0,90], TFanIn:[2,0,270,-12],
+      fan:[3,0,270,-12], TFanOut:[4,0,270,-12], vavDam:[5,0,270,-12],
+      hysAir:[4,2,270], booRea2:[5,1,180], booRea3:[3,1,180]
+    } : {
+      // Room and envelope.
+      MediumA:[0,0,0], MediumW:[1,0,0], weaDat:[2,0,90], weaBus:[3,0],
+      TOut:[4,0,90], theCon:[5,0], vol:[8,0], heaCap:[7,-1,180],
+      timTab:[6,-2,180], preHea:[6,-1,0], temRoo:[7,1,0], senTOut:[4,1,90],
+      // Supply runs left to right. Return and bypass taps line up underneath.
+      boi:[0,3], pumBoi:[1,3], spl1:[2,3], spl:[3,3], valRad:[4,3],
+      mix:[5,3], pumRad:[6,3], temSup:[7,3], rad:[8,3],
+      preSou:[-1,5,90], temRet:[1,5,90], valBoi:[2,5,90], mix2:[3,5,90],
+      spl4:[4,5,90], spl2:[5,5,90], sou:[5,3,90], sin:[9,3,270],
+      // Open-loop inputs and setpoints.
+      const:[3,6,270], conBoi:[1,4,180], const1:[0,4,180],
+      y1:[6,4,180], y2:[2,6,0], y3:[0,4,180], y4:[4,2,180], y5:[1,4,180],
+      TSetBoiRet:[0,6,90], conPIDBoi:[1,6], conPIDRad:[4,2,0],
+      TSetSup:[5,2,180], TSupMin:[5,1,180], TSupMax:[6,2,180], TRooMin:[6,1,270],
+      // CDL controllers.
+      conBoiRet:[2,6,180], conRadSup:[4,2,0], conSysSta:[3,1,90],
+      conEquSta:[0,1,180], boiSigCon:[0,4,180], boiPumCon:[1,4,180], radPumCon:[6,4,180],
+      // Boiler pump enable and firing sequence.
+      hysPum:[6,1,90], not1:[5,1,90], booToReaRad:[6,4,180],
+      hysTOut:[3,1,90], not2:[2,1,90], and1:[2,2,90],
+      hysTBoi:[0,1], not3:[1,1], and2:[1,2,90],
+      booToReaRad1:[1,4,180], booToReaRad2:[0,4,180]
+    };
+    if (boiler && stage < 3) Object.assign(positions,{MediumA:[4,-1,0], MediumW:[4,1,0]});
+    if (boiler && stage >= 5) Object.assign(positions,{
+      hysPum:[5,-1,90], not1:[4,-1,90]
+    });
+    if (boiler && stage === 7) Object.assign(positions,{
+      MediumA:[2,-1,0], MediumW:[3,-1,0], stateGraphRoot:[-4,-1,0],
+      alternative:[-2,1,90], pumpsOn:[-2,0,270],
+      T4:[-1,0,180], allOff:[0,0,0], T1:[0,2,0], T2:[-3,2,90], boilerOn:[-4,2,90], T3:[-4,1,270],
+      lessThreshold:[2,1,90], lessThreshold1:[2,2,90], and3:[1,1,90],
+      greThrTRoo:[1,-2,90], greThrTROut:[1,-1,90], or1:[-1,-1,270],
+      lessThreshold2:[-3,0,0], greThrBoi:[-4,3,90], not1:[1,0,90]
+    });
+    if (sample.components.some(p=>!Object.hasOwn(positions,p.id))) return null;
+    const column = 192, rowHeight = 168;
+    const parts = sample.components.map(part => {
+      const [col,row,rotation=270,offset=0] = positions[part.id];
+      return {...part, x:col*column, y:row*rowHeight+offset, rotation};
+    });
+    const wires = sample.wires.map(w => ({...w}));
+    // Anchor thermal branches on the horizontal conductor rather than
+    // running a bundle of parallel lines into a single port.
+    const [source, target, taps] = house
+      ? ["walRes", "walCap", {win:4.25, conRes:5, rad:5.5}]
+      : ["theCon", "vol", {preHea:6, heaCap:7, temRoo:7, rad:7.5}];
+    const parent = wires.findIndex(w => w.from.id === source && w.to.id === target);
+    if (parent >= 0) {
+      const {from,to} = wires[parent];
+      const start = WireRouter.port(parts.find(p => p.id === source),from.port);
+      const end = WireRouter.port(parts.find(p => p.id === target),to.port);
+      for (const w of wires.slice(parent+1)) {
+        if (w.to.id !== target || !Object.hasOwn(taps,w.from.id)) continue;
+        const x = taps[w.from.id]*column + 60;
+        w.branch = {parent, fraction:(x-start.x)/(end.x-start.x)};
+      }
+    }
+    const router = WireRouter.create(parts,wires,{separate:true});
+    for (const [i,w] of wires.entries()) w.route = router.route(i);
+    if (wires.some(w => !w.route)) return null;
+    return {...sample, components:parts, wires};
+  }
+
+  return {arrange, optimize, metricsFor, viewportFor, tutorial};
 })();

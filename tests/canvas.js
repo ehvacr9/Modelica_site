@@ -258,6 +258,39 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
+  test("the 20 heating and house layouts align equipment and preserve model equations", () => {
+    const engine = app.eval("CircuitEngine");
+    const layout = app.eval("CircuitLayout");
+    let count = 0;
+    for (const key of engine.tutorials.keys()) {
+      if (key.startsWith("SpaceCooling.")) continue;
+      const sample = engine.createTutorial(key);
+      const model = layout.tutorial(sample);
+      assert(model && engine.generate(model,true) === engine.generate(sample,true),key+" 改變模型方程式");
+      const parts = new Map(model.components.map(p => [p.id,p]));
+      function row(...ids) {
+        const group = ids.map(id => parts.get(id)).filter(Boolean);
+        assert(group.every((p,i) => !i || (p.y === group[0].y && p.x > group[i-1].x)),
+          key+" 主線排列錯誤 "+ids.join(" → "));
+      }
+      if (key.startsWith("SimpleHouse.")) {
+        row("weaDat","weaBus","TOut","walRes","walCap");
+        row("TFanIn","fan","TFanOut","vavDam");
+        row("heaWat","rad");
+      } else {
+        row("weaDat","weaBus","TOut","theCon","vol");
+        row("boi","pumBoi","spl1","spl","valRad","mix","pumRad","temSup","rad");
+        row("temRet","valBoi","mix2","spl4","spl2");
+        for (const [a,b] of [["spl1","valBoi"],["spl","mix2"],["valRad","spl4"],["mix","spl2"]]) {
+          if (parts.has(a)) assert(parts.get(a).x === parts.get(b).x && parts.get(a).y < parts.get(b).y,
+            key+" 旁通管未對齊 "+a+" → "+b);
+        }
+      }
+      count++;
+    }
+    assert(count === 20,"應檢查 20 個供暖及住宅範例");
+  });
+
   test("loads every official tutorial with its diagram, experiment and parameters", () => {
     const confirm = app.confirm;
     app.confirm = () => true;
