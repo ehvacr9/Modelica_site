@@ -27,7 +27,7 @@
 
 ClosedLoop 的 `chiPla` 是官方 Guideline 36 冰水機房子模型，內部使用固定的 Buildings.Media.Water。畫布可編輯盤管、二通閥、混風、送風溫控、整數請求及延遲控制。預設為 70% 回風與 30% 外氣，送風設定為 18 °C。兩個溫差判斷共用 `requestDelay`，預設 120 秒。
 
-**ClosedLoop 模擬限制**　Buildings 14.0.0 的官方原型與畫布匯出模型均通過 OpenModelica 1.27.1 的 `checkModel`（各 11,121 條方程式與 11,121 個變數）。編譯模擬程式時，機房控制器內的事件迴路觸發非線性 `when` 方程式限制，目前可編輯及匯出，無法產生完整模擬結果。
+**ClosedLoop 模擬**　網站執行及匯出 .mo 時會加入[事件迴路相容模型](guideline36.md)，避開 OpenModelica 編譯非線性 `when` 方程式的限制。官方 Buildings 14.0.0 保持原樣。三天模擬較耗時，網頁版僅輸出主要訊號。
 
 DiscreteTimeControl 與連續版共用冰水設備。離散控制器每隔 `controlPeriod`（預設 120 秒）取樣，依控制偏差上調或下調輸出。可比較兩個版本的 `triAndRes.y` 與送風溫度。
 

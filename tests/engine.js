@@ -1,6 +1,22 @@
 "use strict";
 
 const tests = [];
+test("ClosedLoop export contains the same event blocks as the web run", async () => {
+  const data = CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop");
+  data.parameters.requestDelay = "90[s]";
+  const desktop = await CircuitEngine.executableModel(data);
+  const web = await CircuitEngine.executableModel(data, true);
+  const name = "model StudioChillerPlantGuideline36ClosedLoop\n";
+  assert(desktop.startsWith(name) && web.includes(name), "模型名稱錯誤");
+  const definitions = web.slice(0, web.indexOf(name));
+  assert(definitions.includes("model Studio2 ") && desktop.startsWith(name + definitions), "匯出缺少相容類別");
+  for (const code of [desktop,web]) {
+    assert(code.includes("Studio2 chiPla(") && code.includes("requestDelay=90"), "相容模型遺失機房或自訂參數");
+    assert(code.includes("pre(held)") && code.includes("edge(timeout)"), "缺少事件狀態");
+  }
+  const other = CircuitEngine.createTutorial("Boiler.System1");
+  assert(await CircuitEngine.executableModel(other) === CircuitEngine.generate(other), "不應影響其他範例");
+});
 test("Guideline 36 preserves closed-loop equipment, request types and settings", () => {
   const data = CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop");
   const code = CircuitEngine.generate(data,true);

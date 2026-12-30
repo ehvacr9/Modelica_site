@@ -581,6 +581,26 @@ const CircuitEngine = (() => {
     VGrid:"480[V]",VDC:"480[V]",PVArea:"(200000/800/0.12)[m^2]",batteryEnergy:"2000[kWh]"
   },0,604800);
   const closedLoop = "ChillerPlant.Guideline36.ClosedLoop";
+  const controllerUrl = typeof document !== "undefined" && document.currentScript ?
+    new URL("./guideline36.mo?v=1", document.currentScript.src) : "./guideline36.mo";
+  const plantClass = "Buildings.Examples.ChillerPlant.Guideline36.BaseClasses.Guideline36";
+  // Include top-level component outputs and plant commands without writing every
+  // internal controller signal at each 30-second scheduling event.
+  const plantFilter = "time|[^.]+[.][^.]+|chiPla[.]chiPlaCon[.](y.*|TChiWatSupSet.*|dpChiWatSet.*)|chiPla[.](chiWatSupTem|chiWatRetTem)[.]T";
+
+  async function executableModel(data, simulation = false, signal) {
+    const code = generate(data, simulation);
+    if (data.tutorial !== closedLoop || !code.includes(plantClass)) return code;
+    const response = await fetch(controllerUrl, {signal});
+    if (!response.ok) throw new Error("無法載入 Guideline 36 相容模型。");
+    const definitions = await response.text();
+    if (!definitions.trimEnd().endsWith("end Studio2;")) throw new Error("Guideline 36 相容模型不完整。");
+    const model = code.replaceAll(plantClass, "Studio2");
+    // OMC accepts multiple classes in loadString. OMEdit expects a single
+    // top-level class in a .mo file, so keep the dependencies inside it.
+    if (simulation) return definitions + "\n" + model;
+    return model.replace("\n", () => "\n" + definitions + "\n");
+  }
   tutorial(closedLoop,"Guideline 36 冰水機房閉迴路控制",{
     TRet:"301.15[K]",mAir_flow_nominal:"10[kg/s]",mWater_flow_nominal:"6[kg/s]",UA_nominal:"4748[W/K]",
     TSupSet:"18[degC]",requestDelay:"120[s]"
@@ -1273,7 +1293,10 @@ const CircuitEngine = (() => {
 
   async function runAttempt(data, status, allowDownloads, signal, fast) {
     signal?.throwIfAborted();
-    const code = generate(data, true);
+    const code = await executableModel(data, true, signal);
+    signal?.throwIfAborted();
+    const plant = data.tutorial === closedLoop;
+    const filter = plant ? `,variableFilter="${plantFilter}"` : "";
     const name = modelName(data);
     const spec = tutorials.get(data.tutorial);
     const needsBuildings = !!spec || data.components.some(part => part && types[part.type].className.startsWith("Buildings."));
@@ -1284,7 +1307,7 @@ const CircuitEngine = (() => {
     const loadBuildings = needsBuildings && !session?.buildings;
     if (loadBuildings) commands.push('installPackage(Buildings, "14.0.0")', "loadModel(Buildings)");
     commands.push(`loadString(${JSON.stringify(code)})`,
-      `simulate(${name}, ${spec ? "startTime=" + spec.startTime + ", " : ""}stopTime=${data.stopTime}, numberOfIntervals=${intervals}, tolerance=${spec?.tolerance ?? tolerance}, method="dassl", outputFormat="csv")`);
+      `simulate(${name}, ${spec ? "startTime=" + spec.startTime + ", " : ""}stopTime=${data.stopTime}, numberOfIntervals=${intervals}, tolerance=${spec?.tolerance ?? tolerance}, method="dassl", outputFormat="csv"${filter})`);
     const stages = [...(session ? [] : ["載入 Modelica 函式庫"]),
       ...(loadBuildings ? ["準備 Buildings 函式庫", "載入 Buildings 函式庫"] : []),
       "載入模型", "編譯與執行模擬"];
@@ -1322,7 +1345,8 @@ const CircuitEngine = (() => {
         abort = () => reject(new DOMException("模擬已中斷。", "AbortError"));
         signal?.addEventListener("abort", abort, {once: true});
         if (signal?.aborted) { abort(); return; }
-        timer = setTimeout(() => reject(new Error(`OpenModelica 執行逾時（600 秒）。最後階段：${currentStage}。已停止運算，可重新執行。`)), 600000);
+        const seconds = plant ? 21600 : 600;
+        timer = setTimeout(() => reject(new Error(`OpenModelica 執行逾時（${seconds} 秒）。最後階段：${currentStage}。已停止運算，可重新執行。`)), seconds * 1000);
         initTimer = setTimeout(() => reject(new Error(`OpenModelica 初始化逾時（180 秒）。最後階段：${currentStage}。已停止運算；請檢查瀏覽器記憶體與本機資源包後重試。`)), 180000);
         worker.onerror = event => reject(new Error(`OpenModelica 載入失敗：${event.message || "請檢查網路連線及編譯器資源。"}`));
         worker.onmessageerror = () => reject(new Error("OpenModelica 回傳資料無法讀取。"));
@@ -1386,6 +1410,8 @@ const CircuitEngine = (() => {
       });
       signal?.throwIfAborted();
       const result = parseCsv(response);
+      if (plant && result.columns[result.timeIndex].at(-1) !== Number(data.stopTime))
+        throw new Error("ClosedLoop 未執行至指定終點，請查看模擬紀錄。");
       if (diagnostics.length) Object.defineProperty(result, "diagnostics", {value:diagnostics.join("\n")});
       Object.defineProperty(result, "rawCsv", {value:response});
       report("OpenModelica 模擬完成（使用已下載資源包）", 100);
@@ -1408,7 +1434,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

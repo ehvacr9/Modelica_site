@@ -156,7 +156,7 @@ const TutorialView = (() => {
         $("tutorial-heading").textContent = spec.key;
         $("tutorial-summary").textContent = spec.title + " · " + spec.startTime + " – " + spec.stopTime + " 秒";
         if (spec.key==="ChillerPlant.Guideline36.ClosedLoop")
-          $("tutorial-summary").textContent += " · 可編輯與匯出。目前 OpenModelica 無法編譯機房控制器的事件迴路。";
+          $("tutorial-summary").textContent += " · 執行及匯出時使用事件迴路相容模型。三天模擬較耗時，網頁版僅輸出主要訊號。";
         $("tutorial-link").textContent = path(spec.key) + " ↗";
         $("tutorial-link").href = "https://build.openmodelica.org/Documentation/" + path(spec.key) + ".html";
         $("tutorial-preview").replaceChildren(draw(spec.key));

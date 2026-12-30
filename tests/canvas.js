@@ -330,8 +330,8 @@ document.getElementById("app").addEventListener("load", async event => {
         checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");
         if (key==="ChillerPlant.Guideline36.ClosedLoop") {
-          assert($("tutorial-summary").textContent.includes("事件迴路") && app.variableQuantity("supAirTem.T").unit==="K",
-            "機房控制器限制或送風溫度單位遺漏");
+          assert($("tutorial-summary").textContent.includes("事件迴路相容模型") && app.variableQuantity("supAirTem.T").unit==="K",
+            "機房控制器相容說明或送風溫度單位遺漏");
           assert(doc.querySelectorAll(".wire-domain-integer").length>0,"缺少整數請求線");
         } else if (key==="ChillerPlant.DataCenter.Renewables") {
           assert(app.variableQuantity("bat.SOC").unit==="1" && app.variableQuantity("dataCenterContinuousTimeControl.PAC").unit==="W",

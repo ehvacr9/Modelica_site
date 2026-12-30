@@ -3648,12 +3648,13 @@ $("export-model").addEventListener("click", () => {
 });
 $("cancel-export").addEventListener("click", () => $("export-dialog").close());
 $("export-dialog").addEventListener("keydown", event => event.stopPropagation());
-$("confirm-export").addEventListener("click", () => {
+$("confirm-export").addEventListener("click", async () => {
   try {
     if ($("export-format").value === "json") {
       downloadFile(JSON.stringify(model, null, 2), "application/json", "circuit.json");
     } else if ($("export-format").value === "mo") {
-      const code = CircuitEngine.generate(model);
+      const code = model.tutorial === "ChillerPlant.Guideline36.ClosedLoop"
+        ? await CircuitEngine.executableModel(model) : CircuitEngine.generate(model);
       const name = /^model ([A-Za-z][A-Za-z0-9_]*)\n/.exec(code);
       if (!name) throw new Error("產生的模型缺少有效名稱。");
       downloadFile(code, "text/plain;charset=utf-8", `${name[1]}.mo`);
