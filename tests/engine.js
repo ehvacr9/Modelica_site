@@ -478,6 +478,77 @@ test("resolves pump eligibility separately for each circuit and excludes preset 
       "不同介質、初始條件及預配置泵浦不得共用最佳化設定");
   }
 });
+test("scales only paired branch resistances and the validated recovery ports", () => {
+  for (const key of CircuitEngine.tutorials.keys()) {
+    const data = CircuitEngine.createTutorial(key);
+    for (const simulation of [false,true]) {
+      const code = CircuitEngine.generate(data, simulation);
+      const scaled = code.match(/res[123]\(m_flow\(nominal=/g) || [];
+      const hydronic = /^(Boiler\.System[3-7]|CDL\.System[1-6])$/.test(key);
+      assert(scaled.length === (hydronic ? 16 : 0), key + " 支路尺度數量有誤");
+      if (hydronic) {
+        for (const q of ["mBoi_flow_nominal","mRadVal_flow_nominal"])
+          assert(code.split("nominal=if abs("+q+") > Modelica.Constants.eps then abs("+q+") else 1").length === 9,
+            key + " 應保留額定流率的絕對值及零值保護");
+        assert(!code.split("\n").some(line => /Junction (mix|spl2)\(/.test(line) && line.includes("res3(")),
+          key + " 流量差支路不應改寫");
+      }
+      const recovery = code.match(/extends Buildings\.Fluid\.HeatExchangers\.ConstantEffectiveness\(([\s\S]+?)end Studio/);
+      if (recovery) assert((recovery[1].match(/Xi_outflow/g) || []).length ===
+        (key === "SimpleHouse.SimpleHouse6" ? 4 : 2), key + " 熱回收器空氣組成尺度有誤");
+    }
+  }
+});
+test("rechecks branch topology, parameter identity and water medium after edits", () => {
+  const data = CircuitEngine.createTutorial("Boiler.System3");
+  const count = () => (CircuitEngine.generate(data).match(/res[123]\(m_flow\(nominal=/g) || []).length;
+  const spl = data.components.find(p=>p.id==="spl");
+  const wire = data.wires.find(w=>w.to.id===spl.id && w.to.port==="pin0");
+  const index = data.wires.indexOf(wire);
+  data.wires.splice(index,1);
+  assert(count() === 14, "拆線後兩端均需移除尺度");
+  data.wires.splice(index,0,{from:wire.to,to:wire.from});
+  assert(count() === 16, "反向接回應恢復尺度");
+  data.components.push({...data.components.find(p=>p.id==="preSou"),id:"extra"});
+  data.wires.push({from:{id:spl.id,port:"pin0"},to:{id:"extra",port:"p"}});
+  assert(count() === 14, "多端連線不可當成兩端共用流率");
+  data.wires.pop();
+  data.components.pop();
+  data.parameters.sameValue = spl.flow1;
+  spl.flow1 = "sameValue";
+  assert(count() === 14, "數值相同的不同參數不可合併");
+  spl.flow1 = "mBoi_flow_nominal";
+  for (const w of data.wires) for (const end of [w.from,w.to]) if (end.id === spl.id) end.id="renamed";
+  spl.id = "renamed";
+  assert(count() === 16, "元件名稱不應影響尺度");
+  data.components.find(p=>p.type==="waterMedium").mediumClass=CircuitEngine.waterMediumClasses[1];
+  assert(count() === 0, "變密度水沿用原本尺度");
+});
+test("retains original recovery scales after changing air composition or fan topology", () => {
+  const data = CircuitEngine.createTutorial("SimpleHouse.SimpleHouse6");
+  const air = data.components.find(p=>p.type==="medium");
+  const count = () => (CircuitEngine.generate(data).match(/Xi_outflow/g) || []).length;
+  air.xWater = 0.02;
+  assert(count() === 2, "自訂含濕量不套用額外尺度");
+  air.xWater = 0.01;
+  const wire = data.wires.find(w=>w.from.id==="TFanIn" && w.to.id==="fan");
+  const index = data.wires.indexOf(wire);
+  data.wires.splice(index,1);
+  assert(count() === 2, "斷開風機時恢復原尺度");
+  data.wires.splice(index,0,wire);
+  assert(count() === 4, "重新連線後套用額外尺度");
+  const hx = data.components.find(p=>p.type==="heatRecovery");
+  data.components.push({...hx,id:"spare",medium1Id:air.id,medium2Id:air.id});
+  for (const components of [data.components,data.components.slice().reverse()]) {
+    const code = CircuitEngine.generate({...data,components});
+    for (const id of [hx.id,"spare"]) {
+      const name = code.split(" " + id + "(")[0].trim().split(/\s+/).pop();
+      const body = code.split("model " + name + "\n")[1].split("end " + name + ";")[0];
+      assert(body.split("Xi_outflow").length - 1 === (id === hx.id ? 4 : 2),
+        "同一模型的其他熱回收器不可共用額外尺度");
+    }
+  }
+});
 test("keeps boiler guesses and boundary scales consistent in simulations and exports", () => {
   const affected = new Set();
   for (const key of CircuitEngine.tutorials.keys()) {

@@ -39,7 +39,7 @@ Boiler 和 CDL 的供水主線由左往右，回水管位於下方，旁通支�
 
 ### 與桌面版 OpenModelica 比對
 
-[23 例別名衝突逐組複核](alias-review.md) 整理各組的改善建議、隔離試驗與完整 CSV 比對結果。
+[支路流率與熱回收器尺度驗證](scale-validation.md) 列出 23 例正式修改前後的警告數及原始 CSV 比對結果。[先前的隔離試驗](alias-review.md) 記錄選擇兩項方案的原因。
 
 [23 例別名診斷明細](alias-analysis.html) 可依範例或變數查詢兩平台的候選式和選用來源。[動態泵浦驗證紀錄](pump-validation.md) 列出本次輸出比對與逆流試驗。[先前的初始化試驗](initialization-validation.md) 保留鍋爐、空氣邊界及散熱器等項目的比對結果。
 

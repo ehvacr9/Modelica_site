@@ -1,6 +1,6 @@
-# 23 個教學範例的別名衝突逐組複核
+# 23 個教學範例的別名衝突逐組複核（優化前）
 
-以 `42c5fa5` 為基準。查詢[逐組明細](alias-analysis.html)可看到每列的代表變數、編譯器選用來源、全部候選式和處理建議。以下試驗只使用模型副本，網站產生的模型與 Buildings 14.0.0 均維持原樣。
+以下是以 `42c5fa5` 為基準的隔離試驗。兩項通過的方案已納入網站，詳見[正式版驗證](scale-validation.md)與[目前逐組明細](alias-analysis.html)。[優化前的完整候選式與建議](https://github.com/ehvacr9/Modelica_site/blob/9de38db/alias-analysis.html)保留在當時的版本中。
 
 **建議只採用兩項調整。** 限定八對支路及 SimpleHouse6 熱回收器後，兩平台各減少 98 組求解尺度衝突。12 例共 24 份試驗 CSV 都與各自平台的基準逐位元組相同。初始值衝突不變。
 

@@ -653,7 +653,7 @@ const CircuitEngine = (() => {
 
   // Buildings 14.0.0. Set only guesses and scales on inherited variables.
   // In Buildings.Media.Air the mass fractions are water and dry air, in that order.
-  // Keep the heat recovery a1/b2 defaults: in System2 these ports set the
+  // Normally keep the heat recovery a1/b2 defaults: in System2 these ports set the
   // nominal of the coil and room humidity states and affect DASSL step sizes.
   const portScales = ports => ports.map(port => `port_${port}(Xi_outflow(each nominal=0.01))`);
   const airScales = ports => ports.map(port => `state_${port}_inflow(X(nominal={0.01, 1}))`);
@@ -684,7 +684,67 @@ const CircuitEngine = (() => {
       "heaCooHum_u(heatPort(T(start=Medium2.T_default)))", "preHea(port(T(start=Medium2.T_default)))"]
   };
 
-  function derivedClasses(data, lines, bindings) {
+  // Only two-terminal nets have an unambiguous partner. Rebuild from the
+  // current graph on each export, including after editing or reconnecting.
+  function selectiveScales(data, bindings, findNet) {
+    const parts = new Map(data.components.map(p => [p.id, p]));
+    const nets = new Map(), scales = new Map();
+    for (const wire of data.wires) {
+      for (const end of [wire.from, wire.to]) {
+        const key = end.id + "." + end.port, net = findNet(key);
+        if (!nets.has(net)) nets.set(net, new Map());
+        nets.get(net).set(key, {part:parts.get(end.id), port:end.port});
+      }
+    }
+    function branch({part, port}) {
+      if (part?.type !== "junction" && part?.type !== "threeWay") return;
+      const index = types[part.type].ports.indexOf(port) + 1;
+      if (index < 1 || index > 3 || (part.type === "threeWay" && index === 2)) return;
+      const medium = parts.get(bindings.get(part.id)?.mediumId);
+      if (!medium || (medium.mediumClass ?? waterMediumClasses[0]) !== "Buildings.Media.Water") return;
+      const flow = part.type === "junction" ? part["flow" + index] : part.m_flow_nominal;
+      if (typeof flow !== "string") return;
+      // The tutorial importer also represents a signed parameter as (q)*(-1).
+      // Never fold a difference of two flows or equate matching numeric values.
+      const match = /^-?([A-Za-z]\w*)$|^\(([A-Za-z]\w*)\)\*\(-?1\)$/.exec(flow.trim());
+      const q = match && (match[1] || match[2]);
+      if (q && Object.hasOwn(data.parameters || {}, q)) return {part, index, medium, q};
+    }
+    for (const net of nets.values()) {
+      if (net.size !== 2) continue;
+      const [a,b] = [...net.values()].map(branch);
+      if (!a || !b || a.part === b.part || a.medium !== b.medium || a.q !== b.q) continue;
+      // Tested paths are junction 1–2 / 3–3 and junction–valve 2–1 / 3–3.
+      if (a.part.type !== "junction" && b.part.type !== "junction") continue;
+      if (a.index + b.index !== 3 && !(a.index === 3 && b.index === 3)) continue;
+      for (const {part,index,q} of [a,b]) {
+        if (!scales.has(part)) scales.set(part, []);
+        scales.get(part)[index] = `res${index}(m_flow(nominal=if abs(${q}) > Modelica.Constants.eps then abs(${q}) else 1))`;
+      }
+    }
+    function peer(part, port, type, peerPort) {
+      const key = part.id + "." + port, net = nets.get(findNet(key));
+      if (net?.size !== 2) return;
+      for (const [other,end] of net)
+        if (other !== key && end.part?.type === type && end.port === peerPort) return end.part;
+    }
+    function scaleRecovery(part) {
+      if (data.tutorial !== "SimpleHouse.SimpleHouse6" || part.type !== "heatRecovery") return false;
+      const {medium1Id,medium2Id} = bindings.get(part.id);
+      const air = parts.get(medium1Id);
+      const boundary = peer(part,"fluid1","airBoundary","pin0");
+      const sensor = peer(part,"fluid2","temperatureSensor","p");
+      const room = peer(part,"p","mixingVolume","fluid1");
+      return medium1Id === medium2Id && air?.xWater === 0.01 &&
+        air.pDefault === 101325 && air.tDefault === 293.15 &&
+        !!room && room.mFlow === part.value && part.value === part.secondAirFlow &&
+        !!boundary && boundary === peer(part,"n","airBoundary","pin1") &&
+        !!sensor && !!peer(sensor,"n","pressureFan","pin0");
+    }
+    return {scales, scaleRecovery};
+  }
+
+  function derivedClasses(data, lines, bindings, scaleRecovery) {
     const names = new Set([...data.components.map(part => part?.id), ...Object.keys(data.parameters || {})]);
     const classes = new Map(), instances = new Map();
     for (const part of data.components) {
@@ -698,19 +758,22 @@ const CircuitEngine = (() => {
             part.startTemperature !== undefined || part.startPressure !== undefined ||
             part.allowFlowReversal === false) continue;
       }
-      if (classes.has(type)) {
-        instances.set(part, classes.get(type));
+      const fullAir = scaleRecovery(part);
+      const variant = fullAir ? "heatRecoveryFullAir" : type;
+      if (classes.has(variant)) {
+        instances.set(part, classes.get(variant));
         continue;
       }
       const base = types[type].className;
       let name = "Studio" + base.split(".").pop();
       while (names.has(name)) name += "_";
       names.add(name);
-      classes.set(type, name);
+      classes.set(variant, name);
       instances.set(part, name);
       lines.push(`  model ${name}`);
       if (type === "radiator") lines.push("    parameter Modelica.Units.SI.Temperature studioConStart=288.15, studioRadStart=288.15;");
-      lines.push(`    extends ${base}(\n      ${aliasModifiers[type].join(",\n      ")});`, `  end ${name};`);
+      const mods = fullAir ? [...portScales(["a1","b2"]), ...aliasModifiers[type]] : aliasModifiers[type];
+      lines.push(`    extends ${base}(\n      ${mods.join(",\n      ")});`, `  end ${name};`);
     }
     return instances;
   }
@@ -773,7 +836,8 @@ const CircuitEngine = (() => {
     const lines = [`model ${name}`];
     const expressions = expressionContext(data);
     const numeric = value => expressions.evaluate(value);
-    const classes = derivedClasses(data, lines, bindings);
+    const {scales, scaleRecovery} = selectiveScales(data, bindings, findNet);
+    const classes = derivedClasses(data, lines, bindings, scaleRecovery);
     const inRange = (value, min, max) => {
       const result = numeric(value);
       return result >= min && result <= max;
@@ -850,16 +914,16 @@ const CircuitEngine = (() => {
       if (part.type === "medium" || part.type === "waterMedium") continue;
       let modifier = "";
       if (Object.hasOwn(StudioParts.parts,part.type)) {
-        const starts = [];
+        const extra = scales.get(part)?.filter(Boolean) || [];
         for (const port of definition.ports) {
           if (definition.domains[port] !== "heat") continue;
           const start = roomStarts.get(findNet(part.id + "." + port));
           if (!start) continue;
           const connector = definition.connectors[port];
-          starts.push(part.type === "radiator" ?
+          extra.push(part.type === "radiator" ?
             "studio" + connector.slice(-3) + "Start=" + start : connector + "(T(start=" + start + "))");
         }
-        modifier = StudioParts.modifier(part.type, settings, binding, starts);
+        modifier = StudioParts.modifier(part.type, settings, binding, extra);
       }
       else if (part.type === "prescribedTemperature") {
         const start = roomStarts.get(findNet(part.id + ".p"));
