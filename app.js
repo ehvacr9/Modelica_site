@@ -1367,6 +1367,7 @@ const propertyHelp = {
   mSenFac:"mSenFac · 數值越大，房間溫度對熱量變化的反應越慢。",
   energyDynamics:"energyDynamics · 動態模式計算能量累積。穩態模式假設能量隨時平衡。",
   startTemperature:"T_start · 模擬開始時的溫度，留空沿用介質設定。",
+  allowFlowReversal:"allowFlowReversal · 選「是」允許流體從 port_b 流向 port_a。只有在確定不會逆流時才選「否」。",
   startPressure:"p_start · 模擬開始時的壓力，留空沿用介質設定。",
   nominalValuesDefineDefaultPressureCurve:"依額定流率與壓力建立風機的預設壓力曲線。",
   effectiveness:"eps · 實際熱交換量與理論最大值的比值，範圍為 0 到 1。",

@@ -112,6 +112,13 @@ const StudioParts = (() => {
     } else {
       if (type==="threeWay") mods.push("l={"+values("leak1","leak2")+"}");
       for (const [key,value] of settings) {
+        if (type==="waterPump") {
+          if (value===undefined || (key==="allowFlowReversal" && value)) continue;
+          if (key==="startTemperature" || key==="startPressure") {
+            mods.push((key==="startTemperature" ? "T_start=" : "p_start=")+value);
+            continue;
+          }
+        }
         if (key==="leak1" || key==="leak2") continue;
         mods.push(key==="fixedT" ? "T(fixed="+value+")" : key+"="+value);
       }

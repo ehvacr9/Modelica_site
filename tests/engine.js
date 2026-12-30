@@ -434,6 +434,50 @@ test("shares inherited volume defaults without shadowing user names", () => {
     code.includes("StudioMixingVolume__ StudioMixingVolume(") &&
     code.includes("StudioMixingVolume__ room2("), "衍生類別應共用並避開元件及參數名稱");
 });
+test("only default dynamic water pumps share the medium enthalpy guess", () => {
+  for (const [key,options] of Object.entries({...pumpScenarios, pressure:{startPressure:250000}})) {
+    const model = pumpScenario(options);
+    for (const simulate of [false,true]) {
+      const code = CircuitEngine.generate(model,simulate);
+      const optimized = key === "defaultWater";
+      assert(code.includes("StudioFlowControlled_m_flow pump(") === optimized, key);
+      for (const side of ["a","b"]) {
+        assert(code.includes("port_" + side + "(h_outflow(start=Medium.h_default))") === optimized,
+          key + " " + side);
+      }
+      if (options.startTemperature) assert(code.includes("T_start=" + options.startTemperature), key);
+      if (options.startPressure) assert(code.includes("p_start=" + options.startPressure), key);
+      if (options.reverse === false) assert(code.includes("allowFlowReversal=false"), key);
+    }
+  }
+  const model = pumpScenario({});
+  model.components[3].startTemperature = "initialT";
+  model.parameters = {initialT:303.15};
+  const code = CircuitEngine.generate(model,true);
+  assert(code.includes("T_start=initialT") && !code.includes("StudioFlowControlled_m_flow pump("),
+    "自訂初始溫度需保留原始比焓設定");
+  model.components[3].startTemperature = -1;
+  fails(() => CircuitEngine.generate(model));
+});
+test("resolves pump eligibility separately for each circuit and excludes preset pumps", () => {
+  const model = pumpScenario({});
+  model.components[1].mediumId = "MediumW";
+  model.components.push(
+    {id:"alternate",type:"waterMedium",mediumClass:CircuitEngine.waterMediumClasses[1]},
+    {id:"other",type:"waterPump",mediumId:"alternate"},
+    {id:"preset",type:"presetPump",mediumId:"MediumW"},
+    {id:"hot",type:"waterPump",mediumId:"MediumW",startTemperature:310},
+    {id:"second",type:"waterPump",mediumId:"MediumW"});
+  for (const order of [model.components,model.components.slice().reverse()]) {
+    const code = CircuitEngine.generate({...model,components:order});
+    assert(code.includes("StudioFlowControlled_m_flow pump(") &&
+      code.includes("StudioFlowControlled_m_flow second(") &&
+      code.includes("Buildings.Fluid.Movers.FlowControlled_m_flow other(") &&
+      code.includes("Buildings.Fluid.Movers.FlowControlled_m_flow hot(") &&
+      code.includes("Buildings.Fluid.Movers.Preconfigured.FlowControlled_m_flow preset("),
+      "不同介質、初始條件及預配置泵浦不得共用最佳化設定");
+  }
+});
 test("keeps boiler guesses and boundary scales consistent in simulations and exports", () => {
   const affected = new Set();
   for (const key of CircuitEngine.tutorials.keys()) {

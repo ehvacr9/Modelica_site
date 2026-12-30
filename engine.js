@@ -180,6 +180,8 @@ const CircuitEngine = (() => {
     ]
   };
   StudioParts.register(types, mediumFields, editableParameters);
+  editableParameters.waterPump.push(...fluidInitialization,
+    {field:"allowFlowReversal", label:"允許逆流", type:"boolean", default:true, group:"Dynamics"});
   editableParameters.temperatureSensor = [{field:"tau",label:"時間常數",type:"real",unit:"s",optional:true,min:0,max:1e9}];
   editableParameters.waterSink = [{field:"boundaryT",label:"邊界溫度",type:"real",unit:"K",optional:true,min:1e-9,max:1e4}];
   function parameterSetting(part, definition) {
@@ -672,6 +674,7 @@ const CircuitEngine = (() => {
       ])],
     mixingVolume: ["hOut_internal(nominal=Medium.h_default)"],
     airFan: ["heatPort(T(start=T_start))", "prePow(port(T(start=T_start)))"],
+    waterPump: ["a","b"].map(side => "port_" + side + "(h_outflow(start=Medium.h_default))"),
     outside: sourceScale,
     waterSource: sourceScale,
     waterSink: sourceScale,
@@ -681,22 +684,35 @@ const CircuitEngine = (() => {
       "heaCooHum_u(heatPort(T(start=Medium2.T_default)))", "preHea(port(T(start=Medium2.T_default)))"]
   };
 
-  function derivedClasses(data, lines) {
+  function derivedClasses(data, lines, bindings) {
     const names = new Set([...data.components.map(part => part?.id), ...Object.keys(data.parameters || {})]);
-    const classes = new Map();
+    const classes = new Map(), instances = new Map();
     for (const part of data.components) {
       const type = part?.type;
-      if (!Object.hasOwn(aliasModifiers, type) || classes.has(type)) continue;
+      if (!Object.hasOwn(aliasModifiers, type)) continue;
+      // Limit this guess to the tested FixedInitial configuration. Keep the
+      // library's state-dependent guess for other media or custom starts.
+      if (type === "waterPump") {
+        const medium = data.components.find(m => m.id === bindings.get(part.id).mediumId);
+        if ((medium.mediumClass ?? waterMediumClasses[0]) !== "Buildings.Media.Water" ||
+            part.startTemperature !== undefined || part.startPressure !== undefined ||
+            part.allowFlowReversal === false) continue;
+      }
+      if (classes.has(type)) {
+        instances.set(part, classes.get(type));
+        continue;
+      }
       const base = types[type].className;
       let name = "Studio" + base.split(".").pop();
       while (names.has(name)) name += "_";
       names.add(name);
       classes.set(type, name);
+      instances.set(part, name);
       lines.push(`  model ${name}`);
       if (type === "radiator") lines.push("    parameter Modelica.Units.SI.Temperature studioConStart=288.15, studioRadStart=288.15;");
       lines.push(`    extends ${base}(\n      ${aliasModifiers[type].join(",\n      ")});`, `  end ${name};`);
     }
-    return classes;
+    return instances;
   }
 
   function generate(data, simulation = false) {
@@ -757,7 +773,7 @@ const CircuitEngine = (() => {
     const lines = [`model ${name}`];
     const expressions = expressionContext(data);
     const numeric = value => expressions.evaluate(value);
-    const classes = derivedClasses(data, lines);
+    const classes = derivedClasses(data, lines, bindings);
     const inRange = (value, min, max) => {
       const result = numeric(value);
       return result >= min && result <= max;
@@ -907,7 +923,7 @@ const CircuitEngine = (() => {
       } else if (part.type === "waterSink") {
         modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId}${part.boundaryT === undefined ? "" : ", T="+part.boundaryT})`;
       }
-      lines.push(`  ${part.type==="stateGraphRoot" ? "inner " : ""}${classes.get(part.type) || definition.className} ${part.id}${modifier};`);
+      lines.push(`  ${part.type==="stateGraphRoot" ? "inner " : ""}${classes.get(part) || definition.className} ${part.id}${modifier};`);
     }
     lines.push("equation");
     for (const [index, wire] of data.wires.entries()) {
