@@ -39,6 +39,8 @@ Boiler 和 CDL 的供水主線由左往右，回水管位於下方，旁通支�
 
 ### 與桌面版 OpenModelica 比對
 
+[23 例別名衝突逐組複核](alias-review.md) 整理各組的改善建議、隔離試驗與完整 CSV 比對結果。
+
 [23 例別名診斷明細](alias-analysis.html) 可依範例或變數查詢兩平台的候選式和選用來源。[動態泵浦驗證紀錄](pump-validation.md) 列出本次輸出比對與逆流試驗。[先前的初始化試驗](initialization-validation.md) 保留鍋爐、空氣邊界及散熱器等項目的比對結果。
 
 定流量水泵（`Buildings.Fluid.Movers.FlowControlled_m_flow`）可在屬性面板設定初始溫度、初始壓力及是否允許逆流。使用 `Buildings.Media.Water`、初始溫度與壓力留空且允許逆流時，兩個端口的比焓猜值會沿用 `Medium.h_default`。改選變密度水、填入任一初始條件或停用逆流時，網站會改用函式庫原有的狀態計算。預設流量水泵（`Preconfigured.FlowControlled_m_flow`）一律沿用原設定。
