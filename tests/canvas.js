@@ -274,8 +274,18 @@ document.getElementById("app").addEventListener("load", async event => {
           for (const icon of Object.values(system3Icons))
             assert($("tutorial-preview").querySelector(".symbol ." + icon), "預覽缺少 " + icon);
         }
+        const previews = new Map([...$("tutorial-preview").querySelectorAll("g > title")].map(title =>
+          [title.textContent.split(" · ")[0], title.parentElement.querySelector(".symbol")]));
         $("load-tutorial").click();
         const data = app.eval("model");
+        const paths = svg => [...svg.querySelectorAll("path")].map(path => path.getAttribute("d")).join(" ");
+        for (const part of data.components) {
+          const icon = doc.querySelector(`[data-component-id="${part.id}"] .symbol`);
+          assert(icon && paths(icon) && !icon.querySelector("text,image"), key + " 缺少向量圖示 " + part.id);
+          if (["medium","waterMedium"].includes(part.type)) continue;
+          assert(previews.get(part.id) && paths(previews.get(part.id)) === paths(icon),
+            key + " 預覽與畫布圖示不一致 " + part.id);
+        }
         if (key === "SpaceCooling.System3") {
           for (const [id, icon] of Object.entries(system3Icons)) {
             const shape = doc.querySelector(`[data-component-id="${id}"] .symbol`);

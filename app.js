@@ -279,7 +279,11 @@ function symbol(type, rotation = 0) {
     outside: ["#e6e6e6", "#303030"],
     waterSink: ["#e6e6e6", "#303030"],
     waterSource: ["#aad5ff", "#000000"],
-    airFan: ["#aad5ff", "#000000"]
+    airFan: ["#aad5ff", "#000000"],
+    pressureFan: ["#aad5ff", "#000000"],
+    waterPump: ["#60caff", "#002d86"],
+    presetPump: ["#60caff", "#002d86"],
+    airBoundary: ["#777f8e", "#171f29"]
   };
   let gradientId;
   if (gradientColors[type]) {
@@ -326,7 +330,8 @@ function symbol(type, rotation = 0) {
       {d:"M 62 36 H 96",className:"icon-control-line"},
       {d:"M 54 51 V 6 A 6 6 0 0 1 66 6 V 51 C 76 58 71 72 60 72 S 44 58 54 51 Z",className:"icon-probe"},
       {d:"M 56 52 V 20 H 64 V 52 A 9 9 0 1 1 56 52 Z",className:"icon-terminal"},
-      {d:"M 41 12 H 50 M 45 20 H 50 M 41 28 H 50 M 72 13 V 29 M 82 13 L 72 22 L 82 29",className:"icon-probe-detail"}
+      {d:"M 41 12 H 50 M 45 20 H 50 M 41 28 H 50",className:"icon-probe-detail"},
+      {d:"M 72 13 V 29 M 82 13 L 72 22 L 82 29",className:"icon-probe-detail",pivot:"77 21"}
     ],
     subtract: [
       {d:roundedSquare,className:"icon-control"},
@@ -417,25 +422,19 @@ function symbol(type, rotation = 0) {
       {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
     ]
   };
-  if (!shapes[type] && Object.hasOwn(StudioParts.parts,type)) {
-    const def = StudioParts.parts[type];
-    const frame = document.createElementNS(ns,"rect");
-    for (const [k,v] of Object.entries({x:24,y:0,width:72,height:72,rx:8,
-      fill:def.medium==="water"?"#d8eefc":def.category==="狀態機"?"#ecdefa":def.category==="房間與熱傳"?"#ffebcf":"#e6f3f1"})) frame.setAttribute(k,v);
-    const mark = document.createElementNS(ns,"text");
-    mark.setAttribute("x",60); mark.setAttribute("y",41); mark.setAttribute("text-anchor","middle");
-    mark.setAttribute("font-size",14); mark.setAttribute("fill","#173c58"); mark.setAttribute("stroke","none");
-    mark.textContent = ({thermalResistor:"R",heatCapacitor:"C",gain:"× k",pid:"PI",andGate:"AND",
-      orGate:"OR",greater:">",less:"<",junction:"三通",waterProbe:"T 水",
-      heatInput:"Q",schedule:"時程",transition:"→",alternative:"分支",solarBus:"☀",damper:"風門"})[type] ||
-      def.name.replace(/^(開迴路|閉迴路|多項式|預設|定流量|比例|外部溫度)/,"").slice(0,4);
-    group.append(frame); svg.append(group,mark);
-    return svg;
-  }
-  for (const {d, className} of shapes[type]) {
+  // Instrument faces stay readable when the medium or signal reverses.
+  const chart = [hysteresis, booleanToReal].includes(shapes[type]);
+  for (const {d, className, upright, pivot} of shapes[type] || tutorialIcons[type]) {
     const path = document.createElementNS(ns, "path");
     path.setAttribute("d", d);
     path.setAttribute("class", className);
+    const reversedProbe = type === "heatProbe" && symbolRotation === 180 &&
+      className !== "icon-flow" && className !== "icon-control-line";
+    const instrument = type === "waterSink" && className === "icon-light-line";
+    if ((chart || reversedProbe || instrument || upright || pivot) && symbolRotation) {
+      const center = reversedProbe ? "60 36" : pivot || "60 36";
+      path.setAttribute("transform", `rotate(${-symbolRotation} ${center})`);
+    }
     if (gradientId && ["icon-dark", "icon-fan", "icon-control"].includes(className))
       path.style.fill = `url(#${gradientId})`;
     group.append(path);

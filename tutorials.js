@@ -12,21 +12,6 @@ const TutorialView = (() => {
   };
   const path = key => "Buildings.Examples.Tutorial." + key;
   const diagram = CircuitEngine.tutorialGraph;
-  const marks = {
-    ThermalResistor:"R", HeatCapacitor:"C", PrescribedHeatFlow:"Q", RadiatorEN442_2:"散熱器",
-    BoilerPolynomial:"鍋爐", Junction:"●", ThreeWayEqualPercentageLinear:"閥", TimeTable:"時間表",
-    HeaterCooler_u:"加熱器", Gain:"× k",
-    GreaterThreshold:">", LessThreshold:"<", Not:"NOT", And:"AND", Or:"OR",
-    TransitionWithSignal:"→", StepWithSignal:"步驟", InitialStepWithSignal:"初始", Exponential:"風門"
-  };
-  const icons = {MixingVolume:"mixingVolume", ThermalConductor:"thermalConductor",
-    PrescribedTemperature:"prescribedTemperature", FixedTemperature:"fixedTemperature",
-    FixedHeatFlow:"fixedHeatFlow", FlowControlled_m_flow:"airFan", FlowControlled_dp:"airFan",
-    ConstantEffectiveness:"heatRecovery", WetCoilEffectivenessNTU:"coolingCoil",
-    Outside:"outside", MassFlowSource_T:"waterSource", Boundary_pT:"waterSink",
-    ReaderTMY3:"weatherReader", Bus:"weatherBus", Constant:"realConstant",
-    TemperatureTwoPort:"temperatureSensor", TemperatureSensor:"heatProbe",
-    Hysteresis:"cdlHysteresis", BooleanToReal:"cdlBooleanToReal", Subtract:"subtract"};
   function svg(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
     for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
@@ -35,6 +20,7 @@ const TutorialView = (() => {
   }
   function draw(key) {
     const {nodes, edges} = diagram(key);
+    const types = new Map(CircuitEngine.createTutorial(key).components.map(part => [part.id,part.type]));
     const xs = nodes.map(n=>n[2]), ys = nodes.map(n=>n[3]);
     const root = svg("svg", {"class":"tutorial-diagram", "aria-label":key + " 連線圖"});
     // Official icons vary in size. Extend each line under its fixed-size tile
@@ -51,16 +37,12 @@ const TutorialView = (() => {
     const box = [Math.min(...xs)-20, Math.min(...ys)-20, Math.max(...xs)-Math.min(...xs)+40, Math.max(...ys)-Math.min(...ys)+40];
     root.setAttribute("viewBox",box.join(" "));
     for (const [id,type,x,y] of nodes) {
-      const short = type.split(".").pop();
       const g = svg("g",{transform:`translate(${x} ${y})`});
       g.append(svg("title",{},id + " · " + type), svg("rect",{x:-10,y:-9,width:20,height:18,rx:2}));
-      if (icons[short]) {
-        const icon = symbol(icons[short], defaultRotation(icons[short]));
-        for (const [k,v] of Object.entries({x:-10,y:-8,width:20,height:12})) icon.setAttribute(k,v);
-        g.append(icon);
-      } else {
-        g.append(svg("text",{y:-1,"font-size":4},marks[short] || short.slice(0,4)));
-      }
+      const component = types.get(id);
+      const icon = symbol(component, defaultRotation(component));
+      for (const [k,v] of Object.entries({x:-10,y:-8,width:20,height:12})) icon.setAttribute(k,v);
+      g.append(icon);
       const label = svg("text",{y:6.5,"font-size":3.6,"class":"tutorial-label"},id);
       if (id.length > 8) { label.setAttribute("textLength",18); label.setAttribute("lengthAdjust","spacingAndGlyphs"); }
       g.append(label);

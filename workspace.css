@@ -147,6 +147,28 @@
 .symbol .icon-switch, .symbol .icon-boolean { fill: none; stroke: #c100ae; stroke-width: 3; }
 .symbol .icon-sum-ring { fill: #f1f5ff; stroke: #00007f; stroke-width: 2; }
 .symbol .icon-minus { fill: none; stroke: #00007f; stroke-width: 4; }
+.symbol .icon-metal, .symbol .icon-shadow, .symbol .icon-blade { fill: #d4d8dd; stroke: #374452; stroke-width: 1.6; }
+.symbol .icon-shadow { fill: #929da9; }
+.symbol .icon-highlight { fill: none; stroke: #fff; stroke-width: 1.7; }
+.symbol .icon-resistance { fill: none; stroke: #394452; stroke-width: 3; }
+.symbol .icon-water-line { fill: none; stroke: #007fff; stroke-width: 8; stroke-linecap: butt; }
+.symbol .icon-pump-hub { fill: #0064c7; stroke: none; }
+.symbol .icon-radiator { fill: #953b31; stroke: #62251b; stroke-width: 1.5; }
+.symbol .icon-fin { fill: #ef7853; stroke: #913228; stroke-width: 1.5; }
+.symbol .icon-boiler-shell { fill: #303c49; stroke: #14202a; stroke-width: 1.5; }
+.symbol .icon-hot { fill: #f04a24; stroke: none; }
+.symbol .icon-hub { fill: #122b49; stroke: none; }
+.symbol .icon-valve, .symbol .icon-valve-dark { stroke: #172c45; stroke-width: 2; fill: #fff; }
+.symbol .icon-valve-dark { fill: #13395e; }
+.symbol .icon-solar { fill: #fff5a1; stroke: #a35b00; stroke-width: 2.5; }
+.symbol .icon-table { fill: #ffd788; stroke: #454956; stroke-width: 1.5; }
+.symbol .icon-logic { fill: #e1e5ea; stroke: #465468; stroke-width: 1.5; }
+.symbol .icon-gate { fill: #fff; stroke: #840976; stroke-width: 2.8; }
+.symbol .icon-state { fill: #f6f9ff; stroke: #254872; stroke-width: 2.5; }
+.symbol .icon-state-line { fill: none; stroke: #254872; stroke-width: 2.5; }
+.symbol .icon-state-rail { fill: #7288a5; stroke: #254872; stroke-width: 1.5; }
+.symbol .icon-state-dot, .symbol .icon-state-box, .symbol .icon-state-arrow { fill: #254872; stroke: none; }
+.symbol .icon-state-box { fill: #7899c5; stroke: #254872; stroke-width: 1.5; }
 .symbol .icon-pipe { fill: none; stroke: #0080ff; stroke-width: 4; }
 .symbol .icon-pipe-body { fill: #0080ff; stroke: #222; stroke-width: 1; }
 .symbol .icon-fan { fill: #0064c7; stroke: #222; stroke-width: 1.5; }
