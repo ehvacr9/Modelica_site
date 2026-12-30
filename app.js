@@ -86,7 +86,6 @@ let variableSort = null;
 const curvePalette = ["#607bf3", "#e36a4a", "#27977c", "#a05cc5", "#c48a22", "#397da8"];
 const variableColors = new Map();
 let replayTime = 0;
-let flowReplay = null;
 let replayFrame = null;
 let replayLastFrame = null;
 let moduleOperation = false;
@@ -128,8 +127,6 @@ function invalidate() {
 }
 
 function clearResults() {
-  flowReplay?.dispose();
-  flowReplay = null;
   pauseReplay();
   simulationResult = null;
   $("raw-results").disabled = $("raw-csv").disabled = $("compare-csv").disabled = $("desktop-compare").disabled = true;
@@ -190,7 +187,6 @@ function activateTab(tabId, choices) {
     $("model-settings").hidden = tabId === "tab-plotting";
     $("result-sidebar").hidden = tabId !== "tab-plotting";
     if (tabId !== "tab-plotting") pauseReplay();
-    else flowReplay?.sync();
   }
   if (choices === viewTabs) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
@@ -556,7 +552,6 @@ function wirePathData(geometry, route, index, firstSegment = 0) {
   return data;
 }
 
-let canvasRoutes;
 function drawWires() {
   const svg = $("wires");
   svg.replaceChildren();
@@ -572,7 +567,6 @@ function drawWires() {
     return route;
   });
   const geometry = WireRouter.crossings(model.wires, routes);
-  canvasRoutes = {routes, geometry};
   placeLabels(routes, geometry);
   const ns = "http://www.w3.org/2000/svg";
   const media = CircuitEngine.resolveMedia(model);
@@ -615,7 +609,6 @@ function drawWires() {
     const middle = WireRouter.snap((a.x + end.x) / 2);
     const route = points || [a, {x: middle, y: a.y}, {x: middle, y: end.y}, end];
     path.setAttribute("d", pathData(route, index));
-    path.dataset.wire = index;
     path.setAttribute("class", `wire wire-domain-${wireDomain(wire)}${points ? "" : " wire-unrouted"}`);
     const title = document.createElementNS(ns, "title");
     title.textContent = "拖曳線段調整位置；點擊後確認是否刪除連線";
@@ -787,7 +780,6 @@ function drawWires() {
       for (const className of ["wire-bridge-halo", "wire-bridge"]) {
         const bridge = document.createElementNS(ns, "path");
         bridge.setAttribute("d", data);
-        bridge.dataset.bridge = wireIndex;
         bridge.setAttribute("class", `${className} wire-domain-${wireDomain(model.wires[wireIndex])}`);
         svg.append(bridge);
       }
@@ -2264,7 +2256,6 @@ function drawPlot(result, times) {
 
 function showVariable(index, openPlotting = true) {
   if (!simulationResult) return;
-  if (openPlotting) flowReplay?.show(false);
   if (selectedVariables.has(index)) selectedVariables.delete(index);
   else selectedVariables.add(index);
   syncVariableSelection();
@@ -2315,7 +2306,6 @@ function filterWorkspace() {
 }
 
 $("select-all-variables").addEventListener("change", event => {
-  flowReplay?.show(false);
   for (const index of visibleIndices()) {
     if (event.target.checked) selectedVariables.add(index);
     else selectedVariables.delete(index);
@@ -2353,7 +2343,6 @@ function drawSelectedVariables() {
 }
 
 function updateReplayControls() {
-  flowReplay?.update(replayTime, replayFrame !== null);
   const available = !!simulationResult;
   $("replay-play").disabled = !available || replayFrame !== null;
   $("replay-pause").disabled = !available || replayFrame === null;
@@ -2379,7 +2368,7 @@ function pauseReplay() {
 
 function redrawReplay() {
   updateReplayControls();
-  if ($("flow-replay").hidden) updateCurveProgress?.();
+  updateCurveProgress?.();
 }
 
 $("replay-play").addEventListener("click", () => {
@@ -2413,7 +2402,7 @@ $("replay-progress").addEventListener("input", event => {
   replayLastFrame = null;
   redrawReplay();
 });
-$("replay-speed").addEventListener("change", () => { replayLastFrame = null; updateReplayControls(); });
+$("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 
 function showResults(raw, switching = false) {
   if (!switching) $("raw-results").checked = false;
@@ -2463,10 +2452,7 @@ function showResults(raw, switching = false) {
     checkbox.dataset.variableIndex = String(index);
     checkbox.setAttribute("aria-label", `顯示 ${name} 曲線`);
     checkbox.addEventListener("change", () => {
-      if (checkbox.checked !== selectedVariables.has(index)) {
-        flowReplay?.show(false);
-        showVariable(index, false);
-      }
+      if (checkbox.checked !== selectedVariables.has(index)) showVariable(index, false);
     });
     const color = document.createElement("input");
     color.type = "color"; color.className = "workspace-color";
@@ -2546,18 +2532,6 @@ function showResults(raw, switching = false) {
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);
   else syncVariableSelection();
-  flowReplay?.dispose();
-  flowReplay = FlowReplay.mount(model, raw, {
-    canvas: () => canvasRoutes,
-    seek(time) {
-      replayTime = time;
-      replayLastFrame = null;
-      redrawReplay();
-    },
-    refresh: redrawReplay,
-    pause: pauseReplay
-  });
-  flowReplay?.show(model.tutorial === "SpaceCooling.System3");
   $("result-state").textContent = "模擬完成";
 }
 
