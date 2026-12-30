@@ -805,8 +805,36 @@ mediumDialog.addEventListener("close", () => {
 });
 $("medium-conflict-cancel").onclick = () => mediumDialog.close();
 
+// A direct reconnection on an unchanged canvas should preserve the original
+// connect() order, manual bends and branch taps. Never infer a new connection.
+const disconnected = new WeakMap();
+
+function disconnectedLayout() {
+  const saved = disconnected.get(model.wires);
+  return saved && saved.geometry === JSON.stringify(layoutSnapshot()) ? saved : null;
+}
+
+function reconnectedLayout(wire) {
+  const saved = disconnectedLayout();
+  if (!saved) return null;
+  const same = (a,b) => a.id === b.id && a.port === b.port;
+  const index = [...saved.missing].find(i => {
+    const {from,to} = saved.original[i];
+    return (same(from,wire.from) && same(to,wire.to)) ||
+      (same(from,wire.to) && same(to,wire.from));
+  });
+  if (index === undefined) return null;
+  const missing = new Set(saved.missing);
+  missing.delete(index);
+  // A branch reconnected before its parent is temporarily a direct wire.
+  const original = saved.original.map(w => w.branch && missing.has(w.branch.parent)
+    ? {from:w.from,to:w.to} : w);
+  return {wires:remainingWires(original,missing), original:saved.original, missing};
+}
+
 function submitWire(wire, addedPortCount) {
-  const wires = [...model.wires, wire];
+  const restored = !wire.branch && !addedPortCount && reconnectedLayout(wire);
+  const wires = restored ? restored.wires : [...model.wires, wire];
   const components = model.components.map(part => ({...part}));
   if (addedPortCount) components.find(part => part.id === wire.to.id).nPorts = addedPortCount;
   const candidate = {...model, components, wires};
@@ -833,6 +861,8 @@ function submitWire(wire, addedPortCount) {
     }
     model.components = components;
     model.wires = wires;
+    if (restored && restored.missing.size)
+      disconnected.set(wires, {...restored, geometry:JSON.stringify(layoutSnapshot())});
     invalidate();
   }
 
@@ -928,7 +958,15 @@ function dependentWires(indices) {
 }
 
 function removeWires(removed) {
+  const saved = disconnectedLayout();
+  const original = saved?.original ?? structuredClone(model.wires);
+  const missing = new Set(saved?.missing);
+  let current = 0;
+  for (let i = 0; i < original.length; i++) {
+    if (!missing.has(i) && removed.has(current++)) missing.add(i);
+  }
   model.wires = remainingWires(model.wires, removed);
+  disconnected.set(model.wires, {original, missing, geometry:JSON.stringify(layoutSnapshot())});
 }
 
 function remainingWires(wires, removed) {

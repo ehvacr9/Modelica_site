@@ -608,7 +608,7 @@ document.getElementById("app").addEventListener("load", async event => {
       p.getAttribute("d") === wires[i].getAttribute("d")), "縮圖配線應符合建模畫布");
   }
 
-  test("all 23 examples route outward and labels clear symbols, other labels and wire segments", () => {
+  test("all 23 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
     const engine = app.eval("CircuitEngine"), routing = app.eval("WireRouter");
     const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
       key => () => app.installModel(engine.createTutorial(key)))];
@@ -671,6 +671,24 @@ document.getElementById("app").addEventListener("load", async event => {
       const code = app.eval("CircuitEngine.generate(model,true)");
       inspect(true);
       const before = inspect(false);
+      const snapshot = app.layoutSnapshot();
+      const index = snapshot.wires.find(w => w.branch)?.branch.parent ?? 0;
+      const removed = [...app.dependentWires([index])];
+      const confirm = app.confirm;
+      try {
+        app.confirm = () => true;
+        $("wires").querySelectorAll(".wire")[index].dispatchEvent(new app.MouseEvent("click", {bubbles:true}));
+        assert(app.eval("model.wires.length") === snapshot.wires.length - removed.length, "主線及分支應一起拆除");
+        for (const i of removed.reverse()) {
+          const wire = snapshot.wires[i];
+          for (const end of [wire.to,wire.from]) {
+            doc.querySelector(`[data-component-id="${end.id}"] .port.${end.port}`).click();
+            if ($("weather-tap-dialog").open) $("weather-tap-confirm").click();
+          }
+        }
+        assert(JSON.stringify(app.layoutSnapshot()) === JSON.stringify(snapshot) && $("wire-warning").hidden,
+          "反向點選端口接回後應保留配線順序、折點及分支 " + app.eval("model.tutorial"));
+      } finally { app.confirm = confirm; }
       $("optimize-layout").click();
       doc.getAnimations().forEach(animation => animation.finish());
       const after = inspect(false);
@@ -683,6 +701,25 @@ document.getElementById("app").addEventListener("load", async event => {
     }
     $("toggle-port-names").click();
     app.loadSystem1();
+  });
+
+  test("reconnecting after a move does not reuse stale manual bends", () => {
+    try {
+      app.loadSystem2();
+      const model = app.eval("model");
+      const i = model.wires.findIndex(w => w.from.id === "vol" && w.to.id === "hex");
+      const wire = model.wires[i];
+      assert(wire.route?.length > 2, "測試需要含折點的回風管");
+      app.removeWires(new Set([i]));
+      model.components.find(p => p.id === "vol").x += 96;
+      app.connect(wire.from);
+      app.connect(wire.to);
+      const added = model.wires.at(-1);
+      assert(added.from.id === "vol" && added.to.id === "hex" && !added.route,
+        "移動元件後接線應重新繞線");
+      const router = app.eval("WireRouter").create(model.components,model.wires);
+      assert(router.route(model.wires.length-1), "移動後回風管應能接回新位置");
+    } finally { app.loadSystem1(); }
   });
 
   test("System2 previews and loads an editable complete model", () => {
