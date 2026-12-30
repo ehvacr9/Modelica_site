@@ -264,9 +264,11 @@ const CircuitLayout = (() => {
     if (routes.some(route => !route)) return null;
     const geometry = WireRouter.crossings(wires, routes);
     const crossings = [...geometry.bridges.values()].reduce((sum, values) => sum + values.length, 0);
+    let longest = 0, detour = 0;
     let bends = 0, shortSegments = 0, length = 0, overlap = 0;
     const segments = [];
     for (const [wire, route] of routes.entries()) {
+      const start = length;
       bends += Math.max(0, route.length - 2);
       for (let i = 1; i < route.length; i++) {
         const a = route[i - 1], b = route[i];
@@ -277,6 +279,9 @@ const CircuitLayout = (() => {
         segments.push({wire, horizontal, line: horizontal ? a.y : a.x,
           low: Math.min(a[axis], b[axis]), high: Math.max(a[axis], b[axis])});
       }
+      const distance = length-start;
+      longest = Math.max(longest,distance);
+      detour += distance - Math.abs(route[0].x-route.at(-1).x) - Math.abs(route[0].y-route.at(-1).y);
     }
     for (let i = 0; i < segments.length; i++) for (let j = 0; j < i; j++) {
       const a = segments[i], b = segments[j];
@@ -289,8 +294,8 @@ const CircuitLayout = (() => {
     const height = components.length ? Math.max(...components.map(part => part.y + 72)) - Math.min(...components.map(part => part.y)) : 0;
     return {ambiguous: geometry.ambiguous, conflicts: geometry.conflicts,
       conflictWeight: geometry.conflicts.reduce((sum, item) => sum + item.weight, 0),
-      routes, crossings, bends, shortSegments, length, overlap,
-      score: bends * 90 + shortSegments * 36 + length + backwards * 600 + width * height / 10000};
+      routes, crossings, bends, shortSegments, length, longest, overlap,
+      score: bends * 90 + shortSegments * 36 + length + detour + longest + backwards * 600 + width * height / 10000};
   }
 
   function better(a, b) {
@@ -357,8 +362,45 @@ const CircuitLayout = (() => {
     return {components: parts, wires, ...quality};
   }
 
+  // Remove unused grid lanes without swapping rows, columns or wire bends.
+  // A port within its symbol's reserved span must move by exactly the same delta.
+  function compact(components, wires, routes) {
+    const grid = WireRouter.gridSize;
+    function axis(key, center, radius) {
+      const spans = new Map();
+      for (const route of routes) for (const point of route) spans.set(point[key], grid);
+      for (const p of components) spans.set(p[key]+center, radius);
+      const intervals = [...spans].map(([v,r]) => [v-r,v+r,v]).sort((a,b)=>a[0]-b[0]);
+      const mapped = new Map();
+      let end = -Infinity, removed = 0;
+      for (const [left,right,value] of intervals) {
+        if (Number.isFinite(end)) removed += Math.max(0,left-end);
+        mapped.set(value,value-removed);
+        end = Math.max(end,right);
+      }
+      return mapped;
+    }
+    const xs = axis("x",60,8*grid), ys = axis("y",36,7*grid);
+    const parts = components.map(p => ({...p,x:xs.get(p.x+60)-60,y:ys.get(p.y+36)-36}));
+    const paths = routes.map(route => route.map(p => ({x:xs.get(p.x),y:ys.get(p.y)})));
+    const moved = wires.map((wire,i) => {
+      const copy = {...wire,route:paths[i]};
+      if (wire.branch) {
+        const tap = WireRouter.nearest(paths[wire.branch.parent],paths[i].at(-1));
+        if (tap) copy.branch = {...wire.branch,fraction:tap.fraction};
+      }
+      return copy;
+    });
+    const quality = evaluate(parts,moved,true);
+    return quality && {components:parts,wires:moved,...quality,unchanged:false};
+  }
+
   function optimize(components, originalWires, sizes = {}, viewport = null) {
-    const original = evaluate(components, originalWires, true, sizes);
+    // The renderer can move labels. A clear existing route must remain a
+    // baseline even when it passes through a label's default anchor.
+    const adaptive = viewport?.width > 0 && viewport.height > 0;
+    const canCompact = adaptive && originalWires.length > 0;
+    const original = evaluate(components, originalWires, true, canCompact ? {} : sizes);
     let unchanged = true;
     if (original && Object.keys(sizes).length) {
       const current = WireRouter.create(components, originalWires);
@@ -369,6 +411,10 @@ const CircuitLayout = (() => {
     // At equal crossing/overlap counts prefer layouts readable at a larger zoom.
     function consider(candidate) {
       if (!candidate) return;
+      if (adaptive && original && !original.ambiguous &&
+          (candidate.crossings > original.crossings || candidate.length > original.length ||
+           candidate.longest > original.longest ||
+           candidate.bends > original.bends && candidate.crossings === original.crossings)) return;
       if (viewport?.width && viewport.height) {
         candidate.view = viewportFor(candidate.components, candidate.routes, sizes, viewport);
         candidate.score += 300 * components.length / candidate.view.scale;
@@ -376,7 +422,10 @@ const CircuitLayout = (() => {
       if (better(candidate, best)) best = candidate;
     }
     if (original) consider({components, wires: originalWires, ...original, unchanged});
-    const adaptive = viewport?.width > 0 && viewport.height > 0;
+    if (canCompact && original && !original.ambiguous &&
+        original.routes.every(route => route.every(p => WireRouter.onGrid(p.x) && WireRouter.onGrid(p.y)))) {
+      consider(compact(components,originalWires,original.routes));
+    }
     const count = adaptive ? 6 : 4;
     if (adaptive && originalWires.some(wire => wire.route)) {
       const wires = originalWires.map(({route, ...wire}) => wire);

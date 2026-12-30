@@ -43,28 +43,28 @@ const definitions = {
   waterMedium: {name:"水介質", modelicaClass:"Buildings.Media.Water", category:"介質"}
 };
 const componentInfo = {
-  fixedTemperature: ["782759bf", "在熱端口提供固定的溫度邊界，溫度以 K 設定。"],
-  thermalConductor: ["551e3fa9", "以固定熱導度表示兩端的熱傳，不儲存熱量。"],
-  mixingVolume: ["bee7598c", "表示均勻混合的流體容積，可透過熱端口與外界交換熱量。"],
-  fixedHeatFlow: ["a620f6d3", "以固定熱流率向連接的熱網路輸入或抽取熱量。"],
-  prescribedTemperature: ["f027ca02", "以實數輸入訊號指定熱端口的溫度邊界。"],
-  realConstant: ["14bd2e09", "持續輸出設定的實數常數，可作為控制訊號。"],
-  temperatureSensor: ["898e1f10", "量測流經兩個端口的介質溫度，並輸出溫度訊號。"],
-  airFan: ["f2d6bc63", "依輸入訊號控制質量流率的風機或幫浦模型。"],
-  heatRecovery: ["18262f99", "以固定效率描述兩股流體之間的熱交換。"],
-  coolingCoil: ["31eca42b", "模擬水與空氣間的冷卻及可能發生的水分凝結。"],
-  outside: ["21f26e90", "依天氣資料提供室外空氣的流體邊界條件。"],
-  waterSource: ["147eb416", "以指定溫度和輸入質量流率提供流體。"],
-  waterSink: ["415f5662", "提供指定壓力與溫度的流體邊界。"],
-  weatherReader: ["191e367a", "讀取 TMY3 天氣資料並輸出至天氣總線。"],
-  weatherBus: ["f3565832", "用於傳遞乾球溫度等天氣資料的可擴展總線。"],
-  medium: ["2013bf08", "用於建築流體模型的濕空氣介質設定。"],
-  waterMedium: ["a75c0e04", "以固定密度與熱容量表示液態水的介質設定。"]
+  fixedTemperature: "在熱端口提供固定的溫度邊界，溫度以 K 設定。",
+  thermalConductor: "以固定熱導度表示兩端的熱傳，不儲存熱量。",
+  mixingVolume: "表示均勻混合的流體容積，可透過熱端口與外界交換熱量。",
+  fixedHeatFlow: "以固定熱流率向連接的熱網路輸入或抽取熱量。",
+  prescribedTemperature: "以實數輸入訊號指定熱端口的溫度邊界。",
+  realConstant: "持續輸出設定的實數常數，可作為控制訊號。",
+  temperatureSensor: "量測流經兩個端口的介質溫度，並輸出溫度訊號。",
+  airFan: "依輸入訊號控制質量流率的風機或幫浦模型。",
+  heatRecovery: "以固定效率描述兩股流體之間的熱交換。",
+  coolingCoil: "模擬水與空氣間的冷卻及可能發生的水分凝結。",
+  outside: "依天氣資料提供室外空氣的流體邊界條件。",
+  waterSource: "以指定溫度和輸入質量流率提供流體。",
+  waterSink: "提供指定壓力與溫度的流體邊界。",
+  weatherReader: "讀取 TMY3 天氣資料並輸出至天氣總線。",
+  weatherBus: "用於傳遞乾球溫度等天氣資料的可擴展總線。",
+  medium: "用於建築流體模型的濕空氣介質設定。",
+  waterMedium: "以固定密度與熱容量表示液態水的介質設定。"
 };
 for (const [type,part] of Object.entries(StudioParts.parts)) {
   definitions[type] = {name:part.name,modelicaClass:part.className,category:part.category};
   const ports = Object.values(part.connectors).filter(Boolean);
-  componentInfo[type] = [null, part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" : "，提供狀態機的共用根節點。")];
+  componentInfo[type] = part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" : "，提供狀態機的共用根節點。");
 }
 const portNames = part => CircuitEngine.ports(part);
 const defaultRotation = type => ["medium", "waterMedium"].includes(type) ? 0 :
@@ -1929,8 +1929,8 @@ function loadSystem1() {
 }
 
 function system2Model() {
-  const component = (id, type, x, y, extra = {}) => ({
-    id, type, x, y, rotation: defaultRotation(type), ...extra
+  const component = (id, type, extra = {}) => ({
+    id, type, ...extra
   });
   const wire = (a, ap, b, bp) => ({from:{id:a, port:ap}, to:{id:b, port:bp}});
   const sample = {
@@ -1954,35 +1954,34 @@ function system2Model() {
       mW_flow_nominal: "-QCoiC_flow_nominal/(TWRet_nominal - TWSup_nominal)/4200[J/kg/K]"
     },
     components: [
-      component("MediumA", "medium", 1440, -168, {pDefault:101325, tDefault:293.15, xWater:0.01}),
-      component("MediumW", "waterMedium", 1680, -168),
-      component("weaDat", "weatherReader", 0, 0, {value:"TOut_nominal"}),
-      component("weaBus", "weatherBus", 240, 0, {rotation:270}),
-      component("TOut", "prescribedTemperature", 480, 0),
-      component("theCon", "thermalConductor", 720, 0, {value:10000/30}),
-      component("vol", "mixingVolume", 1440, 0, {value:"V", nPorts:2, mFlow:"mA_flow_nominal", rotation:0}),
-      component("preHea", "fixedHeatFlow", 960, -168, {value:"QRooInt_flow", rotation:180}),
-      component("out", "outside", 0, 360, {rotation:90}),
-      component("hex", "heatRecovery", 240, 360, {value:"mA_flow_nominal", effectiveness:"eps"}),
-      component("senTemHXOut", "temperatureSensor", 480, 348, {value:"mA_flow_nominal"}),
-      component("cooCoi", "coolingCoil", 720, 360, {value:"mA_flow_nominal", waterFlow:"mW_flow_nominal",
-        coolingCapacity:"QCoiC_flow_nominal", waterTemperature:"TWSup_nominal", airTemperature:"THeaRecLvg", airHumidity:"wHeaRecLvg", rotation:90}),
-      component("senTemSupAir", "temperatureSensor", 960, 348, {value:"mA_flow_nominal"}),
-      component("fan", "airFan", 1200, 348, {value:"mA_flow_nominal"}),
-      component("souWat", "waterSource", 720, 696, {value:"TWSup_nominal"}),
-      component("sinWat", "waterSink", 480, 528),
-      component("mAir_flow", "realConstant", 1200, 204, {value:"mA_flow_nominal", rotation:180}),
-      component("mWat_flow", "realConstant", 240, 696, {value:"mW_flow_nominal", rotation:90})
+      component("MediumA", "medium", {pDefault:101325, tDefault:293.15, xWater:0.01}),
+      component("MediumW", "waterMedium"),
+      component("weaDat", "weatherReader", {value:"TOut_nominal"}),
+      component("weaBus", "weatherBus"),
+      component("TOut", "prescribedTemperature"),
+      component("theCon", "thermalConductor", {value:10000/30}),
+      component("vol", "mixingVolume", {value:"V", nPorts:2, mFlow:"mA_flow_nominal"}),
+      component("preHea", "fixedHeatFlow", {value:"QRooInt_flow"}),
+      component("out", "outside"),
+      component("hex", "heatRecovery", {value:"mA_flow_nominal", effectiveness:"eps"}),
+      component("senTemHXOut", "temperatureSensor", {value:"mA_flow_nominal"}),
+      component("cooCoi", "coolingCoil", {value:"mA_flow_nominal", waterFlow:"mW_flow_nominal",
+        coolingCapacity:"QCoiC_flow_nominal", waterTemperature:"TWSup_nominal", airTemperature:"THeaRecLvg", airHumidity:"wHeaRecLvg"}),
+      component("senTemSupAir", "temperatureSensor", {value:"mA_flow_nominal"}),
+      component("fan", "airFan", {value:"mA_flow_nominal"}),
+      component("souWat", "waterSource", {value:"TWSup_nominal"}),
+      component("sinWat", "waterSink"),
+      component("mAir_flow", "realConstant", {value:"mA_flow_nominal"}),
+      component("mWat_flow", "realConstant", {value:"mW_flow_nominal"})
     ],
     wires: [
       wire("weaDat","p","weaBus","p"),
       {...wire("out","signal","weaDat","p"), branch:{parent:0,fraction:0.5}},
       wire("weaBus","n","TOut","n"), wire("TOut","p","theCon","p"),
       wire("theCon","n","vol","p"),
-      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:21/62}},
+      {...wire("preHea","p","vol","p"), branch:{parent:4,fraction:61/70}},
       wire("fan","n","vol","fluid1"),
-      {...wire("vol","fluid2","hex","fluid1"),
-        route:[{x:1512,y:72},{x:1512,y:144},{x:396,y:144},{x:396,y:408},{x:336,y:408}]},
+      wire("vol","fluid2","hex","fluid1"),
       wire("out","p","hex","p"), wire("out","n","hex","fluid2"),
       wire("souWat","p","cooCoi","p"),
       wire("cooCoi","n","sinWat","p"),
@@ -1992,14 +1991,43 @@ function system2Model() {
     ],
     stopTime: 10800
   };
-  return sample;
+  return coolingLayout(sample);
 }
 
 function loadSystem2() {
   installModel(system2Model());
 }
 
+// Align the actual exchanger ports, which are offset from their symbol centres.
+function coolingLayout(sample) {
+  const closedLoop = !!sample.tutorial;
+  const positions = {
+    MediumA:[192,168,0], MediumW:[384,168,0],
+    weaDat:[-192,0,90], weaBus:[0,0,270], TOut:[192,0,90], theCon:[384,0,270],
+    preHea:[1152,-156,180], vol:[1152,144,0], senTemRoo:[1344,0,270],
+    out:[0,360,90], hex:[192,360,270], senTemHXOut:[384,348,270],
+    cooCoi:[576,360,90], senTemSupAir:[768,348,270], fan:[960,348,270],
+    mAir_flow:[960,168,180], sinWat:[384,540,90],
+    souWat:closedLoop ? [960,708,90] : [768,540,270], mWat_flow:closedLoop ? [768,708,270] : [960,540,270],
+    TRooSetPoi:[192,708,90], sub:[384,708,270], con:[576,708,270]
+  };
+  for (const p of sample.components) [p.x,p.y,p.rotation] = positions[p.id];
+  const {components,wires} = sample;
+  // Keep the return duct below the supply row and away from the fan control.
+  const duct = wires.find(w => w.from.id === "vol" && w.to.id === "hex");
+  duct.route = [[1224,216],[1224,492],[336,492],[336,408],[288,408]].map(([x,y])=>({x,y}));
+  if (closedLoop) {
+    const supply = wires.find(w => w.from.id === "souWat" && w.to.id === "cooCoi");
+    supply.route = [{x:1056,y:744},{x:1092,y:744},{x:1092,y:444},{x:720,y:444},{x:720,y:408},{x:672,y:408}];
+  }
+  const router = WireRouter.create(components,wires);
+  for (const [i,w] of wires.entries()) w.route = router.route(i);
+  return sample;
+}
+
 function exampleLayout(sample) {
+  if (sample.tutorial === "SpaceCooling.System3") return coolingLayout(sample);
+  if (!sample.tutorial && sample.wires.every(w => w.route)) return sample;
   return sample.tutorial ? WireRouter.prepareTutorial(sample,CircuitEngine.tutorialGraph(sample.tutorial)) : CircuitLayout.optimize(sample.components, sample.wires);
 }
 
@@ -2715,34 +2743,29 @@ for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設�
   libraryGroups.set(category, group);
 }
 
+function componentThumbnail(type) {
+  const icon = symbol(type, defaultRotation(type));
+  // Crop the canvas margins so the symbol fills a square library slot.
+  icon.setAttribute("viewBox", "20 -4 80 80");
+  return icon;
+}
+
 let previewComponent = null;
 function showComponentPreview(type) {
   const def = definitions[type];
   previewComponent = type;
-  const [image, description] = componentInfo[type];
   $("component-heading").textContent = def.name;
   $("component-class").textContent = def.modelicaClass;
-  $("component-description").textContent = description;
+  $("component-description").textContent = componentInfo[type];
   $("component-doc-link").href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
-  const thumbnail = $("component-thumbnail");
-  const figure = thumbnail.parentElement;
-  figure.querySelector("svg")?.remove();
-  figure.querySelector("figcaption").hidden = !image;
-  thumbnail.hidden = !image;
-  $("component-image-error").hidden = true;
-  if (image) {
-    thumbnail.alt = def.name + " 官方圖示";
-    thumbnail.src = "https://build.openmodelica.org/Documentation/Icons/" + image + ".svg";
-  } else {
-    figure.prepend(symbol(type, defaultRotation(type)));
-  }
+  $("component-thumbnail").replaceChildren(componentThumbnail(type));
   $("component-dialog").showModal();
 }
 
 for (const [type, def] of Object.entries(definitions)) {
   const button = document.createElement("button");
   button.className = "library-item"; button.draggable = true; button.title = def.modelicaClass;
-  const icon = document.createElement("span"); icon.className = "component-icon"; icon.append(symbol(type, defaultRotation(type)));
+  const icon = document.createElement("span"); icon.className = "component-icon"; icon.append(componentThumbnail(type));
   const text = document.createElement("span"), name = document.createElement("strong");
   const className = document.createElement("small");
   name.textContent = def.name; className.textContent = def.modelicaClass.split(".").at(-1);
@@ -2751,11 +2774,6 @@ for (const [type, def] of Object.entries(definitions)) {
   button.addEventListener("click", () => showComponentPreview(type));
   libraryGroups.get(def.category).append(button);
 }
-$("component-thumbnail").addEventListener("error", () => {
-  if ($("component-thumbnail").hidden) return;
-  $("component-thumbnail").hidden = true;
-  $("component-image-error").hidden = false;
-});
 $("close-component").addEventListener("click", () => $("component-dialog").close());
 $("component-dialog").addEventListener("keydown", event => event.stopPropagation());
 $("add-preview-component").addEventListener("click", () => {

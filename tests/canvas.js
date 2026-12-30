@@ -143,28 +143,30 @@ document.getElementById("app").addEventListener("load", async event => {
       "介質圖示仍應表示非物理端口的 package");
   });
 
-  test("component previews show official information without changing the model until confirmed", () => {
+  test("component previews use local library icons without changing the model until confirmed", () => {
     const original = app.eval("JSON.stringify(model)");
     try {
-      for (const button of $("component-library").querySelectorAll(".library-item")) {
+      const buttons = $("component-library").querySelectorAll(".library-item");
+      assert(buttons.length === Object.keys(app.eval("definitions")).length, "元件庫應列出全部圖示");
+      for (const button of buttons) {
         button.click();
+        const thumbnail = $("component-thumbnail").querySelector(".symbol");
+        const box = thumbnail.getBBox(), frame = thumbnail.viewBox.baseVal;
+        assert(box.width && box.height && box.x >= frame.x && box.y >= frame.y &&
+          box.x+box.width <= frame.x+frame.width && box.y+box.height <= frame.y+frame.height,
+          button.title+" 縮圖被裁切");
         assert($("component-dialog").open && app.eval("JSON.stringify(model)") === original &&
           $("component-class").textContent === button.title &&
           $("component-description").textContent.length > 0 &&
-          $("component-thumbnail").src.startsWith("https://build.openmodelica.org/Documentation/Icons/") &&
+          !$("component-thumbnail").querySelector("img,image") &&
+          $("component-thumbnail").querySelector(".symbol g").outerHTML.replace(/symbol-gradient-\d+/g,"gradient") ===
+          button.querySelector(".symbol g").outerHTML.replace(/symbol-gradient-\d+/g,"gradient") &&
           $("component-doc-link").href === `https://build.openmodelica.org/Documentation/${button.title}.html`,
           `元件 ${button.title} 的預覽資訊不正確`);
         $("close-component").click();
       }
       const button = doc.querySelector('[title="Modelica.Thermal.HeatTransfer.Sources.FixedTemperature"]');
       button.click();
-      $("component-thumbnail").dispatchEvent(new app.Event("error"));
-      assert(!$("component-image-error").hidden && $("component-thumbnail").hidden,
-        "圖示載入失敗應顯示提示");
-      $("close-component").click();
-      button.click();
-      assert($("component-image-error").hidden && !$("component-thumbnail").hidden,
-        "再次預覽應清除先前的圖片錯誤");
       $("add-preview-component").click();
       assert(!$("component-dialog").open && app.eval("model.components.length") === JSON.parse(original).components.length + 1,
         "確認後應新增元件並關閉預覽");
@@ -192,8 +194,8 @@ document.getElementById("app").addEventListener("load", async event => {
         button.click();
         assert($("component-dialog").open && $("component-heading").textContent === definitions[type].name &&
           $("component-class").textContent === definitions[type].modelicaClass &&
-          $("component-description").textContent === descriptions[type][1] &&
-          $("component-thumbnail").src.endsWith(`/Icons/${descriptions[type][0]}.svg`) &&
+          $("component-description").textContent === descriptions[type] &&
+          $("component-thumbnail").querySelector(".symbol path") &&
           $("component-doc-link").href.endsWith(`/${definitions[type].modelicaClass}.html`) &&
           !$("add-preview-component").hidden, `${id} 的說明與元件庫預覽不一致`);
         $("close-component").click();
@@ -578,15 +580,18 @@ document.getElementById("app").addEventListener("load", async event => {
     const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
       key => () => app.installModel(engine.createTutorial(key)))];
     assert(loaders.length === 23, "應檢查全部範例");
-    for (const show of [false,true]) for (const load of loaders) {
+    function inspect(show) {
       $("toggle-port-names").checked = show;
       $("toggle-port-names").dispatchEvent(new app.Event("change"));
-      load();
-      const data = app.eval("model"), router = app.eval("WireRouter").create(data.components,data.wires);
+      const data = app.eval("model"), router = routing.create(data.components,data.wires);
+      const paths = [], lengths = [];
       const boxes = data.components.map(p => [p.x+24,p.y,p.x+96,p.y+72,p.id]);
       data.wires.forEach((wire,i) => {
         const route = router.route(i);
         assert(route, "範例缺少配線 " + i);
+        paths.push(route);
+        lengths.push(route.slice(1).reduce((sum,b,j) =>
+          sum+Math.abs(b.x-route[j].x)+Math.abs(b.y-route[j].y),0));
         for (const end of wire.branch ? ["from"] : ["from","to"]) {
           const {id,port} = wire[end];
           const pin = routing.port(data.components.find(p=>p.id===id),port);
@@ -623,6 +628,25 @@ document.getElementById("app").addEventListener("load", async event => {
           assert(x>=right+3 || y>=bottom+3 || r<=left-3 || b<=top-3, p.id+" 標籤與 "+id+" 重疊");
         boxes.push([left,top,right,bottom,p.id]);
       }
+      const geometry = routing.crossings(data.wires,paths);
+      assert(!geometry.ambiguous && $("wire-warning").hidden, "範例配線不明確");
+      return {length:lengths.reduce((a,b)=>a+b,0), longest:Math.max(...lengths),
+        crossings:[...geometry.bridges.values()].flat().length};
+    }
+    for (const load of loaders) {
+      load();
+      const code = app.eval("CircuitEngine.generate(model,true)");
+      inspect(true);
+      const before = inspect(false);
+      $("optimize-layout").click();
+      doc.getAnimations().forEach(animation => animation.finish());
+      const after = inspect(false);
+      inspect(true);
+      const key = app.eval("model.tutorial || model.components.length");
+      assert(after.length <= before.length && after.longest <= before.longest &&
+        after.crossings <= before.crossings, key+" 優化後線長或跨線增加");
+      assert(code === app.eval("CircuitEngine.generate(model,true)"),key+" 優化改變模型方程式");
+      assert(!$("message").textContent.includes("無法"),key+" 布局失敗");
     }
     $("toggle-port-names").click();
     app.loadSystem1();

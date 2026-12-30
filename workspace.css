@@ -378,7 +378,7 @@ h3 { font-size: 14px; margin: 9px 0; }
 }
 .library-tree .library-item > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .library-tree .library-item .component-icon { width: 20px; height: 20px; border-radius: 0; background: transparent; }
-.library-tree .library-item .symbol { width: 20px; height: 19px; }
+.library-tree .library-item .symbol { width: 20px; height: 20px; stroke: #344357; }
 .library-tree .library-item strong { display: inline; font-size: 12px; font-weight: 400; }
 .library-tree .library-item small { display: inline; margin: 0 0 0 4px; color: #666; font-size: 11px; }
 .library-tree .example-item::before { content: ""; flex: 0 0 14px; height: 16px; border: 1px solid #8da3b4; background: linear-gradient(#fff 25%, #dceaf5 26%, #dceaf5 35%, #fff 36%); }
@@ -531,13 +531,11 @@ h3 { font-size: 14px; margin: 9px 0; }
 .workspace-sort { border: 0; padding: 0; color: inherit; background: transparent; font-size: inherit; font-weight: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 .workspace-sort:focus-visible { outline: 2px solid #0876c9; outline-offset: 2px; }
 #component-dialog .example-preview .symbol { width: 200px; height: 120px; }
-#component-thumbnail { height: 140px; }
+#component-thumbnail { display:grid; place-items:center; min-height:140px; }
 #component-class { overflow-wrap: anywhere; }
 .properties-form input[aria-invalid="true"] { border-color: #b4232d; outline-color: #b4232d; }
 .example-dialog { width: 640px; }
 .example-preview { margin: 0; padding: 12px; border: 1px solid #d8d8d8; border-radius: 6px; background: #fff; text-align: center; }
-.example-preview img { width: 100%; height: 240px; object-fit: contain; }
-.example-preview figcaption { color: #626262; font-size: 13px; }
 .example-dialog a { color: #005a9e; }
 #code { color: #303030; tab-size: 2; text-align: left; }
 .replay-controls { gap: 6px; margin-top: 10px; font-size: 12px; }
