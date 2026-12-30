@@ -302,6 +302,7 @@ document.getElementById("app").addEventListener("load", async event => {
       for (const button of buttons) {
         const key = button.dataset.tutorial;
         button.click();
+        assert($("tutorial-description").textContent.trim().length > 8 && $("tutorial-link").href.endsWith(key + ".html"),key + " 缺少官方說明");
         assert($("tutorial-dialog").open && $("tutorial-heading").textContent === key &&
           $("tutorial-preview").querySelector(".tutorial-diagram > path"), key + " 預覽失敗");
         const zoom = $("tutorial-preview").querySelector(".diagram-zoom");

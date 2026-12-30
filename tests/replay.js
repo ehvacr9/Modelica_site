@@ -421,6 +421,36 @@ document.getElementById("app").addEventListener("load", async event => {
       }
     } finally { engine.simulate = simulate; }
   });
+  test("schedule comparison pairs matching two-sided events only", () => {
+    const view = app.eval("ResultView");
+    const data = app.eval("CircuitEngine").createTutorial("CDL.System1");
+    const prepare = (offset,after = 0) => view.prepare({timeIndex:0,
+      names:["time","preHea.port.Q_flow","vol.T"],
+      columns:[[0,1,1+offset,1+offset,2],[-4000,-4000,-4000,after,after],[293,293,293,after,after]]},data);
+    const a = prepare(0), b = prepare(0.00014);
+    const [step,temp] = view.compare(a,b).rows;
+    assert(step.rawMax === 4000 && step.max === 0 && step.offset > 0 && temp.max === 293, "排程或連續量比對錯誤");
+    assert(view.compare(a,prepare(0.002)).rows[0].max === 4000, "不可忽略超時事件");
+    assert(view.compare(a,prepare(0.00014,1)).rows[0].max === 4000, "不可配對不同跳變");
+    assert(a.columns[1][1] === -4000 && b.columns[0][2] === 1.00014, "不得改寫事件");
+  });
+  test("compare local desktop CSV and inspect original diagnostics", async () => {
+    app.loadSystem2();
+    app.showResults({timeIndex:0,names:["time","vol.T","fan.P"],columns:[[0,1],[293,294],[9,8]],
+      diagnostics:"Warning: Alias set with conflicting start values"});
+    assert(!$("solver-diagnostics").hidden && !$("alias-help").hidden, "缺少初始化警告");
+    const transfer = new app.DataTransfer();
+    transfer.items.add(new app.File(['"time","fan.P","vol.T"\n0,9,293\n1,8,295\n'], "test.csv"));
+    $("desktop-file").files = transfer.files;
+    $("desktop-file").dispatchEvent(new app.Event("change"));
+    for (let i=0;i<100 && !$("comparison-dialog").open;i++) await new Promise(resolve=>setTimeout(resolve,10));
+    try {
+      assert($("comparison-dialog").open && $("comparison-body").rows[0].cells[2].textContent === "1", "比對未依欄位名稱進行 " + $("message").textContent);
+      $("comparison-filter").value = "vol";
+      $("comparison-filter").dispatchEvent(new app.Event("input"));
+      assert($("comparison-body").rows[1].hidden, "變數篩選失敗");
+    } finally { $("comparison-dialog").close(); }
+  });
   test("zero flow creates gaps only for the matching circuit and keeps raw data", () => {
     app.loadSystem2();
     const raw = {timeIndex:0, names:["time","cooCoi.sta_a1.T","cooCoi.port_a1.m_flow",
@@ -439,6 +469,11 @@ document.getElementById("app").addEventListener("load", async event => {
     const parsed = engine.parseCsv(new TextEncoder().encode(view.comparisonCsv(app.eval("simulationResult"))));
     assert(parsed.columns[1][4] === 249 && parsed.names[1] === raw.names[1], "對照 CSV 不可覆寫停流溫度");
     app.showVariable(1,false);
+    assert($("plot-label").textContent.includes("樣本平均 302"), "停流溫度不可納入平均");
+    const other = JSON.parse(snapshot);
+    other.columns[1][1] = 200;
+    const diff = view.compare(app.eval("simulationResult"),view.prepare(other,app.eval("model"))).rows[0];
+    assert(diff.rawMax === 52 && diff.max === 0 && diff.skipped === 2, "停流比對錯誤");
     const path = $("plot").querySelector("path[d]");
     assert(path && (path.getAttribute("d").match(/M/g)||[]).length === 2 &&
       !path.getAttribute("d").includes("NaN"), "停流期間不得連線");

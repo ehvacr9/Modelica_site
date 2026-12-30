@@ -1132,6 +1132,7 @@ const CircuitEngine = (() => {
     const worker = session?.worker ||
       new Worker(new URL("./vendor/omc_worker.js?v=6", document.baseURI), {type: "module"});
     let timer, initTimer, abort, complete = false;
+    const diagnostics = [];
     let projected = !!session?.projected;
     let currentStage = "初始化引擎";
     const report = (text, percent) => {
@@ -1194,6 +1195,7 @@ const CircuitEngine = (() => {
             if (!msg.ok) { reject(new Error(msg.error || "OpenModelica 初始化失敗。")); return; }
             runCommand();
           } else if (msg.kind === "done") {
+            if (msg.error?.trim()) diagnostics.push(msg.error.trim());
             if (msg.projected) projected = true;
             if (stage < commands.length - 1) {
               if (msg.result !== "true") { compilerFailure(msg.error || msg.result || "載入模型失敗。"); return; }
@@ -1217,6 +1219,7 @@ const CircuitEngine = (() => {
       });
       signal?.throwIfAborted();
       const result = parseCsv(response);
+      if (diagnostics.length) Object.defineProperty(result, "diagnostics", {value:diagnostics.join("\n")});
       Object.defineProperty(result, "rawCsv", {value:response});
       report("OpenModelica 模擬完成（使用已下載資源包）", 100);
       complete = true;

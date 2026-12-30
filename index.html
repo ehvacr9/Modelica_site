@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-1">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-5">
 </head>
 <body>
   <header class="topbar">
@@ -60,7 +60,7 @@
       <section id="plotting" class="plotting-panel" role="tabpanel" aria-labelledby="tab-plotting" hidden>
         <div class="panel-heading"><div><div class="eyebrow">模擬結果</div><h2>繪圖區</h2></div></div>
         <div id="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>從右側變數工作區點選名稱以顯示曲線，再次點選可隱藏。</p></div>
-        <div id="plot-area" hidden><div id="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><div class="plot-chart"><div id="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg id="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div id="plot-range"></div></div></div></div>
+        <div id="plot-area" hidden><div id="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><output id="plot-hover" class="muted" hidden></output><div class="plot-chart"><div id="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg id="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div id="plot-range"></div></div></div></div>
       </section>
     </section>
     <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
@@ -83,9 +83,16 @@
         <div class="result-actions">
           <label><input id="raw-results" type="checkbox" disabled> 顯示原始值</label>
           <button type="button" class="button subtle" id="compare-csv" disabled title="含補充欄位。預設範例依桌面版欄序，停流時保留原始溫度。">對照 CSV</button>
+          <button type="button" class="button subtle" id="desktop-compare" disabled>比對桌面 CSV</button>
+          <input type="file" id="desktop-file" accept=".csv,text/csv" hidden>
           <button type="button" class="button subtle" id="raw-csv" disabled>原始 CSV</button>
         </div>
         <p class="muted" id="result-notes">數值為模擬結束值。</p>
+        <details id="solver-diagnostics" hidden>
+          <summary>OpenModelica 訊息</summary>
+          <p id="alias-help" hidden>相連變數代表同一物理量時，初始猜值（start）或求解尺度（nominal）可能不同。編譯器會選用其中一組。請核對下方原文及模型初始條件。</p>
+          <pre id="solver-messages"></pre>
+        </details>
         <div class="result-filter"><select id="result-filter" aria-label="結果分類" disabled><option value="">全部變數</option></select>
         <input id="workspace-search" type="search" placeholder="搜尋變數、元件或單位" aria-label="搜尋變數、元件或單位" disabled></div>
         <div id="workspace-table-wrap" class="workspace-table-wrap"><table id="workspace-table" class="workspace-table"><colgroup><col id="workspace-name-column" style="width:52%"><col id="workspace-value-column" style="width:28%"><col id="workspace-unit-column" style="width:20%"></colgroup>
@@ -114,10 +121,24 @@
     <p id="export-error" class="export-error" role="alert" hidden></p>
     <div class="module-actions"><button id="confirm-export" class="button primary">匯出</button><button id="cancel-export" class="button subtle">取消</button></div>
   </dialog>
+  <dialog id="comparison-dialog" class="modules-dialog" aria-labelledby="comparison-title">
+    <h2 id="comparison-title">與桌面版 CSV 比對</h2>
+    <p id="comparison-summary"></p>
+    <p>請使用同一模型與設定。原始最大絕對差使用共同時間點最後一筆。有效差排除任一側停流的端口溫度，僅在排程事件前後值均相同且唯一配對時，容許 1 ms 以內的時間差。差值沿用各變數原單位。</p>
+    <input id="comparison-filter" type="search" placeholder="搜尋共同變數" aria-label="搜尋共同變數">
+    <div class="comparison-scroll"><table>
+      <thead><tr><th>變數</th><th>原始最大差</th><th>有效最大差</th><th>停流筆數</th><th>停流判定不同</th><th>最大時差 (ms)</th><th>未配對跳變</th></tr></thead>
+      <tbody id="comparison-body"></tbody>
+    </table></div>
+    <form method="dialog" class="module-actions"><button class="button subtle" autofocus>關閉</button></form>
+  </dialog>
   <dialog id="tutorial-dialog" class="modules-dialog example-dialog" aria-labelledby="tutorial-heading">
     <h2 id="tutorial-heading"></h2>
     <p id="tutorial-summary"></p>
     <div id="tutorial-preview" class="example-preview"></div>
+    <h3>模型說明</h3>
+    <p id="tutorial-description"></p>
+    <p class="muted">譯自 Buildings 14.0.0 官方文件的 Information 模型簡介。</p>
     <p>載入後可編輯元件、調整參數、拆接線路及執行模擬。</p>
     <a id="tutorial-link" target="_blank" rel="noreferrer"></a>
     <div class="module-actions"><button id="load-tutorial" class="button primary">載入此範例</button><button id="close-tutorial" class="button subtle" autofocus>關閉</button></div>
@@ -128,7 +149,7 @@
     <div id="example-thumbnail" class="example-preview"></div>
     <h3>模型說明</h3>
     <p>此系統模型的一部分用來模擬具有熱增益的房間。房間簡化為一個空氣容積、代表室內對流熱增益的指定熱源，以及代表房間與室外之間穩態熱傳導的熱導體。為了納入家具與建築構造蓄熱等效應，將房間空氣的熱容量提高為原本的三倍。對流熱傳係數則合併於熱導體模型中。</p>
-    <p class="muted">以上為官方 Information 段落的繁中翻譯。<a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System1.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
+    <p class="muted">譯自 Buildings 14.0.0 官方文件的 Information 模型簡介。<a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System1.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
     <p>室外溫度 −10°C、房間體積 180 m³、室內熱增益 1000 W，模擬時間 10800 秒。</p>
     <div class="module-actions"><button id="load-example" class="button primary">載入此範例</button><button id="close-example" class="button subtle" autofocus>關閉</button></div>
   </dialog>
@@ -137,8 +158,8 @@
     <p class="muted">Buildings.Examples.Tutorial.SpaceCooling.System2</p>
     <div id="system2-thumbnail" class="example-preview"></div>
     <h3>模型說明</h3>
-    <p>System2 在房間模型中加入開迴路控制的空調系統，包括室外空氣、熱回收、冷卻盤管、送風機及回風管。天氣資料提供室外空氣條件與牆體熱傳所使用的室外溫度；風管壓降則併入熱交換器的壓降模型。</p>
-    <p class="muted"><a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System2.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
+    <p>本模型在 SpaceCooling.System1 的基礎上加入開迴路控制的空間冷卻系統，包含室外環境模型 out、熱回收器 hex、冷卻盤管 cooCoi 和風機 fan。回風管將房間的空氣容積 vol 連到熱回收器。氣象資料讀取器 weaDat 連接室外空氣模型 out，也提供熱傳導計算所需的室外溫度 TOut。風管壓降併入熱交換器的壓降計算。</p>
+    <p class="muted">譯自 Buildings 14.0.0 官方文件的 Information 模型簡介。<a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System2.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
     <p>範例使用芝加哥天氣資料、室內熱增益與開迴路空調，預設模擬 10800 秒。載入後可修改元件、參數與連線。</p>
     <div class="module-actions"><button id="load-system2" class="button primary">載入此範例</button><button id="close-system2" class="button subtle" autofocus>關閉</button></div>
   </dialog>
@@ -152,6 +173,13 @@
   </dialog>
   <dialog id="modules-dialog" class="modules-dialog" aria-labelledby="modules-heading">
     <h2 id="modules-heading">資源包下載</h2>
+    <details class="versions">
+      <summary>版本資訊與更新</summary>
+      <p>OpenModelica 1.28.0-dev.1805+g3d51a586ef.rust<br>Modelica 4.1.0 · Buildings 14.0.0</p>
+      <p>網站版本 <code id="site-revision" data-site-revision="local">本機開發版</code></p>
+      <button class="button subtle" id="check-version">檢查網站更新</button>
+      <p id="version-message" role="status">檢查已部署的網站版本，不會更換模擬引擎或清除資源包。</p>
+    </details>
     <p>自行決定何時下載。安裝完成後，模擬只讀取本機模組，不會自動下載缺少的資源。</p>
     <ul><li>OpenModelica WebAssembly 引擎與數值運算模組</li><li>Modelica Standard Library 4.1.0</li><li>Buildings 14.0.0 與相依函式庫</li></ul>
     <p>首次下載可能需要數分鐘及數百 MB 空間；中斷後可重新下載以接續完整檔案。下載時會驗證房間熱交換模型，不會變更目前的模型或結果。</p>
@@ -176,14 +204,14 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=2"></script><script src="./engine.js?v=20261230-5"></script>
+  <script src="./studio-parts.js?v=2"></script><script src="./engine.js?v=20261231-5"></script>
   <script src="./router.js?v=20261230-4"></script>
   <script src="./layout.js?v=20261231-2"></script>
   <script src="./tutorial-diagrams.js?v=20261230-3"></script>
   <script src="./tutorial-icons.js?v=1"></script>
-  <script src="./tutorials.js?v=20261231-1"></script>
+  <script src="./tutorials.js?v=20261231-5"></script>
   <script src="./result-units.js?v=1"></script>
-  <script src="./result-view.js?v=1"></script>
-  <script src="./app.js?v=20261231-3"></script>
+  <script src="./result-view.js?v=20261231-5"></script>
+  <script src="./app.js?v=20261231-5"></script>
 </body>
 </html>

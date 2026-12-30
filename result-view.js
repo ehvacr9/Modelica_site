@@ -9,6 +9,7 @@ const ResultView = (() => {
     const index = new Map(names.map((name, i) => [name, i]));
     const sources = new Map(), stopped = new Map(), units = new Map();
     const parts = new Map(model.components.map(p => [p.id, p]));
+    const steps = new Set(model.components.filter(p => p.type === "schedule").map(p => p.id + ".y[1]"));
     const n = columns[raw.timeIndex].length;
     const layout = resultLayouts[model.tutorial];
     const template = layout && CircuitEngine.createTutorial(model.tutorial);
@@ -33,6 +34,11 @@ const ResultView = (() => {
     };
     for (const wire of model.wires) {
       let a = endpoint(wire.from), b = endpoint(wire.to);
+      if (b.part.type === "schedule") [a,b] = [b,a];
+      if (a.part.type === "schedule" && a.port === "y[1]") {
+        steps.add(b.part.id + "." + b.port);
+        if (b.part.type === "heatInput" && b.port === "Q_flow") steps.add(b.part.id + ".port.Q_flow");
+      }
       if (b.port === "y") [a,b] = [b,a];
       if (a.port !== "y" || !["constant","realConstant"].includes(a.part.type)) continue;
       const pump = ["waterPump","presetPump"].includes(b.part.type) && b.port === "m_flow_in";
@@ -100,7 +106,7 @@ const ResultView = (() => {
       order = order.filter(i => !omit.has(names[i]));
       for (const [position,name] of layout.insert) order.splice(position,0,index.get(name));
     }
-    return {names,columns,timeIndex:raw.timeIndex,sources,units,stopped,order,original:raw};
+    return {names,columns,timeIndex:raw.timeIndex,sources,units,stopped,steps,order,original:raw};
   }
   function comparisonCsv({order,names,columns,timeIndex}) {
     const rows = [order.map(i => '"' + names[i].replaceAll('"','""') + '"').join(",")];
@@ -109,5 +115,81 @@ const ResultView = (() => {
       rows.push(selected.map(values => values[j]).join(","));
     return rows.join("\r\n") + "\r\n";
   }
-  return {prepare,zeroFlow,comparisonCsv};
+  // Compare raw shared variables only. Group duplicate event samples without
+  // rounding timestamps or interpolating across a discontinuity.
+  function timeline(view) {
+    const groups = [];
+    view.columns[view.timeIndex].forEach((time,i) => {
+      const last = groups.at(-1);
+      if (last && time < last.time) throw Error("CSV 時間順序錯誤");
+      if (last?.time === time) last.end = i;
+      else groups.push({time,start:i,end:i});
+    });
+    return groups;
+  }
+  function matchedEvents(a,b,x,y) {
+    const jumps = (groups,v) => groups.filter(g => v[g.start] !== v[g.end]);
+    const left = jumps(a,x), right = jumps(b,y);
+    const pairs = [];
+    for (const l of left) {
+      const candidates = right.filter(r => Math.abs(l.time-r.time) <= 0.001);
+      if (candidates.length !== 1) continue;
+      const r = candidates[0];
+      if (left.some(other => other !== l && Math.abs(other.time-r.time) <= 0.001)) continue;
+      if (x[l.start] === y[r.start] && x[l.end] === y[r.end]) pairs.push([l,r]);
+    }
+    return {pairs,unmatched:left.length + right.length - 2*pairs.length};
+  }
+  function compare(web, desktop) {
+    const a = timeline(web), b = timeline(desktop);
+    const common = [];
+    for (let i=0,j=0; i<a.length && j<b.length;) {
+      const dt = a[i].time-b[j].time;
+      if (Math.abs(dt) <= 1e-7) common.push([a[i++],b[j++]]);
+      else if (dt < 0) i++;
+      else j++;
+    }
+    if (!common.length) throw Error("找不到共同時間點");
+    const ids = new Map(desktop.original.names.map((name,i) => [name,i]));
+    const rows = [];
+    web.original.names.forEach((name,i) => {
+      const j = ids.get(name);
+      if (j === undefined || i === web.timeIndex) return;
+      const x = web.columns[i], y = desktop.columns[j];
+      const mx = web.stopped.get(i)?.mask, my = desktop.stopped.get(j)?.mask;
+      const row = {name,count:0,skipped:0,flowMismatch:0,rawMax:0,max:null,offset:0,unmatched:0};
+      const measure = (u,v) => {
+        if (mx?.[u] || my?.[v]) {
+          row.skipped++;
+          if (!!mx?.[u] !== !!my?.[v]) row.flowMismatch++;
+          return;
+        }
+        row.count++;
+        row.max = Math.max(row.max,Math.abs(x[u]-y[v]));
+      };
+      const aligned = new Set();
+      if (web.steps.has(name)) {
+        const {pairs,unmatched} = matchedEvents(a,b,x,y);
+        row.unmatched = unmatched;
+        for (const [l,r] of pairs) {
+          row.offset = Math.max(row.offset, Math.abs(l.time-r.time));
+          measure(l.start,r.start);
+          measure(l.end,r.end);
+          aligned.add(l);
+          aligned.add(r);
+        }
+      }
+      for (const [l,r] of common) {
+        row.rawMax = Math.max(row.rawMax,Math.abs(x[l.end]-y[r.end]));
+        // Only align the event itself, never an adjacent regular sample.
+        if (aligned.has(l) || aligned.has(r)) continue;
+        measure(l.end,r.end);
+      }
+      rows.push(row);
+    });
+    if (!rows.length) throw Error("找不到共同變數");
+    return {rows,points:common.length,webOnly:web.original.names.length-1-rows.length,
+      desktopOnly:desktop.original.names.length-1-rows.length};
+  }
+  return {prepare,zeroFlow,comparisonCsv,compare};
 })();

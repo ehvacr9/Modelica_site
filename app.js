@@ -129,8 +129,10 @@ function invalidate() {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
-  $("raw-results").disabled = $("raw-csv").disabled = $("compare-csv").disabled = true;
+  $("raw-results").disabled = $("raw-csv").disabled = $("compare-csv").disabled = $("desktop-compare").disabled = true;
   $("raw-results").checked = false;
+  $("solver-diagnostics").hidden = true;
+  $("solver-messages").textContent = "";
   $("result-notes").textContent = "數值為模擬結束值。";
   updateCurveProgress = null;
   selectedVariables = new Set();
@@ -2135,6 +2137,18 @@ function drawPlot(result, times) {
   const svg = $("plot");
   svg.replaceChildren();
   const minT = times[0], maxT = times.at(-1);
+  const hover = $("plot-hover");
+  hover.hidden = true;
+  svg.onpointerleave = () => { hover.hidden = true; };
+  svg.onpointermove = event => {
+    const rect = svg.getBoundingClientRect();
+    const t = minT + ((event.clientX - rect.left) * 600 / rect.width - 5) / 590 * spanT;
+    const next = times.findIndex(time => time > t);
+    const i = next < 0 ? times.length-1 : next-1;
+    const stopped = result.filter(s => s.mask && (s.mask[i] || (t > times[i] && s.mask[next])));
+    hover.hidden = t < minT || t > replayTime || !stopped.length;
+    if (!hover.hidden) hover.textContent = stopped.map(s => s.variable).join("、") + " 停流，端口溫度不具代表性。";
+  };
   const visible = result.filter(series => Number.isFinite(series.min));
   const minV = visible.length ? Math.min(...visible.map(series => series.min)) : 0;
   const maxV = visible.length ? Math.max(...visible.map(series => series.max)) : 1;
@@ -2178,7 +2192,8 @@ function drawPlot(result, times) {
     legend.className = "plot-series"; legend.setAttribute("role", "listitem");
     const swatch = document.createElement("span");
     swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
-    const range = Number.isFinite(series.min) ? series.min.toPrecision(4) + " – " + series.max.toPrecision(4) : "全程停流";
+    const range = Number.isFinite(series.min) ? series.min.toPrecision(4) + " – " + series.max.toPrecision(4) +
+      " · 樣本平均 " + series.mean.toPrecision(4) : "全程停流";
     legend.append(swatch, document.createTextNode(series.variable + "　" + range));
     const status = document.createElement("span");
     if (series.mask) {
@@ -2187,8 +2202,8 @@ function drawPlot(result, times) {
     }
     $("plot-label").append(legend);
     const ys = series.values.map(y);
-    const points = ys.map((v, i) => xs[i] + "," + v);
-    return {line, marker, ys, points, mask:series.mask, status};
+    const points = ys.map((v, i) => (series.step && i && ys[i-1] !== v ? xs[i] + "," + ys[i-1] + " " : "") + xs[i] + "," + v);
+    return {line, marker, ys, points, step:series.step, mask:series.mask, status};
   });
   // All series share a time axis. Keep the last sample at duplicate event times.
   updateCurveProgress = () => {
@@ -2223,7 +2238,7 @@ function drawPlot(result, times) {
         curve.count = low;
         curve.prefix = points.slice(0, low).join(" ");
       }
-      const cy = ratio ? ys[last] + ratio * (ys[low] - ys[last]) : ys[last];
+      const cy = ratio && !curve.step ? ys[last] + ratio * (ys[low] - ys[last]) : ys[last];
       line.setAttribute("points", low < times.length ? curve.prefix + " " + cx + "," + cy : curve.prefix);
       marker.setAttribute("cx", cx);
       marker.setAttribute("cy", cy);
@@ -2316,6 +2331,8 @@ function drawSelectedVariables() {
       mask,
       variable: simulationResult.names[index],
       color: variableColors.get(index),
+      step: simulationResult.steps?.has(simulationResult.names[index]),
+      mean: active.reduce((sum,v) => sum + v,0) / active.length,
       min: Math.min(...active),
       max: Math.max(...active),
       values
@@ -2395,9 +2412,15 @@ function showResults(raw, switching = false) {
   const result = original ? {...raw, original:raw, sources:new Map(), units:new Map(), stopped:new Map()} :
     ResultView.prepare(raw, model);
   simulationResult = result;
+  if (!switching) {
+    $("solver-messages").textContent = raw.diagnostics || "";
+    $("alias-help").hidden = !/alias (?:set|variables)|aliasConflicts/i.test(raw.diagnostics || "");
+    $("solver-diagnostics").open = false;
+    $("solver-diagnostics").hidden = !raw.diagnostics;
+  }
   $("raw-results").disabled = false;
   $("raw-csv").disabled = !raw.rawCsv;
-  $("compare-csv").disabled = false;
+  $("compare-csv").disabled = $("desktop-compare").disabled = false;
   $("result-notes").textContent = original ? "原始結束值與曲線，包含停流時的端口讀值。" :
     "顯示結束值。" + (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
     (result.sources.size ? "標記可查看欄位來源。" : "");
@@ -2521,6 +2544,40 @@ $("compare-csv").addEventListener("click", () => {
   const result = simulationResult.order ? simulationResult : ResultView.prepare(simulationResult.original, model);
   downloadFile(ResultView.comparisonCsv(result), "text/csv;charset=utf-8", "OpenModelica_comparison.csv");
 });
+$("desktop-file").addEventListener("change", async event => {
+  const file = event.target.files[0], current = simulationResult;
+  event.target.value = "";
+  if (!file || !current) return;
+  try {
+    const raw = CircuitEngine.parseCsv(new Uint8Array(await file.arrayBuffer()));
+    if (current !== simulationResult) return;
+    const report = ResultView.compare(ResultView.prepare(current.original,model), ResultView.prepare(raw,model));
+    $("comparison-summary").textContent = report.points + " 個共同時間點，" + report.rows.length +
+      " 個共同變數。只見於網頁版 " + report.webOnly + " 個，只見於匯入檔 " + report.desktopOnly + " 個。";
+    const body = document.createDocumentFragment();
+    const format = value => value == null ? "無有效值" : String(+value.toPrecision(6));
+    for (const item of report.rows) {
+      const tr = document.createElement("tr");
+      for (const value of [item.name,format(item.rawMax),format(item.max),item.skipped,item.flowMismatch,
+        format(item.offset*1000),item.unmatched]) {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+    $("comparison-filter").value = "";
+    $("comparison-body").replaceChildren(body);
+    $("comparison-dialog").showModal();
+  } catch (error) { notify("無法比對 CSV，" + error.message, true); }
+});
+$("comparison-filter").addEventListener("input", event => {
+  const query = event.target.value.trim().toLowerCase();
+  for (const row of $("comparison-body").rows)
+    row.hidden = !row.cells[0].textContent.toLowerCase().includes(query);
+});
+$("desktop-compare").addEventListener("click", () => $("desktop-file").click());
+
 $("raw-csv").addEventListener("click", () => {
   const bytes = simulationResult?.original.rawCsv;
   if (bytes) downloadFile(bytes, "text/csv;charset=utf-8", "OpenModelica_res.csv");
@@ -3511,6 +3568,28 @@ async function refreshModuleStatus() {
     notify($("modules-status").textContent, true);
   }
 }
+const siteRevision = $("site-revision").dataset.siteRevision;
+if (siteRevision !== "local") $("site-revision").textContent = siteRevision.slice(0,10);
+$("check-version").addEventListener("click", async event => {
+  const button = event.currentTarget, message = $("version-message");
+  if (siteRevision === "local") {
+    message.textContent = "本機開發版沒有部署編號，請在正式網站檢查更新。";
+    return;
+  }
+  button.disabled = true;
+  message.textContent = "正在檢查網站版本…";
+  try {
+    const response = await fetch("./version.json",{cache:"no-store"});
+    if (!response.ok) throw Error();
+    const {commit} = await response.json();
+    if (!/^[a-f0-9]{40}$/.test(commit)) throw Error();
+    message.textContent = commit === siteRevision ? "目前使用已部署的版本。" :
+      "網站已部署其他版本 " + commit.slice(0,10) + "。請先儲存模型，再重新整理頁面。";
+  } catch {
+    message.textContent = "無法取得網站版本，請稍後重試。";
+  } finally { button.disabled = false; }
+});
+
 $("manage-modules").addEventListener("click", async () => {
   $("modules-dialog").showModal();
   if (!moduleOperation) await refreshModuleStatus();

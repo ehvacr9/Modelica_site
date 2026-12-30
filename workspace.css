@@ -672,3 +672,15 @@ h3 { font-size: 14px; margin: 9px 0; }
 
 .result-filter { display:grid; grid-template-columns:minmax(90px, 34%) minmax(0,1fr); gap:6px; }
 #result-filter { width:100%; min-width:0; border:1px solid #c5cbd1; border-radius:5px; color:inherit; background:white; padding:5px; }
+
+#comparison-dialog { width:min(96vw, 1080px); }
+.comparison-scroll { max-height:50vh; overflow:auto; }
+.comparison-scroll table { width:100%; border-spacing:0; font-size:13px; }
+.comparison-scroll th, .comparison-scroll td { padding:6px 9px; text-align:right; white-space:nowrap; border-bottom:1px solid #ccd8e2; }
+.comparison-scroll th { position:sticky; top:0; background:#edf4fa; color:#183854; }
+.comparison-scroll :is(th,td):first-child { text-align:left; }
+.versions summary { cursor:pointer; }
+.versions, #tutorial-description { overflow-wrap:anywhere; line-height:1.65; }
+#solver-diagnostics { font-size:13px; max-height:25vh; overflow:auto; flex:none; }
+#solver-diagnostics summary { cursor:pointer; }
+#solver-messages { white-space:pre-wrap; overflow-wrap:anywhere; }

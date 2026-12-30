@@ -638,6 +638,7 @@ async function withMockWorker(run) {
       else
         reply = {kind: "done", result: message.src.startsWith("simulate(") ?
           'record SimulationResult resultFile = "CircuitPrototype_res.csv" end SimulationResult;' : "true"};
+      if (message.src?.startsWith("simulate(") && this.warning) reply.error = this.warning;
       queueMicrotask(() => { if (!this.terminated) this.onmessage?.({data: reply}); });
     }
   }
@@ -696,6 +697,17 @@ test("allows library preparation after the WebAssembly runtime is ready", () =>
       assert(workers.length === 1 && !workers[0].terminated,
         "WebAssembly 已就緒後函式庫準備不得受初始化逾時限制");
     } finally { window.setTimeout = setTimer; }
+  }));
+
+test("reports successful simulation diagnostics without leaking them to the next run", () =>
+  withMockWorker(async workers => {
+    await CircuitEngine.simulate(sessionModel(), () => {});
+    workers[0].warning = "Warning: Alias set with conflicting start values";
+    const result = await CircuitEngine.simulate(sessionModel(), () => {});
+    assert(result.diagnostics === workers[0].warning, "未保留初始化訊息");
+    workers[0].warning = "";
+    const next = await CircuitEngine.simulate(sessionModel(), () => {});
+    assert(!next.diagnostics, "不得沿用前次訊息");
   }));
 
 test("reuses installation offline and retries a missing dependency with full Buildings", () =>

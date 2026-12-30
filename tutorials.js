@@ -87,6 +87,30 @@ const TutorialView = (() => {
   }
   function init() {
     const groups = new Map([["SpaceCooling",$("sample").closest("details")]]);
+    // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
+    const descriptions = {
+      "SpaceCooling.System3": "本模型以 SpaceCooling.System2 為基礎，改用夏季某一天的實際室外氣溫，並加入閉迴路控制。控制器量測室溫，據此開啟或關閉冰水供應。",
+      "Boiler.System1": "本模型模擬有熱增益的房間。房間簡化為一個空氣容積、提供室內對流熱增益的指定熱源，以及模擬室內外穩態熱傳導的熱導體。為了反映家具與建築構造的蓄熱效應，將室內空氣的熱容量提高至原本的三倍。對流熱傳係數併入熱導體模型。",
+      "Boiler.System2": "在 Boiler.System1 的房間模型中加入散熱器，並指定流經散熱器的質量流率。",
+      "Boiler.System3": "在 Boiler.System2 的模型中加入採用開迴路控制的鍋爐迴路。",
+      "Boiler.System4": "在 Boiler.System3 的模型中，為幫浦和鍋爐加入閉迴路控制。控制閥仍採用開迴路控制。",
+      "Boiler.System5": "在 Boiler.System4 的模型中，為閥門加入閉迴路控制。",
+      "Boiler.System6": "在 Boiler.System5 的模型中加入氣象資料，並改用比例積分（PI）控制。",
+      "Boiler.System7": "本模型修改 Boiler.System6 的控制方式，使用狀態機控制幫浦與鍋爐的啟停。狀態機也可用來實作離散事件系統、反應式系統和混合系統。官方文件的狀態機圖以橢圓表示狀態，箭頭表示狀態之間的轉移。當條件成立時，就會觸發相應的轉移。",
+      "CDL.System1": "本模型繼承開迴路基礎模型 CDL.BaseClasses.PartialOpenLoop，其中包含暖通空調系統和一個簡化的房間。房間的動態以一階響應表示。",
+      "CDL.System2": "這一步加入控制架構。如何劃分子控制器，通常取決於減少網路通訊的需求，以及各現場控制器如何分工。這裡採用官方 CDL 教學圖中以底色標示的四個控制器，分別控制整體系統啟停、鍋爐啟停、送往房間的供水溫度，以及流回鍋爐的回水溫度。",
+      "CDL.System3": "這一步加入鍋爐回水溫度控制器。",
+      "CDL.System4": "這一步加入鍋爐啟停控制器。",
+      "CDL.System5": "這一步加入整體系統的啟停控制器。",
+      "CDL.System6": "這一步加入最後一個控制器，透過調整混合閥來控制散熱器的供水溫度。",
+      "SimpleHouse.SimpleHouse0": "本模型是 SimpleHouse 教學的起點。它包含氣象資料讀取器，以及可將熱元件接到室外乾球溫度的 PrescribedTemperature 元件。模型取材自魯汶大學（KU Leuven）舉辦的 Modelica 速成課程。",
+      "SimpleHouse.SimpleHouse1": "使用熱阻和熱容元件，手動建立簡單的建築外殼模型。房屋以一面牆表示，牆體由一個熱容和一個熱阻組成。SimpleHouse0 已提供邊界溫度。牆面積 A 為 100 m²，厚度 d 為 25 cm，熱傳導係數 k 為 0.04 W/(m·K)，密度 ρ 為 2000 kg/m³，比熱容 cₚ 為 1000 J/(kg·K)。這些參數已在 SimpleHouse0 的方程式區段宣告，後續練習也可沿用這種宣告方式。牆體的傳導熱阻為 R = d/(A·k)，熱容量為 C = A·d·cₚ·ρ。",
+      "SimpleHouse.SimpleHouse2": "窗戶面積為 2 m²。在這個簡化模型中，假設室外太陽輻照度乘以 2 m² 所得到的功率，全部以熱量的形式傳入牆體內側。",
+      "SimpleHouse.SimpleHouse3": "為了更細緻地描述房間，加入一個尺寸為 8 m × 8 m × 3 m 的室內空氣模型。空氣與牆面之間的熱交換可用對流熱阻 R = 1/(h·A) 表示，其中 A 為熱交換面積，對流熱傳係數 h 為 2 W/(m²·K)。",
+      "SimpleHouse.SimpleHouse4": "牆溫偏低，室溫也隨之偏低，因此加入由散熱器、幫浦和加熱器組成的供暖系統。當散熱器進水溫度為 60 °C、出水溫度為 40 °C，室內氣溫與輻射溫度均為 20 °C 時，散熱器的額定功率為 3 kW。幫浦的額定質量流率為 0.1 kg/s。供暖迴路以水傳熱，迴路內各模型的介質應設為 MediumWater。",
+      "SimpleHouse.SimpleHouse5": "由於室內過熱，需要控制器在溫度達到設定值時關閉加熱器。這一步採用遲滯控制器，設定為 295.15 ± 1 K（21 至 23 °C），並用溫度感測器量測室內氣溫。",
+      "SimpleHouse.SimpleHouse6": "最後將窗戶面積從 2 m² 增加至 6 m²，並加入通風模型，在日照使室內過熱時引入室外空氣自然冷卻。系統包含風機、風門、氣溫設定範圍為 23 至 25 °C 的控制器，以及有效度固定為 85% 的熱回收器。風門額定壓降與風機額定升壓均為 200 Pa，熱回收器兩側的額定壓降各為 10 Pa。通風系統額定質量流率為 0.1 kg/s。"
+    };
     const dialog = $("tutorial-dialog");
     for (const spec of CircuitEngine.tutorials.values()) {
       const [group,name] = spec.key.split(".");
@@ -103,6 +127,7 @@ const TutorialView = (() => {
       button.setAttribute("aria-haspopup","dialog");
       button.setAttribute("aria-controls",dialog.id);
       button.onclick = () => {
+        $("tutorial-description").textContent = descriptions[spec.key];
         $("tutorial-heading").textContent = spec.key;
         $("tutorial-summary").textContent = spec.title + " · " + spec.startTime + " – " + spec.stopTime + " 秒";
         $("tutorial-link").textContent = path(spec.key) + " ↗";
