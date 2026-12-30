@@ -122,15 +122,31 @@ const TutorialView = (() => {
     };
     const dialog = $("tutorial-dialog");
     for (const spec of CircuitEngine.tutorials.values()) {
-      const group = spec.key.slice(0,spec.key.lastIndexOf(".")), name = spec.key.split(".").at(-1);
+      const group = spec.key.split(".")[0], name = spec.key.split(".").at(-1);
       if (!groups.has(group)) {
         const details = document.createElement("details"), summary = document.createElement("summary");
         summary.textContent = group; details.append(summary);
+        if (group==="ChillerPlant") {
+          const info = document.createElement("p"), link = document.createElement("a");
+          info.className = "example-package-info";
+          link.href = "https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.html";
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.textContent = "官方套件說明 ↗";
+          info.append("冰水機房範例。前三個示範資料中心冷卻與供電，ClosedLoop 測試 ASHRAE Guideline 36 控制順序。",link);
+          details.append(info);
+        }
         $("example-library").append(details); groups.set(group,details);
       }
       const button = document.createElement("button");
       button.className = "button example-item";
-      button.textContent = name;
+      // Wrap long model names at word boundaries in narrow sidebars.
+      const label = document.createElement("span");
+      for (const word of name.split(/(?<=[a-z])(?=[A-Z])/)) {
+        if (label.hasChildNodes()) label.append(document.createElement("wbr"));
+        label.append(word);
+      }
+      button.append(label);
       button.dataset.tutorial = spec.key;
       button.title = spec.title;
       button.setAttribute("aria-haspopup","dialog");

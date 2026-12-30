@@ -340,6 +340,9 @@ h3 { font-size: 14px; margin: 9px 0; }
 .library-tree { margin-top: 12px; padding: 5px 3px; border: 1px solid #c8c8c8; background: #fff; font-size: 12px; }
 .library-group, .example-library, .example-library details { min-width: 0; margin: 0; padding: 0; border: 0; }
 .library-group .library-group, .example-library details { margin-left: 12px; }
+.example-package-info { margin: 2px 6px 7px 19px; color: #506277; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.example-package-info a { display: block; color: #0067b8; }
+.library-tree .example-item span { min-width: 0; overflow-wrap: anywhere; }
 .library-tree summary {
   position: relative;
   min-height: 28px;

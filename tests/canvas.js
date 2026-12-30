@@ -20,8 +20,13 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 18 && groups.every(group => !group.open),
+    assert(groups.length === 17 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
+    const plant = examples.querySelector('a[href$="Buildings.Examples.ChillerPlant.html"]')?.closest("details");
+    assert(plant?.firstElementChild.textContent==="ChillerPlant" &&
+      !plant.querySelector("details") && plant.querySelector(".example-package-info").textContent.includes("冰水機房") &&
+      [...plant.querySelectorAll(":scope > button")].map(b=>b.textContent).join(",")===
+        "ContinuousTimeControl,DiscreteTimeControl,Renewables,ClosedLoop","四個範例應直接列在 ChillerPlant 下方");
     try {
       category.querySelector("summary").click();
       examples.querySelector("summary").click();

@@ -8,6 +8,8 @@
 
 ### 官方教學範例
 
+展開元件庫的「範例 → ChillerPlant」即可直接選取四個冰水機房範例。前三個屬於資料中心冷卻系統（DataCenter），ClosedLoop 用於測試 Guideline 36 的機房控制順序。各範例保留[官方套件](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.html)的完整模型路徑。
+
 27 個範例的「模型說明」譯自 Buildings 14.0.0 各模型 `Documentation(info=…)` 的開頭簡介。完整建模步驟與圖示請參閱各範例附的官方文件連結。
 
 從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。27 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
