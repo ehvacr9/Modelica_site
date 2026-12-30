@@ -15,8 +15,8 @@ const TutorialView = (() => {
   const marks = {
     ThermalResistor:"R", HeatCapacitor:"C", PrescribedHeatFlow:"Q", RadiatorEN442_2:"散熱器",
     BoilerPolynomial:"鍋爐", Junction:"●", ThreeWayEqualPercentageLinear:"閥", TimeTable:"時間表",
-    Hysteresis:"遲滯", BooleanToReal:"0 / 1", HeaterCooler_u:"加熱器", Gain:"× k",
-    GreaterThreshold:">", LessThreshold:"<", Not:"NOT", And:"AND", Or:"OR", Subtract:"−",
+    HeaterCooler_u:"加熱器", Gain:"× k",
+    GreaterThreshold:">", LessThreshold:"<", Not:"NOT", And:"AND", Or:"OR",
     TransitionWithSignal:"→", StepWithSignal:"步驟", InitialStepWithSignal:"初始", Exponential:"風門"
   };
   const icons = {MixingVolume:"mixingVolume", ThermalConductor:"thermalConductor",
@@ -25,7 +25,8 @@ const TutorialView = (() => {
     ConstantEffectiveness:"heatRecovery", WetCoilEffectivenessNTU:"coolingCoil",
     Outside:"outside", MassFlowSource_T:"waterSource", Boundary_pT:"waterSink",
     ReaderTMY3:"weatherReader", Bus:"weatherBus", Constant:"realConstant",
-    TemperatureTwoPort:"temperatureSensor", TemperatureSensor:"temperatureSensor"};
+    TemperatureTwoPort:"temperatureSensor", TemperatureSensor:"heatProbe",
+    Hysteresis:"cdlHysteresis", BooleanToReal:"cdlBooleanToReal", Subtract:"subtract"};
   function svg(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
     for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
@@ -54,7 +55,7 @@ const TutorialView = (() => {
       const g = svg("g",{transform:`translate(${x} ${y})`});
       g.append(svg("title",{},id + " · " + type), svg("rect",{x:-10,y:-9,width:20,height:18,rx:2}));
       if (icons[short]) {
-        const icon = symbol(icons[short]);
+        const icon = symbol(icons[short], defaultRotation(icons[short]));
         for (const [k,v] of Object.entries({x:-10,y:-8,width:20,height:12})) icon.setAttribute(k,v);
         g.append(icon);
       } else {

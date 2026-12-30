@@ -304,7 +304,39 @@ function symbol(type, rotation = 0) {
   // Shared 72 × 72 drawing area centered on the routing origin (60, 36).
   const square = "M 24 0 H 96 V 72 H 24 Z";
   const roundedSquare = "M 28 0 H 92 Q 96 0 96 4 V 68 Q 96 72 92 72 H 28 Q 24 72 24 68 V 4 Q 24 0 28 0 Z";
+  const hysteresis = [
+    {d: roundedSquare, className:"icon-control"},
+    {d:"M 35 9 V 60 H 87 M 32 14 L 35 9 L 38 14 M 82 57 L 87 60 L 82 63", className:"icon-axis"},
+    {d:"M 48 18 V 60 M 74 18 V 60", className:"icon-threshold"},
+    {d:"M 35 50 H 74 V 18 H 86 M 74 18 H 48 V 50", className:"icon-feedback"},
+    {d:"M 43 32 L 48 41 L 53 32 Z M 69 36 L 74 27 L 79 36 Z", className:"icon-signal"},
+    {d:"M 35 50 H 74 M 48 18 H 86", className:"icon-switch"}
+  ];
+  const booleanToReal = [
+    {d: roundedSquare, className:"icon-control"},
+    // B → R and the low/high levels are symbols, not hard-coded output values.
+    {d:"M 36 35 V 13 H 42 C 51 13 51 24 42 24 H 36 M 42 24 C 52 24 52 35 42 35 H 36",className:"icon-boolean"},
+    {d:"M 72 35 V 13 H 78 C 88 13 88 25 78 25 H 72 M 77 25 L 85 35 M 54 24 H 65 M 60 19 L 65 24 L 60 29",className:"icon-feedback"},
+    {d:"M 36 58 H 60 V 46 H 84", className:"icon-feedback"},
+    {d:"M 36 58 H 60",className:"icon-switch"}
+  ];
   const shapes = {
+    heatProbe: [
+      {d:"M 24 36 H 58",className:"icon-flow"},
+      {d:"M 62 36 H 96",className:"icon-control-line"},
+      {d:"M 54 51 V 6 A 6 6 0 0 1 66 6 V 51 C 76 58 71 72 60 72 S 44 58 54 51 Z",className:"icon-probe"},
+      {d:"M 56 52 V 20 H 64 V 52 A 9 9 0 1 1 56 52 Z",className:"icon-terminal"},
+      {d:"M 41 12 H 50 M 45 20 H 50 M 41 28 H 50 M 72 13 V 29 M 82 13 L 72 22 L 82 29",className:"icon-probe-detail"}
+    ],
+    subtract: [
+      {d:roundedSquare,className:"icon-control"},
+      // u1 enters on the left, u2 at the bottom, y exits on the right.
+      {d:"M 24 36 H 41 M 60 55 V 72 M 79 36 H 96",className:"icon-control-line"},
+      {d:"M 41 36 A 19 19 0 1 0 79 36 A 19 19 0 1 0 41 36 Z",className:"icon-sum-ring"},
+      {d:"M 51 36 H 69",className:"icon-minus"}
+    ],
+    cdlHysteresis: hysteresis, mslHysteresis: hysteresis,
+    cdlBooleanToReal: booleanToReal, mslBooleanToReal: booleanToReal,
     fixedTemperature: [
       {d: square, className: "icon-temperature"},
       {d: "M 42 46 V 59 M 42 52 L 51 46 M 42 52 L 51 59", className: "icon-detail"},
@@ -385,7 +417,7 @@ function symbol(type, rotation = 0) {
       {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
     ]
   };
-  if (Object.hasOwn(StudioParts.parts,type)) {
+  if (!shapes[type] && Object.hasOwn(StudioParts.parts,type)) {
     const def = StudioParts.parts[type];
     const frame = document.createElementNS(ns,"rect");
     for (const [k,v] of Object.entries({x:24,y:0,width:72,height:72,rx:8,
@@ -394,7 +426,7 @@ function symbol(type, rotation = 0) {
     mark.setAttribute("x",60); mark.setAttribute("y",41); mark.setAttribute("text-anchor","middle");
     mark.setAttribute("font-size",14); mark.setAttribute("fill","#173c58"); mark.setAttribute("stroke","none");
     mark.textContent = ({thermalResistor:"R",heatCapacitor:"C",gain:"× k",pid:"PI",andGate:"AND",
-      orGate:"OR",subtract:"−",greater:">",less:"<",junction:"三通",heatProbe:"T",waterProbe:"T 水",
+      orGate:"OR",greater:">",less:"<",junction:"三通",waterProbe:"T 水",
       heatInput:"Q",schedule:"時程",transition:"→",alternative:"分支",solarBus:"☀",damper:"風門"})[type] ||
       def.name.replace(/^(開迴路|閉迴路|多項式|預設|定流量|比例|外部溫度)/,"").slice(0,4);
     group.append(frame); svg.append(group,mark);

@@ -269,8 +269,19 @@ document.getElementById("app").addEventListener("load", async event => {
         button.click();
         assert($("tutorial-dialog").open && $("tutorial-heading").textContent === key &&
           $("tutorial-preview").querySelector("polyline"), key + " 預覽失敗");
+        const system3Icons = {senTemRoo:"icon-probe", sub:"icon-minus", con:"icon-threshold", mWat_flow:"icon-boolean"};
+        if (key === "SpaceCooling.System3") {
+          for (const icon of Object.values(system3Icons))
+            assert($("tutorial-preview").querySelector(".symbol ." + icon), "預覽缺少 " + icon);
+        }
         $("load-tutorial").click();
         const data = app.eval("model");
+        if (key === "SpaceCooling.System3") {
+          for (const [id, icon] of Object.entries(system3Icons)) {
+            const shape = doc.querySelector(`[data-component-id="${id}"] .symbol`);
+            assert(shape?.querySelector("path." + icon) && !shape.querySelector("text,image"), id + " 應使用本機向量圖示");
+          }
+        }
         const code = app.eval("CircuitEngine.generate(JSON.parse(JSON.stringify(model)), true)");
         assert(data.tutorial === key && !code.includes("extends Buildings.Examples.Tutorial." + key) &&
           code.includes("StopTime=" + data.stopTime) && $("empty").hidden, key + " 載入失敗");

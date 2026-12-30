@@ -138,6 +138,15 @@
 .symbol .icon-light-line { fill: none; stroke: #fff; stroke-width: 2; }
 .symbol .icon-control { fill: #fff; stroke: #00007f; stroke-width: 1.5; }
 .symbol .icon-control-line { fill: none; stroke: #00007f; stroke-width: 1.5; }
+.symbol .icon-probe { fill: white; stroke: #555; stroke-width: 1.5; }
+.symbol .icon-probe-detail { fill: none; stroke: #333; stroke-width: 2.5; }
+.symbol .icon-axis { fill: none; stroke: #8393ac; stroke-width: 1.6; }
+.symbol .icon-threshold { fill: none; stroke: #8998ad; stroke-width: 1.5; stroke-dasharray: 3 4; }
+.symbol .icon-signal { fill: #00007f; stroke: none; }
+.symbol .icon-feedback { fill: none; stroke: #00007f; stroke-width: 3; }
+.symbol .icon-switch, .symbol .icon-boolean { fill: none; stroke: #c100ae; stroke-width: 3; }
+.symbol .icon-sum-ring { fill: #f1f5ff; stroke: #00007f; stroke-width: 2; }
+.symbol .icon-minus { fill: none; stroke: #00007f; stroke-width: 4; }
 .symbol .icon-pipe { fill: none; stroke: #0080ff; stroke-width: 4; }
 .symbol .icon-pipe-body { fill: #0080ff; stroke: #222; stroke-width: 1; }
 .symbol .icon-fan { fill: #0064c7; stroke: #222; stroke-width: 1.5; }
