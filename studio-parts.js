@@ -101,7 +101,7 @@ const StudioParts = (() => {
       }));
     }
   }
-  function modifier(type, settings, binding) {
+  function modifier(type, settings, binding, starts) {
     const def = parts[type], mods = [...(def.fixed || [])];
     if (binding) mods.push("redeclare package Medium = " + binding.mediumId);
     const values = (...keys) => keys.map(k=>settings.get(k)).join(",");
@@ -116,6 +116,7 @@ const StudioParts = (() => {
         mods.push(key==="fixedT" ? "T(fixed="+value+")" : key+"="+value);
       }
     }
+    mods.push(...starts);
     return mods.length ? "("+mods.join(", ")+")" : "";
   }
   return {parts, register, modifier};

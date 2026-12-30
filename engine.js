@@ -657,13 +657,24 @@ const CircuitEngine = (() => {
   const airScales = ports => ports.map(port => `state_${port}_inflow(X(nominal={0.01, 1}))`);
   const sourceScale = ["h_internal(nominal=Medium.h_default)"];
   const aliasModifiers = {
+    // Only synchronize unfixed heat port guesses. Retain the existing state,
+    // fixed flags and solver scales even when a nominal conflict remains.
+    heater: ["preHea(port(T(start=T_start)))"],
+    boiler: ["heaCapDry(port(T(start=T_start)))", "UAOve(port_b(T(start=T_start)))",
+      "preHeaFlo(port(T(start=T_start)))", "temSen(port(T(start=T_start)))"],
+    radiator: ["preRad(each port(T(start=T_start)))", "preCon(each port(T(start=T_start)))",
+      ...["Con","Rad"].flatMap(side => [
+        "heatPort" + side + "(T(start=studio" + side + "Start))",
+        "preSum" + side + "(port(T(start=studio" + side + "Start)))"
+      ])],
     mixingVolume: ["hOut_internal(nominal=Medium.h_default)"],
     airFan: ["heatPort(T(start=T_start))", "prePow(port(T(start=T_start)))"],
     outside: sourceScale,
     waterSource: sourceScale,
     waterSink: sourceScale,
     heatRecovery: [...portScales(["b1", "a2"]), ...airScales(["a1", "b1", "a2", "b2"])],
-    coolingCoil: [...portScales(["a2", "b2"]), ...airScales(["a2", "b2"])]
+    coolingCoil: [...portScales(["a2", "b2"]), ...airScales(["a2", "b2"]),
+      "heaCooHum_u(heatPort(T(start=Medium2.T_default)))", "preHea(port(T(start=Medium2.T_default)))"]
   };
 
   function derivedClasses(data, lines) {
@@ -677,7 +688,9 @@ const CircuitEngine = (() => {
       while (names.has(name)) name += "_";
       names.add(name);
       classes.set(type, name);
-      lines.push(`  model ${name}`, `    extends ${base}(\n      ${aliasModifiers[type].join(",\n      ")});`, `  end ${name};`);
+      lines.push(`  model ${name}`);
+      if (type === "radiator") lines.push("    parameter Modelica.Units.SI.Temperature studioConStart=288.15, studioRadStart=288.15;");
+      lines.push(`    extends ${base}(\n      ${aliasModifiers[type].join(",\n      ")});`, `  end ${name};`);
     }
     return classes;
   }
@@ -708,6 +721,23 @@ const CircuitEngine = (() => {
       const net = findNet(volume.id + ".p");
       // Multiple volumes on the same net may have independent initial conditions.
       roomStarts.set(net, roomStarts.has(net) ? null : volume.id + ".T_start");
+    }
+    // Buildings weather buses give TDryBul a 293.15 K guess. Match that
+    // guess only where it actually drives a prescribed thermal boundary.
+    const dryBulbNets = new Set();
+    for (const part of data.components) {
+      if (part?.type !== "weatherBus" && part?.type !== "solarBus") continue;
+      for (const port of ports(part)) {
+        if (connectorName(part.type,port,part) === "TDryBul")
+          dryBulbNets.add(findNet(part.id + "." + port));
+      }
+    }
+    for (const part of data.components) {
+      if (part?.type !== "temperatureInput" && part?.type !== "prescribedTemperature") continue;
+      const [signal,thermal] = part.type === "temperatureInput" ? ["pin0","pin1"] : ["n","p"];
+      if (!dryBulbNets.has(findNet(part.id + "." + signal))) continue;
+      const net = findNet(part.id + "." + thermal);
+      if (!roomStarts.has(net)) roomStarts.set(net,"293.15");
     }
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
     const roomModel = volumes.length > 0;
@@ -799,7 +829,22 @@ const CircuitEngine = (() => {
       parts.set(part.id, {kind: part.type, ports: ports(part), part});
       if (part.type === "medium" || part.type === "waterMedium") continue;
       let modifier = "";
-      if (Object.hasOwn(StudioParts.parts,part.type)) modifier = StudioParts.modifier(part.type,settings,binding);
+      if (Object.hasOwn(StudioParts.parts,part.type)) {
+        const starts = [];
+        for (const port of definition.ports) {
+          if (definition.domains[port] !== "heat") continue;
+          const start = roomStarts.get(findNet(part.id + "." + port));
+          if (!start) continue;
+          const connector = definition.connectors[port];
+          starts.push(part.type === "radiator" ?
+            "studio" + connector.slice(-3) + "Start=" + start : connector + "(T(start=" + start + "))");
+        }
+        modifier = StudioParts.modifier(part.type, settings, binding, starts);
+      }
+      else if (part.type === "prescribedTemperature") {
+        const start = roomStarts.get(findNet(part.id + ".p"));
+        if (start === "293.15") modifier = "(port(T(start=293.15)))";
+      }
       else if (definition.parameter) {
         const value = part.value;
         const actual = part.type === "fixedHeatFlow" && automaticHeatFlow ? expressions.resolve("QRooInt_flow") : numeric(value);
@@ -1172,6 +1217,7 @@ const CircuitEngine = (() => {
       });
       signal?.throwIfAborted();
       const result = parseCsv(response);
+      Object.defineProperty(result, "rawCsv", {value:response});
       report("OpenModelica 模擬完成（使用已下載資源包）", 100);
       complete = true;
       return result;

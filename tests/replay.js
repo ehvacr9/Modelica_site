@@ -421,6 +421,60 @@ document.getElementById("app").addEventListener("load", async event => {
       }
     } finally { engine.simulate = simulate; }
   });
+  test("zero flow creates gaps only for the matching circuit and keeps raw data", () => {
+    app.loadSystem2();
+    const raw = {timeIndex:0, names:["time","cooCoi.sta_a1.T","cooCoi.port_a1.m_flow",
+      "cooCoi.sta_b2.T","cooCoi.m2_flow","vol.T"], columns:[
+      [0,1,2,3,4],[301,252,302,303,249],[1,1e-8,-1,-2,0],[284,285,286,287,288],[1,1,1,1,1],[293,293,293,293,293]
+    ],rawCsv:new Uint8Array([1,2,3])};
+    const snapshot = JSON.stringify(raw);
+    app.showResults(raw);
+    const row = i => doc.querySelector('[data-variable-row="' + i + '"]');
+    assert(row(1).cells[1].textContent === "停流" && row(3).cells[1].textContent === "288", "雙流路誤判");
+    $("result-filter").value = "含停流區段";
+    $("result-filter").dispatchEvent(new app.Event("change"));
+    assert(!row(1).hidden && row(3).hidden, "停流篩選未套用");
+    const view = app.eval("ResultView");
+    const engine = app.eval("CircuitEngine");
+    const parsed = engine.parseCsv(new TextEncoder().encode(view.comparisonCsv(app.eval("simulationResult"))));
+    assert(parsed.columns[1][4] === 249 && parsed.names[1] === raw.names[1], "對照 CSV 不可覆寫停流溫度");
+    app.showVariable(1,false);
+    const path = $("plot").querySelector("path[d]");
+    assert(path && (path.getAttribute("d").match(/M/g)||[]).length === 2 &&
+      !path.getAttribute("d").includes("NaN"), "停流期間不得連線");
+    assert($("plot-label").textContent.includes("停流") && !$("raw-csv").disabled, "缺少停流標示或 CSV");
+    $("raw-results").click();
+    assert(row(1).cells[1].textContent === "249" && row(1).querySelector("input").checked, "原始值或選取遺失");
+    $("raw-results").click();
+    assert(row(1).cells[1].textContent === "停流" && JSON.stringify(raw) === snapshot, "修改了原始資料");
+    app.clearResults();
+    assert($("raw-csv").disabled && $("raw-results").disabled, "清空後仍可取得舊資料");
+  });
+
+  test("all stopped or unknown flow preserves unambiguous user readings", () => {
+    app.loadSystem2();
+    app.showResults({names:["time","cooCoi.sta_a1.T","cooCoi.m1_flow","cooCoi.sta_b2.T"],
+      timeIndex:0, columns:[[0,1],[289,280],[0,0],[277,278]]});
+    assert($("plot-label").textContent.includes("全程停流") &&
+      !/NaN|Infinity/.test($("plot-area").innerHTML), "全程停流圖表無效");
+    assert(doc.querySelector('[data-variable-row="3"]').cells[1].textContent === "278", "缺流率不得自行補值");
+  });
+
+  test("recover verified fixed pump loop, drop it on edits and never overwrite real data", () => {
+    const engine = app.eval("CircuitEngine"), view = app.eval("ResultView");
+    const m = engine.createTutorial("SimpleHouse.SimpleHouse4");
+    const raw = {names:["time","pum.m_flow"],timeIndex:0,columns:[[0,1],[3,4]]};
+    const filled = view.prepare(raw,m);
+    const col = (result,name) => result.columns[result.names.indexOf(name)];
+    assert(col(filled,"rad.port_b.m_flow")[0] === -0.1 && col(filled,"pum.m_flow")[1] === 4, "流率符號或覆寫錯誤");
+    m.components.find(c => c.id === "conPum").k = 0.2;
+    const edited = view.prepare(raw,m);
+    assert(!edited.names.includes("rad.port_b.m_flow") && col(edited,"pum.m_flow_in")[1] === 0.2, "修改後誤用原範例");
+    m.wires = m.wires.filter(w => w.from.id !== "conPum" && w.to.id !== "conPum");
+    assert(!view.prepare(raw,m).names.includes("pum.m_flow_in"), "拆線後仍顯示舊別名");
+    app.loadSystem1();
+  });
+
   test("simulation failure unlocks the editor and stays on modeling", async () => {
     const engine = app.eval("CircuitEngine"), simulate = engine.simulate;
     engine.simulate = async () => { throw new Error("測試編譯失敗"); };

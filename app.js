@@ -129,6 +129,9 @@ function invalidate() {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  $("raw-results").disabled = $("raw-csv").disabled = $("compare-csv").disabled = true;
+  $("raw-results").checked = false;
+  $("result-notes").textContent = "數值為模擬結束值。";
   updateCurveProgress = null;
   selectedVariables = new Set();
   variableColors.clear();
@@ -146,6 +149,8 @@ function clearResults() {
   $("workspace-count").textContent = "0";
   $("workspace-search").value = "";
   $("workspace-search").disabled = true;
+  $("result-filter").disabled = true;
+  $("result-filter").replaceChildren(new Option("全部變數",""));
   $("workspace-empty").textContent = "模擬完成後顯示變數";
 }
 
@@ -1951,9 +1956,9 @@ function installModel(sample) {
 // against OpenModelica's ScalarVariable units, keeping unknown fields unlabelled.
 const resultFields = [
   ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine"],
-  ["質量流率","kg/s","m_flow m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
+  ["質量流率","kg/s","m_flow m_flow_in m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
   ["體積流率","m³/s","VMachine_flow"], ["功率","W","P"],
-  ["熱流率","W","Q_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
+  ["熱流率","W","Q_flow QFue_flow QWat_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
   ["熱容量流率","W/K","C1_flow C2_flow CMin_flow"], ["比焓","J/kg","h_outflow"],
   ["內能","J","U"], ["質量","kg","m mXi[1]"], ["質量分率","1","Xi[1]"],
   ["質量分率","kg/kg","X[1] X[2] Xi_outflow[1]"], ["效率","1","eta etaHyd etaMot eff.etaMot eff.eta_internal"],
@@ -1966,6 +1971,10 @@ const resultFields = [
 const resultMetadata = new Map(resultFields.flatMap(([quantity,unit,fields]) =>
   fields.split(" ").map(field => [field, {quantity,unit}])));
 
+const quantityByUnit = new Map(resultFields.map(([quantity,unit]) => [unit,quantity]));
+for (const [unit, quantity] of [["K","溫度"],["Pa","壓力"],["W","功率"],["J","能量"],["1","無因次"],["K/s","溫度變化率"]])
+  quantityByUnit.set(unit,quantity);
+
 function variableQuantity(name) {
   if (name === "time") return {quantity: "時間", unit: "s"};
   const derivative = /^der\((.+)\)$/.exec(name);
@@ -1973,8 +1982,10 @@ function variableQuantity(name) {
   const component = model.components.find(item => item.id === parts[0]);
   if (!component) return null;
   const field = parts.slice(1).join(".")
-    .replace(/^(?:port(?:_[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
-  const metadata = resultMetadata.get(field);
+    .replace(/^(?:port(?:_[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]?|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
+  const xmlUnit = resultUnits.get(component.type + "." + parts.slice(1).join("."));
+  const unit = xmlUnit?.replace("m3", "m³").replace("m2", "m²");
+  const metadata = resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
   if (!metadata) return null;
   const quantity = {unit:metadata.unit, quantity:weatherSignalNames[field] || metadata.quantity};
   if (!derivative) return quantity;
@@ -1986,8 +1997,9 @@ function drawPlot(result, times) {
   const svg = $("plot");
   svg.replaceChildren();
   const minT = times[0], maxT = times.at(-1);
-  const minV = Math.min(...result.map(series => series.min));
-  const maxV = Math.max(...result.map(series => series.max));
+  const visible = result.filter(series => Number.isFinite(series.min));
+  const minV = visible.length ? Math.min(...visible.map(series => series.min)) : 0;
+  const maxV = visible.length ? Math.max(...visible.map(series => series.max)) : 1;
   const padding = minV === maxV ? Math.max(Math.abs(minV) * 0.05, 1) : 0;
   const bottomV = minV - padding, topV = maxV + padding;
   const spanT = maxT - minT || 1, spanV = topV - bottomV;
@@ -2015,7 +2027,7 @@ function drawPlot(result, times) {
   const xs = times.map(x);
   const curves = result.map((series, index) => {
     const color = series.color || curvePalette[index % curvePalette.length];
-    const line = document.createElementNS(svg.namespaceURI, "polyline");
+    const line = document.createElementNS(svg.namespaceURI, series.mask ? "path" : "polyline");
     line.setAttribute("fill", "none");
     line.setAttribute("stroke", color);
     line.setAttribute("stroke-width", "2.5");
@@ -2028,11 +2040,17 @@ function drawPlot(result, times) {
     legend.className = "plot-series"; legend.setAttribute("role", "listitem");
     const swatch = document.createElement("span");
     swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
-    legend.append(swatch, document.createTextNode(`${series.variable}　${series.min.toPrecision(4)} – ${series.max.toPrecision(4)}`));
+    const range = Number.isFinite(series.min) ? series.min.toPrecision(4) + " – " + series.max.toPrecision(4) : "全程停流";
+    legend.append(swatch, document.createTextNode(series.variable + "　" + range));
+    const status = document.createElement("span");
+    if (series.mask) {
+      status.className = "stopped";
+      legend.append(status);
+    }
     $("plot-label").append(legend);
     const ys = series.values.map(y);
     const points = ys.map((v, i) => xs[i] + "," + v);
-    return {line, marker, ys, points};
+    return {line, marker, ys, points, mask:series.mask, status};
   });
   // All series share a time axis. Keep the last sample at duplicate event times.
   updateCurveProgress = () => {
@@ -2046,7 +2064,23 @@ function drawPlot(result, times) {
     const ratio = low < times.length ? (replayTime - times[last]) / (times[low] - times[last]) : 0;
     const cx = x(replayTime);
     for (const curve of curves) {
-      const {line, marker, ys, points} = curve;
+      const {line, marker, ys, points, mask, status} = curve;
+      if (mask) {
+        // Never interpolate between opposite sides of a stopped interval.
+        if (curve.count !== low) {
+          curve.count = low;
+          curve.prefix = points.slice(0,low).map((point,i) => mask[i] ? "" :
+            (i === 0 || mask[i-1] ? "M" : "L") + point).join(" ");
+        }
+        const stopped = mask[last] || (ratio > 0 && mask[low]);
+        const cy = ratio ? ys[last] + ratio * (ys[low] - ys[last]) : ys[last];
+        line.setAttribute("d",curve.prefix + (stopped || !ratio ? "" : " L" + cx + "," + cy));
+        marker.style.display = stopped ? "none" : "";
+        marker.setAttribute("cx",cx);
+        marker.setAttribute("cy",cy);
+        status.textContent = stopped ? " · 停流" : " · 斷線處為停流";
+        continue;
+      }
       if (curve.count !== low) {
         curve.count = low;
         curve.prefix = points.slice(0, low).join(" ");
@@ -2098,12 +2132,16 @@ function syncVisibleSelection() {
   all.indeterminate = checked > 0 && checked < count;
 }
 
-$("workspace-search").addEventListener("input", event => {
-  const query = event.target.value.trim().toLowerCase().split(/\s+/);
+$("workspace-search").addEventListener("input", filterWorkspace);
+$("result-filter").addEventListener("change", filterWorkspace);
+function filterWorkspace() {
+  const category = $("result-filter").value;
+  const query = $("workspace-search").value.trim().toLowerCase().split(/\s+/);
   const rows = $("workspace-variables").rows;
   let count = 0;
   for (const row of rows) {
-    row.hidden = !query.every(term => row.dataset.search.includes(term));
+    row.hidden = (category && !row.dataset.categories.split("|").includes(category)) ||
+      !query.every(term => row.dataset.search.includes(term));
     if (!row.hidden) count++;
   }
   $("workspace-count").textContent = count === rows.length ? String(count) : count + " / " + rows.length;
@@ -2111,7 +2149,7 @@ $("workspace-search").addEventListener("input", event => {
   $("workspace-empty").hidden = count > 0;
   $("workspace-table-wrap").scrollTop = 0;
   syncVisibleSelection();
-});
+}
 
 $("select-all-variables").addEventListener("change", event => {
   for (const index of visibleIndices()) {
@@ -2134,11 +2172,14 @@ function drawSelectedVariables() {
   const times = simulationResult.columns[simulationResult.timeIndex];
   const series = [...selectedVariables].map(index => {
     const values = simulationResult.columns[index];
+    const mask = simulationResult.stopped.get(index)?.mask;
+    const active = mask ? values.filter((_,i) => !mask[i]) : values;
     return {
+      mask,
       variable: simulationResult.names[index],
       color: variableColors.get(index),
-      min: Math.min(...values),
-      max: Math.max(...values),
+      min: Math.min(...active),
+      max: Math.max(...active),
       values
     };
   });
@@ -2207,10 +2248,27 @@ $("replay-progress").addEventListener("input", event => {
 });
 $("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 
-function showResults(result) {
+function showResults(raw, switching = false) {
+  if (!switching) $("raw-results").checked = false;
+  const original = $("raw-results").checked;
+  const selection = switching ? [...selectedVariables].map(i => simulationResult.names[i]) : [];
+  const position = replayTime;
+  const colors = switching ? new Map(simulationResult.names.map((name,i) => [name,variableColors.get(i)])) : new Map();
+  const result = original ? {...raw, original:raw, sources:new Map(), units:new Map(), stopped:new Map()} :
+    ResultView.prepare(raw, model);
   simulationResult = result;
-  $("workspace-search").value = "";
+  $("raw-results").disabled = false;
+  $("raw-csv").disabled = !raw.rawCsv;
+  $("compare-csv").disabled = false;
+  $("result-notes").textContent = original ? "原始結束值與曲線，包含停流時的端口讀值。" :
+    "顯示結束值。" + (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
+    (result.sources.size ? "標記可查看欄位來源。" : "");
+  if (!switching) $("workspace-search").value = "";
   $("workspace-search").disabled = false;
+  const filter = $("result-filter");
+  const category = switching ? filter.value : "";
+  const categories = new Set();
+  filter.disabled = false;
   $("workspace-table-wrap").scrollTop = 0;
   selectedVariables = new Set();
   variableColors.clear();
@@ -2236,7 +2294,7 @@ function showResults(result) {
     });
     const color = document.createElement("input");
     color.type = "color"; color.className = "workspace-color";
-    color.value = curvePalette[index % curvePalette.length];
+    color.value = colors.get(name) || curvePalette[index % curvePalette.length];
     variableColors.set(index, color.value);
     color.setAttribute("aria-label", `設定 ${name} 線條顏色`);
     color.title = `設定 ${name} 線條顏色`;
@@ -2247,22 +2305,64 @@ function showResults(result) {
     color.addEventListener("input", updateColor);
     color.addEventListener("change", updateColor);
     controls.append(checkbox, color, button);
+    const source = result.sources.get(name);
+    if (source) {
+      const tag = document.createElement("span");
+      tag.className = "result-source";
+      tag.textContent = index >= raw.names.length ? "補充" : "原始";
+      tag.title = source;
+      tag.setAttribute("aria-label",source);
+      controls.append(tag);
+    }
     nameCell.append(controls);
     const value = result.columns[index].at(-1);
     valueCell.textContent = Number(value.toPrecision(7)).toString();
     valueCell.title = String(value);
+    const stop = result.stopped.get(index);
+    if (stop?.mask.at(-1)) {
+      valueCell.className = "stopped";
+      valueCell.textContent = "停流";
+      valueCell.title = stop.rate + " 接近零，原始溫度 " + value + " K";
+    }
     const unitCell = document.createElement("td");
-    const metadata = variableQuantity(name);
+    const extraUnit = result.units.get(name);
+    const metadata = variableQuantity(name) || (extraUnit ? {unit:extraUnit,
+      quantity:extraUnit === "kg/m³" ? "密度" : quantityByUnit.get(extraUnit) || extraUnit} : null);
     unitCell.textContent = metadata ? metadata.unit : "—";
     unitCell.title = metadata ? metadata.quantity + "（" + metadata.unit + "）" : "未知單位";
     const part = model.components.find(item => item.id === name.replace(/^der\(/,"").split(".")[0]);
-    row.dataset.search = [name, definitions[part?.type]?.name, metadata?.quantity, metadata?.unit].join(" ").toLowerCase();
+    const labels = [metadata?.quantity || "未分類"];
+    if (stop) labels.push("含停流區段");
+    if (source) labels.push(index >= raw.names.length ? "補充欄位" : "來源說明");
+    row.dataset.categories = labels.join("|");
+    labels.forEach(label => categories.add(label));
+    row.dataset.search = [name, source, stop ? "停流" : "", definitions[part?.type]?.name, metadata?.quantity, metadata?.unit].join(" ").toLowerCase();
     row.append(nameCell, valueCell, unitCell); body.append(row);
   });
   $("workspace-count").textContent = String(result.names.length);
   $("workspace-empty").hidden = true;
   document.querySelectorAll(".workspace-sort").forEach(button => { button.disabled = false; });
+  if (result.order) {
+    const rows = [...body.rows];
+    body.append(...result.order.map(i => rows[i]));
+    if (result.order.length !== rows.length) {
+      const included = new Set(result.order);
+      body.append(...rows.filter((_,i) => !included.has(i)));
+      $("result-notes").textContent += "網頁獨有欄位列於最後，對照 CSV 不含此欄。";
+    }
+  }
+  filter.replaceChildren(new Option("全部變數",""), ...[...categories].sort().map(label => new Option(label,label)));
+  if (categories.has(category)) filter.value = category;
   sortWorkspace();
+  if (switching) {
+    filterWorkspace();
+    replayTime = position;
+    selectedVariables = new Set(selection.map(name => result.names.indexOf(name)).filter(i => i >= 0));
+    syncVariableSelection();
+    drawSelectedVariables();
+    updateReplayControls();
+    return;
+  }
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
   const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) :
     model.tutorial ? ["vol.T", "zon.T", "walCap.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
@@ -2272,6 +2372,21 @@ function showResults(result) {
   else syncVariableSelection();
   $("result-state").textContent = "模擬完成";
 }
+
+$("raw-results").addEventListener("change", () => {
+  if (!simulationResult) return;
+  pauseReplay();
+  showResults(simulationResult.original, true);
+});
+$("compare-csv").addEventListener("click", () => {
+  if (!simulationResult) return;
+  const result = simulationResult.order ? simulationResult : ResultView.prepare(simulationResult.original, model);
+  downloadFile(ResultView.comparisonCsv(result), "text/csv;charset=utf-8", "OpenModelica_comparison.csv");
+});
+$("raw-csv").addEventListener("click", () => {
+  const bytes = simulationResult?.original.rawCsv;
+  if (bytes) downloadFile(bytes, "text/csv;charset=utf-8", "OpenModelica_res.csv");
+});
 
 function sortWorkspace() {
   const body = $("workspace-variables");

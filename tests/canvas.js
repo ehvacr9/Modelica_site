@@ -325,7 +325,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const label = id => doc.querySelector(`.node[aria-label$=" ${id}"] .node-label small`).textContent;
       const conductor = model.components.find(item => item.id === "theCon");
       const constant = model.components.find(item => item.id === "mAir_flow");
-      assert(label("theCon") === `G=${conductor.value}` && code.includes(`theCon(${label("theCon")}, port_b(T(start=vol.T_start)))`) &&
+      assert(label("theCon") === `G=${conductor.value}` && code.includes(`theCon(${label("theCon")}, port_a(T(start=293.15)), port_b(T(start=vol.T_start)))`) &&
         label("hex") === "eps=eps" && code.includes(label("hex")) &&
         label("mAir_flow") === `k=${constant.value}` && code.includes(`mAir_flow(${label("mAir_flow")})`) &&
         label("preHea") === "Q_flow=QRooInt_flow" && code.includes(label("preHea")) &&

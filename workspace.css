@@ -628,3 +628,12 @@ h3 { font-size: 14px; margin: 9px 0; }
 
 .port.domain-step, .port.domain-transition { background:#7958af; }
 .wire-domain-step, .wire-domain-transition { --wire-color:#7958af; }
+
+.result-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-top:10px; font-size:13px; }
+.result-actions label { display:flex; align-items:center; gap:5px; }
+.result-actions .button { min-height:30px; font-size:13px; padding:4px 9px; }
+.workspace-table td.stopped, .plot-series .stopped { color:#98620b; }
+.workspace-name .result-source { color:#35678b; font-size:11px; flex:none; }
+
+.result-filter { display:grid; grid-template-columns:minmax(90px, 34%) minmax(0,1fr); gap:6px; }
+#result-filter { width:100%; min-width:0; border:1px solid #c5cbd1; border-radius:5px; color:inherit; background:white; padding:5px; }
