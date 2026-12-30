@@ -1,5 +1,7 @@
 const TutorialView = (() => {
   const labels = {
+    TRet:"機房回風溫度（K）",mWater_flow_nominal:"額定水流率（kg/s）",UA_nominal:"盤管額定熱導（W/K）",
+    TSupSet:"送風設定溫度（K）",requestDelay:"溫度偏差持續時間（s）",
     controlPeriod:"離散控制器取樣週期（s）",VGrid:"交流電網額定電壓（V）",VDC:"直流母線額定電壓（V）",
     PVArea:"太陽光電板面積（m²）",batteryEnergy:"電池最大儲能（J）",
     QRoo_flow:"機房熱負載（W）",mCHW_flow_nominal:"冰水額定質量流率（kg/s）",mCW_flow_nominal:"冷卻水額定質量流率（kg/s）",
@@ -92,6 +94,7 @@ const TutorialView = (() => {
     const groups = new Map([["SpaceCooling",$("sample").closest("details")]]);
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "ChillerPlant.Guideline36.ClosedLoop":"本例採用 ASHRAE Guideline 36 控制一次泵冰水系統，包含兩台相同的冰水主機、兩台共管變速冰水泵及兩台共管定速冷卻水泵。盤管入口混合 70% 的室內回風（28 °C）與 30% 外氣。控制器調節冰水閥，使送風維持在 18 °C，並依溫差持續時間與閥門開度，向機房提出供水溫度重設及啟動請求。",
       "ChillerPlant.DataCenter.DiscreteTimeControl":"本模型採用離散時間的微調與響應（Trim and Respond）邏輯控制資料中心冰水系統。控制器預設每 120 秒取樣一次，依送風溫度與設定值的偏差調整控制輸出。另一個 ContinuousTimeControl 範例則以 PI 控制器近似此邏輯，以縮短運算時間。",
       "ChillerPlant.DataCenter.Renewables":"資料中心同時有直流及交流負載，由電網、風力發電機及太陽光電陣列供電。電池在夜間充電、白天放電，充放電邏輯由控制器 con 內的有限狀態機執行。機房與冰水設備整合在連續控制子模型中。",
       "ChillerPlant.DataCenter.ContinuousTimeControl":"本模型模擬資料中心的冰水系統，以比例積分（PI）控制器近似逐步微調與響應（Trim and Respond）邏輯，藉此縮短運算時間。可觀察水側自然冷卻、冰水主機及冷卻塔的運作，並比較空調與資訊設備耗電量。",
@@ -136,6 +139,8 @@ const TutorialView = (() => {
         $("tutorial-description").textContent = descriptions[spec.key];
         $("tutorial-heading").textContent = spec.key;
         $("tutorial-summary").textContent = spec.title + " · " + spec.startTime + " – " + spec.stopTime + " 秒";
+        if (spec.key==="ChillerPlant.Guideline36.ClosedLoop")
+          $("tutorial-summary").textContent += " · 可編輯與匯出。目前 OpenModelica 無法編譯機房控制器的事件迴路。";
         $("tutorial-link").textContent = path(spec.key) + " ↗";
         $("tutorial-link").href = "https://build.openmodelica.org/Documentation/" + path(spec.key) + ".html";
         $("tutorial-preview").replaceChildren(draw(spec.key));

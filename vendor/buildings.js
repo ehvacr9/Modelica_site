@@ -7,10 +7,15 @@ export const externalsURL = "https://libraries.openmodelica.org/precompiled/wasm
 export const mount = "/studio/Buildings/";
 
 const packages = new Map([
-  ["", ["BaseClasses","BoundaryConditions","Controls","Electrical","Fluid","HeatTransfer","Media","Types","Utilities"]],
+  ["", ["BaseClasses","BoundaryConditions","Controls","Electrical","Fluid","HeatTransfer","Media","Templates","Types","Utilities"]],
+  ["Templates", ["Components"]],
+  ["Templates/Components", ["Controls"]],
+  ["Templates/Components/Controls", ["StatusEmulator"]],
   ["Electrical/AC", ["OnePhase","Interfaces"]],
   ["Controls", ["OBC","Types","Interfaces","Continuous","SetPoints"]],
-  ["Controls/OBC", ["CDL"]],
+  ["Controls/OBC", ["CDL","Utilities","ASHRAE"]],
+  ["Controls/OBC/ASHRAE", ["G36"]],
+  ["Controls/OBC/ASHRAE/G36", ["Plants","Generic","Types"]],
   ["Fluid", ["BaseClasses","Actuators","Boilers","Chillers","Delays","Humidifiers","Data","HeatExchangers","Interfaces","MixingVolumes","Movers","Sensors","Sources","Storage","Types","Utilities","FixedResistances"]],
   ["Utilities", ["Diagnostics","Math","Psychrometrics","Time"]],
   ["Fluid/Movers/Data", ["Generic"]]
@@ -18,7 +23,7 @@ const packages = new Map([
 const unused = new Set(["Examples","Validation","UsersGuide","Tutorial","Tutorials"]);
 function include(path) {
   if (path.startsWith("Examples/")) return /^Examples\/(?:(?:Tutorial|ChillerPlant)\/)?package\.(?:mo|order)$/.test(path) ||
-    /^Examples\/ChillerPlant\/DataCenter\//.test(path) ||
+    /^Examples\/ChillerPlant\/(DataCenter|Guideline36)\//.test(path) ||
     /^Examples\/Tutorial\/(SpaceCooling|Boiler|CDL|SimpleHouse)\/.*(?:\.mo|package\.order)$/.test(path);
   if (path.startsWith("Resources/")) return /^Resources\/(weatherdata|C-Sources|Include)\//.test(path);
   if (!path.endsWith(".mo") && !path.endsWith("/package.order") && path !== "package.order") return false;

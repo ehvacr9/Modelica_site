@@ -1,6 +1,29 @@
 "use strict";
 
 const tests = [];
+test("Guideline 36 preserves closed-loop equipment, request types and settings", () => {
+  const data = CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop");
+  const code = CircuitEngine.generate(data,true);
+  assert(data.components.length===30 && data.wires.length===37,"機房迴路不完整");
+  for (const token of ["StartTime=15638400, StopTime=15897600","TSupSet=291.15",
+    "Buildings.Examples.ChillerPlant.Guideline36.BaseClasses.Guideline36 chiPla(mChi_flow_nominal=mWater_flow_nominal",
+    "m_flow=0.7*mAir_flow_nominal","m_flow=0.3*mAir_flow_nominal","UA_nominal=UA_nominal",
+    "delayTime=requestDelay","h=0.85","connect(chiWatResReq.y, chiPla.TChiWatSupResReq)",
+    "connect(chiPlaReq.y, chiPla.chiPlaReq)"]) assert(code.includes(token),token);
+  const wire = data.wires.pop();
+  fails(()=>CircuitEngine.generate(data,true));
+  data.wires.push({...wire,from:{id:"temDif",port:"pin1"}});
+  fails(()=>CircuitEngine.generate(data));
+  data.wires.pop();
+  data.wires.push(wire);
+  data.parameters.requestDelay="180[s]";
+  assert(CircuitEngine.generate(data,true).includes("requestDelay=180"),"兩組延遲應共用取樣設定");
+  data.components.find(p=>p.id==="conInt").k=2.5;
+  fails(()=>CircuitEngine.generate(data,true));
+  data.components.find(p=>p.id==="conInt").k=3;
+  data.components.find(p=>p.id==="MediumW").mediumClass=CircuitEngine.waterMediumClasses[1];
+  fails(()=>CircuitEngine.generate(data,true));
+});
 test("discrete plant uses the official sample period and signed steps", () => {
   const model = CircuitEngine.createTutorial("ChillerPlant.DataCenter.DiscreteTimeControl");
   const code = CircuitEngine.generate(model,true);
@@ -835,6 +858,8 @@ async function withMockWorker(run) {
         reply = {kind: "vfsResult", bytes: csv('"time","x"\n0,1\n1,2\n')};
       else if (message.projectBuildings)
         reply = {kind: "done", result: "true", projected: true};
+      else if (this.whenError && message.src.startsWith("simulate("))
+        reply = {kind:"done",result:"",error:this.whenError};
       else if (this.missingClass && message.src.startsWith("simulate("))
         reply = {kind: "done", result: "", error: "Class Buildings.Example not found"};
       else if (this.failLoad && message.src.startsWith("loadString("))
@@ -912,6 +937,18 @@ test("reports successful simulation diagnostics without leaking them to the next
     workers[0].warning = "";
     const next = await CircuitEngine.simulate(sessionModel(), () => {});
     assert(!next.diagnostics, "不得沿用前次訊息");
+  }));
+
+test("unsupported when loops retain diagnostics without a full library retry", () =>
+  withMockWorker(async workers => {
+    await CircuitEngine.installModules(() => {});
+    const first = workers[0];
+    first.whenError = "Warning: initialization\n[/studio/Buildings/Controls/OBC/CDL/Logical/Timer.mo] Error: The language feature non-linear equations within when-equations is not supported.";
+    let failure;
+    try { await CircuitEngine.simulate(CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop"),()=>{}); }
+    catch (error) { failure=error; }
+    assert(failure?.message.includes("事件迴路") && failure.diagnostics.includes("initialization") &&
+      first.terminated && workers.length===1,"編譯器限制不應觸發完整函式庫重試");
   }));
 
 test("reuses installation offline and retries a missing dependency with full Buildings", () =>

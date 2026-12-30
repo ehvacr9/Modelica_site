@@ -2532,7 +2532,7 @@ function showResults(raw, switching = false) {
   }
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
   const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) :
-    model.tutorial ? ["bat.SOC","vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
+    model.tutorial ? ["supAirTem.T","bat.SOC","vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
       .map(name => result.names.indexOf(name)).find(index => index >= 0) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);
@@ -3522,6 +3522,7 @@ $("simulate").addEventListener("click", async () => {
       if (current === revision) $("result-state").textContent = "模擬失敗";
       $("compiler-status").textContent = "OpenModelica 模擬失敗";
       $("compiler-status").classList.add("error");
+      if (error.diagnostics) console.error(error.diagnostics);
       notify(error.message, true);
     }
   } finally {

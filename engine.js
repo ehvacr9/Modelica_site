@@ -119,6 +119,9 @@ const CircuitEngine = (() => {
       }
       const id = chosen?.id ?? data.components.find(part => part?.type === start.field.type)?.id;
       if (!id) throw new Error(start.part.id + " 需要" + start.field.label + "。");
+      if (group.some(({part})=>types[part.type].fixedMedium) &&
+          (data.components.find(p=>p.id===id)?.mediumClass ?? waterMediumClasses[0]) !== "Buildings.Media.Water")
+        throw new Error("Guideline 36 冰水機房的介質固定為 Buildings.Media.Water。");
       for (const {part,field} of group) {
         if (!result.has(part.id)) result.set(part.id, {});
         result.get(part.id)[field.key] = id;
@@ -577,6 +580,13 @@ const CircuitEngine = (() => {
   tutorial(renewables,"資料中心再生能源供電與電池儲能",{
     VGrid:"480[V]",VDC:"480[V]",PVArea:"(200000/800/0.12)[m^2]",batteryEnergy:"2000[kWh]"
   },0,604800);
+  const closedLoop = "ChillerPlant.Guideline36.ClosedLoop";
+  tutorial(closedLoop,"Guideline 36 冰水機房閉迴路控制",{
+    TRet:"301.15[K]",mAir_flow_nominal:"10[kg/s]",mWater_flow_nominal:"6[kg/s]",UA_nominal:"4748[W/K]",
+    TSupSet:"18[degC]",requestDelay:"120[s]"
+  },15638400,259200);
+  const closedLoopTypes = new Map(Object.entries({sinAir:"airSink",cooCoiVal:"coilValve",mixAir:"airMixer",
+    outAir:"outdoorFlow",retAir:"returnFlow",greThr:"requestThreshold",greThr1:"requestThreshold"}));
   const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
     expTowTApp:"towerApproach",PHVAC:"hvacPower",PIT:"itPower"}));
   function tutorialGraph(key) {
@@ -612,7 +622,8 @@ const CircuitEngine = (() => {
         /^(Buildings|Modelica)\./.test(raw) ? raw :
         (/^Controls\.(?!OBC)/.test(raw) ? "Buildings.Examples.Tutorial.CDL." : "Buildings.") + raw;
       const waterSide = ["MediumW","MediumWater"].includes(settings.Medium);
-      let type = ((key===dataCenter || key===discrete) && plantTypes.get(id)) || Object.keys(types).find(k=>types[k].className===cls);
+      let type = (key===closedLoop && closedLoopTypes.get(id)) ||
+        ((key===dataCenter || key===discrete) && plantTypes.get(id)) || Object.keys(types).find(k=>types[k].className===cls);
       if (type==="airFan" && waterSide) type = "waterPump";
       if (type==="temperatureSensor" && waterSide) type = "waterProbe";
       if (type==="waterSink" && !waterSide) type = "airBoundary";
@@ -636,6 +647,14 @@ const CircuitEngine = (() => {
       if (type==="waterSource") part.value=s.T;
       if (type==="waterSink" && s.T!==undefined) part.boundaryT=s.T;
       if (type==="weatherReader") Object.assign(part,{value:s.TDryBul??293.15,dryBulbSource:"File"});
+      if (key===closedLoop) {
+        if (type==="coolingCoil") Object.assign(part,{useQFlowNominal:false,uaNominal:s.UA_nominal,
+          showTemperature:s.show_T,energyDynamics:"SteadyState"});
+        if (type==="airMixer") Object.assign(part,{flow1:"0.7*mAir_flow_nominal",flow2:"mAir_flow_nominal",flow3:"0.3*mAir_flow_nominal"});
+        if (type==="pid") part.Td=0.1;
+        if (type==="trueDelay") part.delayTime="requestDelay";
+        if (type==="realConstant") part.value="TSupSet";
+      }
       if (key===renewables) {
         if (type==="weatherBus") part.weatherSignal="winSpe";
         if (type==="grid") part.V="VGrid";
@@ -653,7 +672,7 @@ const CircuitEngine = (() => {
         if (type==="towerData") part.PFan_Q_flow_nominal="-6000/(mCW_flow_nominal*4200*6)";
       }
       for (const field of mediumFields[type] || []) {
-        const medium = s[field.key.replace("medium","Medium").replace("Id","")];
+        const medium = types[type].fixedMedium ? "MediumW" : s[field.key.replace("medium","Medium").replace("Id","")];
         if (!media.has(medium)) media.set(medium,{type:field.type,id:medium,x:media.size*216,y:0,rotation:0,
           ...(field.type==="medium"?{pDefault:101325,tDefault:293.15,xWater:0.01}:{})});
       }
@@ -932,6 +951,13 @@ const CircuitEngine = (() => {
         for (const key of ["C", "R", "timeScale", "Ti","samplePeriod","EMax","V_nominal","V","A","f","conversionFactor"]) {
           if (settings.has(key) && read(key) <= 0) throw new Error(part.id + " 的 " + key + " 必須大於零。");
         }
+        if (part.type==="integerSource") {
+          const k = read("k");
+          if (!Number.isSafeInteger(k)) throw new Error(part.id+" 需要整數常數。");
+          settings.set("k", k);
+        }
+        if (part.type==="trueDelay" && read("delayTime")<0) throw new Error("延遲時間不可為負。");
+        if (part.type==="requestThreshold" && read("h")<0) throw new Error("遲滯寬度不可為負。");
         if (part.type==="discreteTrim" && (read("yDec")>0 || read("yInc")<0))
           throw new Error("下調量不可為正，上調量不可為負。");
         if (part.type==="acdc" && !(read("eta")>0 && read("eta")<=1)) throw new Error("轉換效率須大於 0 且不超過 1。");
@@ -1263,7 +1289,7 @@ const CircuitEngine = (() => {
       ...(loadBuildings ? ["準備 Buildings 函式庫", "載入 Buildings 函式庫"] : []),
       "載入模型", "編譯與執行模擬"];
     const worker = session?.worker ||
-      new Worker(new URL("./vendor/omc_worker.js?v=20261231-11", document.baseURI), {type: "module"});
+      new Worker(new URL("./vendor/omc_worker.js?v=20261231-12", document.baseURI), {type: "module"});
     let timer, initTimer, abort, complete = false;
     const diagnostics = [];
     let projected = !!session?.projected;
@@ -1276,6 +1302,14 @@ const CircuitEngine = (() => {
       const response = await new Promise((resolve, reject) => {
         let stage = 0;
         const compilerFailure = message => {
+          // A source path in this diagnostic does not mean the package is missing.
+          if (/non-linear equations within when-equations/i.test(message)) {
+            const detail = message.split("\n").find(line=>/non-linear equations within when-equations/i.test(line));
+            const error = new Error("OpenModelica 無法編譯事件迴路中的非線性 when 方程式。模型仍可編輯及匯出。\n"+detail);
+            error.diagnostics = message;
+            reject(error);
+            return;
+          }
           const error = new Error(message);
           error.retryFull = projected && (commands[stage] === "loadModel(Buildings)" ||
             /not found|no prebuilt|no wasm library|failed to load|cannot find|could not find|not installed|not available|not defined|missing .*file|\/studio\/Buildings\//i.test(message));

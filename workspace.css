@@ -435,6 +435,8 @@ h3 { font-size: 14px; margin: 9px 0; }
 .wire-domain-heat { --wire-color: #BF0000; }
 .wire-domain-boolean { --wire-color: #FF00FF; }
 .wire-domain-integer { --wire-color: #FF7F00; }
+.symbol .icon-integer { fill:#fff8eb; stroke:#cd6600; stroke-width:1.5; }
+.node .port.domain-integer::before { background:#ff7f00; border-color:#b75d00; }
 .wire, .wire-bridge { stroke: var(--wire-color); }
 .wire-junction { fill: var(--wire-color); }
 .wire-bridge-halo { stroke: #fff; }

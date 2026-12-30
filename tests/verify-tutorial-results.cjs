@@ -12,7 +12,7 @@ for (const file of ["studio-parts", "engine", "tutorial-diagrams", "result-units
 }
 const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultView})");
 const cases = new Map([["SpaceCooling.System1", null], ["SpaceCooling.System2", null], ...engine.tutorials]);
-assert.equal(cases.size,26);
+assert.equal(cases.size,27);
 
 function check(name, spec, desktop) {
   const suffix = desktop ? "-omc" : "";

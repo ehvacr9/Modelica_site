@@ -14,8 +14,8 @@ const StudioParts = (() => {
       const port = "pin" + i;
       connectors[port] = connector;
       domains[port] = {h:"heat",w:"water",a:"air",b:"weather",d:"dc",c:"ac",i:"signal",o:"signal",
-        I:"boolean",O:"boolean",s:"step",t:"transition"}[kind[0]];
-      if ("iIoO".includes(kind[0])) signals[port] = "iI".includes(kind[0]) ? "input" : "output";
+        I:"boolean",O:"boolean",j:"integer",J:"integer",s:"step",t:"transition"}[kind[0]];
+      if ("iIoOjJ".includes(kind[0])) signals[port] = "iIj".includes(kind[0]) ? "input" : "output";
       if (kind.includes("?")) optional.push(port);
     }
     for (const [field,value] of Object.entries(defaults)) fields[field] = value;
@@ -141,7 +141,26 @@ const StudioParts = (() => {
     ["hvacPower","空調系統總功率",id=>["plantFan","pressurePump","condenserPump","yorkTower","electricEIR"]
       .map(type=>id(type)+(type==="yorkTower"?".PFan":".P")).join(" + ")]
   ]) add(type,name,"感測器","Modelica.Blocks.Sources.RealExpression","o:y",{},{reference:id=>"y="+read(id)});
+  // Guideline36 uses a fixed Buildings.Media.Water package inside the plant.
+  add("g36Plant","Guideline 36 冰水機房",equipment,"Buildings.Examples.ChillerPlant.Guideline36.BaseClasses.Guideline36",
+    "j:TChiWatSupResReq w:portCooCoiSup w:portCooCoiRet b:weaBus j:chiPlaReq",
+    {mChi_flow_nominal:6,mCon_flow_nominal:6,dTChi:7},{...water,fixedMedium:true,weather:{pin3:"input"}});
+  add("coilValve","盤管二通調節閥",equipment,fluid+"Actuators.Valves.TwoWayLinear","w:port_a w:port_b i:y",
+    {m_flow_nominal:6,dpValve_nominal:20000,dpFixed_nominal:60000,show_T:true,use_strokeTime:true},water);
+  add("airMixer","混風三通",equipment,fluid+"FixedResistances.Junction","a:port_1 a:port_2 a:port_3",
+    {flow1:7,flow2:10,flow3:3,dpA:0,dpB:0,dpC:0},{...air,fixed:["energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState"]});
+  add("airSink","空氣壓力邊界","流體邊界",fluid+"Sources.Boundary_pT","a:ports[1]",{},{...air,fixed:["nPorts=1"]});
+  add("outdoorFlow","外氣流量源（溫度輸入）","流體邊界",fluid+"Sources.MassFlowSource_T","i:T_in a:ports[1]",
+    {m_flow:3},{...air,fixed:["nPorts=1","use_T_in=true"]});
+  add("returnFlow","回風流量源","流體邊界",fluid+"Sources.MassFlowSource_T","a:ports[1]",
+    {m_flow:7,T:301.15},{...air,fixed:["nPorts=1"]});
+  add("trueDelay","延遲啟動",logic,cdl+"Logical.TrueDelay","I:u O:y",{delayTime:120});
+  add("integerSource","整數常數",logic,cdl+"Integers.Sources.Constant","J:y",{k:1});
+  add("integerSwitch","整數切換器",logic,cdl+"Integers.Switch","j:u1 J:y j:u3 I:u2");
+  add("requestThreshold","含遲滯的門檻判斷",logic,cdl+"Reals.GreaterThreshold","i:u O:y",{t:0.95,h:0.1});
   const labels = {
+    mChi_flow_nominal:"額定冰水流率（kg/s）",mCon_flow_nominal:"額定冷卻水流率（kg/s）",dTChi:"冰水供回水溫差（K）",
+    m_flow:"質量流率（kg/s）",T:"空氣溫度（K）",delayTime:"延遲時間（s）",
     samplePeriod:"取樣週期（s）",yEqu0:"啟動設定值",uTri:"觸發門檻",yDec:"每次下調量",yInc:"每次上調量",
     scale:"風機功率倍率",h:"輪轂高度（m）",V_nominal:"額定電壓（V）",A:"光電板面積（m²）",
     til:"傾角（rad）",azi:"方位角（rad）",EMax:"最大儲能（J）",conversionFactor:"電壓轉換比",
@@ -174,7 +193,8 @@ const StudioParts = (() => {
       if (def.sides) media[type] = def.sides.map((side,i)=>({key:"medium"+(i+1)+"Id",
         type:side==="air"?"medium":"waterMedium",label:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
       fields[type] = Object.entries(def.fields).map(([field,value]) => ({
-        field,label:labels[field] || field,default:value,type:typeof value==="boolean"?"boolean":"real",min:-1e12,max:1e12
+        field,label:type==="requestThreshold" && field==="h" ? "遲滯寬度" : labels[field] || field,
+        default:value,type:typeof value==="boolean"?"boolean":"real",min:-1e12,max:1e12
       }));
     }
   }
@@ -182,9 +202,9 @@ const StudioParts = (() => {
     const def = parts[type], mods = (def.fixed || []).map(mod =>
       mod.replace(/start=(m[12]?_flow_nominal)/g,(_,field)=>"start="+settings.get(field)));
     if (def.sides) mods.push("redeclare package Medium1 = "+binding.medium1Id,"redeclare package Medium2 = "+binding.medium2Id);
-    else if (binding) mods.push("redeclare package Medium = " + binding.mediumId);
+    else if (binding && !def.fixedMedium) mods.push("redeclare package Medium = " + binding.mediumId);
     const values = (...keys) => keys.map(k=>settings.get(k)).join(",");
-    if (type==="junction") {
+    if (type==="junction" || type==="airMixer") {
       mods.push("m_flow_nominal={"+values("flow1","flow2","flow3")+"}", "dp_nominal={"+values("dpA","dpB","dpC")+"}");
     } else if (type==="schedule") {
       mods.push("table=["+[1,2,3].map(i=>values("time"+i,"load"+i)).join("; ")+"]", "timeScale="+settings.get("timeScale"));

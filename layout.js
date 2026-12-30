@@ -498,7 +498,14 @@ const CircuitLayout = (() => {
     const plant = family==="ChillerPlant";
     if (!house && !cdl && family !== "Boiler" && !plant) return null;
     const boiler = family === "Boiler";
-    const positions = name==="DataCenter" && sample.tutorial.endsWith(".Renewables") ? {
+    const positions = name==="Guideline36" ? {
+      MediumA:[0,0,0],MediumW:[1,0,0],weaDat:[6,0,90],weaBus:[7,0,270],
+      airSupTemSet:[0,4,90],temDif:[0,2],hys:[1,2],truDel:[2,2],conInt:[4,0,90],
+      hys1:[1,3],truDel1:[2,3],conInt1:[3,2,90],intSwi1:[4,3],chiWatResReq:[5,1],
+      conPID:[1,5],greThr:[2,5],conInt2:[3,4,90],conInt3:[3,6,90],intSwi2:[4,5],
+      greThr1:[4,4],chiPlaReq:[5,4],chiPla:[6,2],cooCoiVal:[7,2],bou:[8,3,90],
+      outAir:[9,1,0],retAir:[10,4],mixAir:[9,4,90],cooCoi:[7,4,0],supAirTem:[6,4,90],sinAir:[6,5,180]
+    } : name==="DataCenter" && sample.tutorial.endsWith(".Renewables") ? {
       dataCenterContinuousTimeControl:[0,3,270],weaBus:[0,1,270],
       pv:[2,0],winTur:[2,1],con:[1,2],bat:[2,2],dcLoad:[2,3],
       conv:[4,1],gri:[5,1],acLoad:[4,4]

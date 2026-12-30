@@ -198,5 +198,19 @@ const tutorialIcons = (() => {
     dcLoad:[...load,ink("M49 12 H71 M49 18 H71")],
     acLoad:[...load,ink("M44 15 Q52 1 60 15 T76 15")]
   });
+  const request = path("integer",frame);
+  Object.assign(icons,{
+    g36Plant:[control,metal("M32 14 H88 V32 H32 Z M32 40 H88 V58 H32 Z"),
+      face("fan","M42 23 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 M42 49 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0"),
+      ink("M61 23 H81 M61 49 H81")],
+    coilValve:valve,airMixer:icons.junction,
+    airSink:[path("metal",disk),ink("M39 36 H81 M52 24 L40 36 L52 48")],
+    outdoorFlow:[path("control",disk),path("fan","M40 12 L86 36 L40 60 Z"),wire("M24 36 H40")],
+    returnFlow:[path("fan",disk),path("white","M80 12 L34 36 L80 60 Z")],
+    trueDelay:[path("logic",frame),ink("M34 30 H46 V14 H81 M34 56 H65 V40 H81 M46 36 H65 M59 31 L65 36 L59 41")],
+    integerSource:[request,axis,ink("M36 34 H82")],
+    integerSwitch:[request,wire("M24 36 H43 M60 72 V56 M78 36 H96"),ink("M43 36 L77 36 M60 56 L69 47 M60 0 V16")],
+    requestThreshold:icons.greater
+  });
   return icons;
 })();
