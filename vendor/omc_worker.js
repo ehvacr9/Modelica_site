@@ -279,7 +279,7 @@ async function doEval(src, keepErrors) {
 let buildingsMount = "";
 async function prepareBuildings() {
   try {
-    const {archiveURL, externalsURL, mount, projectBuildings} = await import("./buildings.js?v=2");
+    const {archiveURL, externalsURL, mount, projectBuildings} = await import("./buildings.js?v=20261231-10");
     const [bytes, externals] = await Promise.all([resourceCache.get(archiveURL),resourceCache.get(externalsURL)]);
     if (!bytes || !externals) return false;
     const written = OmcModule.omc_vfs_load_zip(mount + "Resources/Library/wasm32-wasip1/omc-1", externals);

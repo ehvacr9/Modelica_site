@@ -1,5 +1,6 @@
 const TutorialView = (() => {
   const labels = {
+    QRoo_flow:"機房熱負載（W）",mCHW_flow_nominal:"冰水額定質量流率（kg/s）",mCW_flow_nominal:"冷卻水額定質量流率（kg/s）",
     Q_flow_nominal:"散熱器額定熱流率（W）", TRadSup_nominal:"散熱器供水溫度（K）",
     TRadRet_nominal:"散熱器回水溫度（K）", mRad_flow_nominal:"散熱器額定流率（kg/s）",
     TBoiSup_nominal:"鍋爐供水溫度（K）", TBoiRet_min:"鍋爐最低回水溫度（K）",
@@ -9,7 +10,7 @@ const TutorialView = (() => {
     VZone:"室內體積（m³）", mAir_flow_nominal:"額定空氣流率（kg/s）", hWall:"牆面對流熱傳係數（W/(m²·K)）",
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
-  const path = key => "Buildings.Examples.Tutorial." + key;
+  const path = key => "Buildings.Examples." + (key.startsWith("ChillerPlant.") ? "" : "Tutorial.") + key;
   function svg(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
     for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
@@ -89,6 +90,7 @@ const TutorialView = (() => {
     const groups = new Map([["SpaceCooling",$("sample").closest("details")]]);
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "ChillerPlant.DataCenter.ContinuousTimeControl":"本模型模擬資料中心的冰水系統，以比例積分（PI）控制器近似逐步微調與響應（Trim and Respond）邏輯，藉此縮短運算時間。可觀察水側自然冷卻、冰水主機及冷卻塔的運作，並比較空調與資訊設備耗電量。",
       "SpaceCooling.System3": "本模型以 SpaceCooling.System2 為基礎，改用夏季某一天的實際室外氣溫，並加入閉迴路控制。控制器量測室溫，據此開啟或關閉冰水供應。",
       "Boiler.System1": "本模型模擬有熱增益的房間。房間簡化為一個空氣容積、提供室內對流熱增益的指定熱源，以及模擬室內外穩態熱傳導的熱導體。為了反映家具與建築構造的蓄熱效應，將室內空氣的熱容量提高至原本的三倍。對流熱傳係數併入熱導體模型。",
       "Boiler.System2": "在 Boiler.System1 的房間模型中加入散熱器，並指定流經散熱器的質量流率。",
@@ -113,7 +115,7 @@ const TutorialView = (() => {
     };
     const dialog = $("tutorial-dialog");
     for (const spec of CircuitEngine.tutorials.values()) {
-      const [group,name] = spec.key.split(".");
+      const group = spec.key.slice(0,spec.key.lastIndexOf(".")), name = spec.key.split(".").at(-1);
       if (!groups.has(group)) {
         const details = document.createElement("details"), summary = document.createElement("summary");
         summary.textContent = group; details.append(summary);

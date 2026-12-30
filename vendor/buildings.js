@@ -8,15 +8,16 @@ export const mount = "/studio/Buildings/";
 
 const packages = new Map([
   ["", ["BaseClasses","BoundaryConditions","Controls","Fluid","HeatTransfer","Media","Types","Utilities"]],
-  ["Controls", ["OBC","Types","Interfaces","Continuous"]],
+  ["Controls", ["OBC","Types","Interfaces","Continuous","SetPoints"]],
   ["Controls/OBC", ["CDL"]],
-  ["Fluid", ["BaseClasses","Actuators","Boilers","Delays","Humidifiers","Data","HeatExchangers","Interfaces","MixingVolumes","Movers","Sensors","Sources","Types","Utilities","FixedResistances"]],
+  ["Fluid", ["BaseClasses","Actuators","Boilers","Chillers","Delays","Humidifiers","Data","HeatExchangers","Interfaces","MixingVolumes","Movers","Sensors","Sources","Storage","Types","Utilities","FixedResistances"]],
   ["Utilities", ["Diagnostics","Math","Psychrometrics","Time"]],
   ["Fluid/Movers/Data", ["Generic"]]
 ]);
 const unused = new Set(["Examples","Validation","UsersGuide","Tutorial","Tutorials"]);
 function include(path) {
-  if (path.startsWith("Examples/")) return /^Examples\/(?:Tutorial\/)?package\.(?:mo|order)$/.test(path) ||
+  if (path.startsWith("Examples/")) return /^Examples\/(?:(?:Tutorial|ChillerPlant)\/)?package\.(?:mo|order)$/.test(path) ||
+    /^Examples\/ChillerPlant\/DataCenter\//.test(path) ||
     /^Examples\/Tutorial\/(SpaceCooling|Boiler|CDL|SimpleHouse)\/.*(?:\.mo|package\.order)$/.test(path);
   if (path.startsWith("Resources/")) return /^Resources\/(weatherdata|C-Sources|Include)\//.test(path);
   if (!path.endsWith(".mo") && !path.endsWith("/package.order") && path !== "package.order") return false;

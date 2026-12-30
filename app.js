@@ -64,7 +64,8 @@ const componentInfo = {
 for (const [type,part] of Object.entries(StudioParts.parts)) {
   definitions[type] = {name:part.name,modelicaClass:part.className,category:part.category};
   const ports = Object.values(part.connectors).filter(Boolean);
-  componentInfo[type] = part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" : "，提供狀態機的共用根節點。");
+  componentInfo[type] = part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" :
+    type==="towerData" ? "，提供 YorkCalc 冷卻塔的額定工況與風機功率資料。" : "，提供狀態機的共用根節點。");
 }
 const portNames = part => CircuitEngine.ports(part);
 const defaultRotation = type => ["medium", "waterMedium"].includes(type) ? 0 :
@@ -2098,7 +2099,7 @@ function installModel(sample) {
 const resultFields = [
   ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine"],
   ["質量流率","kg/s","m_flow m_flow_in m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
-  ["體積流率","m³/s","VMachine_flow"], ["功率","W","P"],
+  ["體積流率","m³/s","VMachine_flow"], ["功率","W","P PFan"],
   ["熱流率","W","Q_flow QFue_flow QWat_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
   ["熱容量流率","W/K","C1_flow C2_flow CMin_flow"], ["比焓","J/kg","h_outflow"],
   ["內能","J","U"], ["質量","kg","m mXi[1]"], ["質量分率","1","Xi[1]"],
@@ -2124,7 +2125,10 @@ function variableQuantity(name) {
   if (!component) return null;
   const field = parts.slice(1).join(".")
     .replace(/^(?:port(?:_[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]?|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
-  const xmlUnit = resultUnits.get(component.type + "." + parts.slice(1).join("."));
+  const meterUnit = field==="y" && ({
+    hvacPower:"W",itPower:"W",towerApproach:"K",energyIntegral:"J"
+  })[component.type];
+  const xmlUnit = meterUnit || resultUnits.get(component.type + "." + parts.slice(1).join("."));
   const unit = xmlUnit?.replace("m3", "m³").replace("m2", "m²");
   const metadata = resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
   if (!metadata) return null;
@@ -2527,7 +2531,7 @@ function showResults(raw, switching = false) {
   }
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
   const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) :
-    model.tutorial ? ["vol.T", "zon.T", "walCap.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
+    model.tutorial ? ["vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
       .map(name => result.names.indexOf(name)).find(index => index >= 0) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);

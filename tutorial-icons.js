@@ -159,5 +159,29 @@ const tutorialIcons = (() => {
     icons[type] = [control, ...glyph, ink("M42 49 H78 V60 H42 V49"),face("signal","M65 55 L55 60 L65 65 Z")];
     icons["OpenLoop"+type] = [path("logic",frame), ...glyph, ink("M40 55 H72 M67 49 L74 55 L67 61")];
   }
+  const exchanger = [metal("M32 8 H88 V64 H32 Z"),path("water-line","M24 36 H96 M60 0 V72")];
+  const valve = [path("water-line","M24 36 H96 M60 36 V72"),metal("M27 17 L93 55 V17 L27 55 Z M46 63 H74 V72 H46 Z"),wire("M60 0 V12")];
+  const meter = [control,axis];
+  const power = [control,face("fan","M62 10 H77 L63 31 H77 L45 64 L55 41 H42 Z")];
+  Object.assign(icons,{
+    plantFan:motor,pressurePump:icons.waterPump,condenserPump:icons.waterPump,
+    serverRoom:[control,metal("M36 9 H84 V63 H36 Z"),ink("M36 27 H84 M36 45 H84 M43 18 H51 M43 36 H51 M43 54 H51")],
+    expansionVessel:[pipe,metal("M36 24 A24 24 0 0 1 84 24 V48 A24 24 0 0 1 36 48 Z"),path("fan","M37 36 H83 V48 A23 21 0 0 1 37 48 Z")],
+    dryCoil:[...exchanger,path("white","M40 16 L46 56 L53 16 L60 56 L67 16 L74 56 L80 16")],
+    economizer:[...exchanger,ink("M37 29 H80 L73 22 M83 43 H40 L47 50")],
+    electricEIR:[...exchanger,face("white","M44 35 A16 16 0 1 0 76 35 A16 16 0 1 0 44 35 Z"),ink("M60 22 V48 M49 28 L71 42 M49 42 L71 28")],
+    linearValve:valve,equalValve:[...valve,wire("M44 11 Q70 11 77 1")],
+    towerData:[control,ink("M34 14 H86 V58 H34 Z M34 28 H86 M34 43 H86 M51 14 V58 M68 14 V58")],
+    yorkTower:[pipe,wire("M60 0 V9 M60 62 V72"),metal("M39 9 H81 Q71 33 92 62 H28 Q49 33 39 9 Z"),path("water-line","M42 39 H78 M47 45 V53 M60 45 V53 M73 45 V53")],
+    wseControl:[...meter,ink("M40 47 H57 V22 H80 M77 27 L81 22 L77 17")],
+    chillerSwitch:[...meter,ink("M41 49 H72 V22 H47 V49 M65 16 L71 22 L65 27")],
+    resetCurve:[...meter,ink("M37 49 L58 19 H82 M37 19 H58 L82 49")],
+    trimRespond:[control,ink("M42 50 V21 H53 Q69 21 62 35 H42 M70 21 H82 M76 21 V50 M70 50 H82")],
+    plantFeedback:[control,ink("M41 36 A19 19 0 1 0 79 36 A19 19 0 1 0 41 36 Z M51 36 H69 M60 55 V72")],
+    kMinusU:[control,ink("M37 22 V49 M50 22 L37 36 L50 49 M56 36 H66 M72 29 V45 Q83 55 83 43 V29")],
+    mslGreater:icons.greater,mslOr:icons.orGate,
+    energyIntegral:[control,ink("M78 16 Q62 4 60 35 T42 56")],
+    towerApproach:[...meter,ink("M41 49 L58 18 L75 49 Z")],itPower:power,hvacPower:power
+  });
   return icons;
 })();

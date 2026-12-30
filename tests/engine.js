@@ -1,6 +1,28 @@
 "use strict";
 
 const tests = [];
+test("editable data center preserves both loops, energy meters and controller", () => {
+  const data = CircuitEngine.createTutorial("ChillerPlant.DataCenter.ContinuousTimeControl");
+  const code = CircuitEngine.generate(data,true);
+  assert(data.components.length===44 && data.wires.length===59,"機房設備或連線不完整");
+  for (const token of ["StartTime=13046400","StopTime=13651200","USA_CA_San.Francisco","weaBus.TWetBul",
+    "connect(feedback.y, triAndRes.u)","connect(triAndRes.y, linPieTwo.u)","fan.P + pumCHW.P + pumCW.P + cooTow.PFan + chi.P",
+    "Medium1 = MediumW, redeclare package Medium2 = MediumA","QRoo_flow=500000"])
+    assert(code.includes(token),token);
+  data.parameters.QRoo_flow="450[kW]";
+  const results = CircuitEngine.parameterResults(data);
+  for (const [name,value] of [["mAir_flow_nominal",450000/(1005*15)],["mCHW_flow_nominal",900000/(4200*20)],["mCW_flow_nominal",900000/(4200*6)]]) {
+    const row = results.get(name);
+    assert(row.unit==="kg/s" && row.number===value,name+" 未隨機房熱負載更新");
+  }
+  const fan = data.components.find(p=>p.id==="fan");
+  fan.id="supplyFan";
+  for (const w of data.wires) for (const e of [w.from,w.to]) if (e.id==="fan") e.id=fan.id;
+  const edited = CircuitEngine.generate(data,true);
+  assert(edited.includes("supplyFan.P") && edited.includes("450"),"機房負載或風機改名沒有同步");
+  data.wires.pop();
+  fails(()=>CircuitEngine.generate(data,true));
+});
 function test(name, fn) { tests.push([name, fn]); }
 function assert(condition, message) { if (!condition) throw new Error(message); }
 function fails(fn) { try { fn(); } catch (error) { return; } throw new Error("預期輸入被拒絕"); }

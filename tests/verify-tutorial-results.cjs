@@ -12,7 +12,7 @@ for (const file of ["studio-parts", "engine", "tutorial-diagrams", "result-units
 }
 const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultView})");
 const cases = new Map([["SpaceCooling.System1", null], ["SpaceCooling.System2", null], ...engine.tutorials]);
-assert.equal(cases.size,23);
+assert.equal(cases.size,24);
 
 function check(name, spec, desktop) {
   const suffix = desktop ? "-omc" : "";
@@ -46,7 +46,14 @@ function check(name, spec, desktop) {
 
 let webCount = 0, desktopCount = 0;
 for (const [key,spec] of cases) {
-  const name = (spec ? "Studio" : "") + key.replace(".", "");
+  const name = (spec ? "Studio" : "") + key.replaceAll(".", "");
+  // Archives predating the plant have no baseline. A partial baseline must still fail.
+  if (key.startsWith("ChillerPlant.") &&
+      !fs.existsSync(path.join(root,"before",name+".csv")) &&
+      !fs.existsSync(path.join(root,"before-omc",name+"_res.csv"))) {
+    console.log(key, "SKIP (no baseline)");
+    continue;
+  }
   const data = spec ? engine.createTutorial(key) : {components:[],wires:[]};
   const web = check(name,spec,false), desktop = check(name,spec,true);
   webCount += web.names.length * web.columns[web.timeIndex].length;

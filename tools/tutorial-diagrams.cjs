@@ -34,20 +34,20 @@ function settings(part,id) {
   }
   return result;
 }
-function extract(key) {
+function extract(key, plant = false) {
   const code = read(key).split(/\bannotation\s*\(\s*(?:__Dymola|experiment|Documentation|Diagram|Icon)/)[0];
   const nodes = [], edges = [];
   for (const part of code.replace(/\[[^\]]*\]/g, s => s.replaceAll(";",",")).split(";")) {
     const placement = part.match(/Placement\s*\(\s*transformation\s*\(([^)]*)/);
     if (placement) {
-      const id = part.match(/^\s*(?:(?:inner|outer|replaceable|final)\s+)*([\w.]+)\s+(\w+)\s*(?=[(";\n])/m);
+      const id = part.match(/^\s*(?:(?:inner|outer|replaceable|final|parameter)\s+)*([\w.]+)\s+(\w+)\s*(?=[(";\n])/m);
       const extent = placement[1].match(/extent\s*=\s*\{\{([^}]+)\},\s*\{([^}]+)\}/);
       if (!id || !extent) throw Error(key + part.slice(0,180));
       const [x,y,r,b] = (extent[1]+","+extent[2]).split(",").map(Number);
       const [ox,oy] = (placement[1].match(/origin\s*=\s*\{([^}]+)\}/)?.[1] || "0,0").split(",").map(Number);
       const rad = Number(placement[1].match(/rotation\s*=\s*(-?[\d.]+)/)?.[1] || 0)*Math.PI/180;
       nodes.push([id[2].trim(),id[1],Math.round(ox+((x+r)*Math.cos(rad)-(y+b)*Math.sin(rad))/2),
-        -Math.round(oy+((x+r)*Math.sin(rad)+(y+b)*Math.cos(rad))/2),settings(part,id[2].trim())]);
+        -Math.round(oy+((x+r)*Math.sin(rad)+(y+b)*Math.cos(rad))/2),plant ? plantSettings(part) : settings(part,id[2].trim())]);
     }
     const link = part.match(/connect\s*\(\s*([^,]+),\s*([^)]+)\)/);
     if (link) {
@@ -65,6 +65,24 @@ for (const key of [...keys,"CDL/BaseClasses/PartialOpenLoop"]) {
   const {nodes,edges} = extract(key);
   diagrams[key.replaceAll("/",".")] = {nodes,edges};
 }
+
+// Fixed record constructors, start modifiers and output expressions are supplied
+// by StudioParts. Only scalar bindings belong in the editable diagram.
+function plantSettings(part) {
+  const fields = {};
+  const decl = part.split(/annotation\s*\(/)[0].replace(/\(displayUnit="\w+"\)/g,"").replace(/\s/g,"");
+  for (const [,name,expr] of decl.matchAll(/[(,](?:redeclarepackage)?(\w+)=([\w.+*/-]+)(?=[,)])/g)) {
+    if (["energyDynamics","initType","dat","y","nPorts","start","nominalValuesDefineDefaultPressureCurve","use_riseTime"].includes(name)) continue;
+    fields[name] = expr==="true" || expr==="false" ? expr==="true" : isNaN(+expr) ? expr : +expr;
+  }
+  return fields;
+}
+const base = "../ChillerPlant/DataCenter/";
+const plant = extract(base+"BaseClasses/DataCenter",true);
+const control = extract(base+"ContinuousTimeControl",true);
+diagrams["ChillerPlant.DataCenter.ContinuousTimeControl"] = {
+  nodes:plant.nodes.concat(control.nodes), edges:plant.edges.concat(control.edges)
+};
 
 const output = Object.entries(diagrams).map(([key, {nodes, edges}]) =>
   `  "${key}": {\n    nodes: [\n      ${nodes.map(n=>JSON.stringify(n)).join(",\n      ")}\n    ],\n    edges: [\n      ${edges.map(e=>JSON.stringify(e)).join(",\n      ")}\n    ]\n  }`);

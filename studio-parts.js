@@ -79,7 +79,63 @@ const StudioParts = (() => {
   for (const [key,name] of [["Step","步驟"],["StepWithSignal","訊號步驟"],["InitialStepWithSignal","初始步驟"]])
     add(key,name,"狀態機",state+key,"t:inPort[1] s:outPort[1]"+(key==="Step"?"":" O:active"),{},{fixed:["nIn=1","nOut=1"]});
 
+  const plant = "Buildings.Examples.ChillerPlant.DataCenter.BaseClasses.";
+  const controls = plant+"Controls.";
+  const fixed = "energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial";
+  const mover = ["nominalValuesDefineDefaultPressureCurve=true","use_riseTime=false"];
+  add("plantFan","機房定流量風機",equipment,fluid+"Movers.FlowControlled_m_flow","a:port_a a:port_b i:m_flow_in",
+    {m_flow_nominal:33,dp_nominal:750,T_start:293.15},{...air,fixed:[...mover,"dp(start=249)","m_flow(start=m_flow_nominal)","energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState"]});
+  add("pressurePump","定壓差水泵",equipment,fluid+"Movers.FlowControlled_dp","w:port_a w:port_b i:dp_in",
+    {m_flow_nominal:12,dp_nominal:130000},{...water,fixed:[...mover,fixed,"dp(start=325474)","m_flow(start=m_flow_nominal)"]});
+  add("condenserPump","冷卻水泵",equipment,fluid+"Movers.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
+    {m_flow_nominal:40,dp_nominal:130000},{...water,fixed:[...mover,fixed,"dp(start=214992)"]});
+  add("serverRoom","資料中心機房",thermal,plant+"SimplifiedRoom","a:airPorts[1] a:airPorts[2]",
+    {rooLen:50,rooWid:30,rooHei:3,m_flow_nominal:33,QRoo_flow:500000},{...air,fixed:["nPorts=2"]});
+  add("expansionVessel","膨脹槽",equipment,fluid+"Storage.ExpansionVessel","w:port_a",{V_start:1},water);
+  const hx = {m1_flow_nominal:40,m2_flow_nominal:12,dp1_nominal:0,dp2_nominal:0};
+  const ports = "w:port_a1 w:port_b1 w:port_a2 w:port_b2";
+  add("dryCoil","逆流乾式冷卻盤管",equipment,fluid+"HeatExchangers.DryCoilCounterFlow",
+    "w:port_a1 w:port_b1 a:port_a2 a:port_b2",{...hx,UA_nominal:166000},
+    {sides:["water","air"],fixed:[fixed,"m1_flow(start=m1_flow_nominal)","m2_flow(start=m2_flow_nominal)"]});
+  add("economizer","水側自然冷卻熱交換器",equipment,fluid+"HeatExchangers.ConstantEffectiveness",
+    ports,{...hx,eps:0.8},{sides:["water","water"]});
+  add("electricEIR","電動冰水主機（EIR）",equipment,fluid+"Chillers.ElectricEIR",
+    ports+" I:on i:TSet",hx,{sides:["water","water"],fixed:[fixed,
+      "per=Buildings.Fluid.Chillers.Data.ElectricEIR.ElectricEIRChiller_Carrier_19XR_742kW_5_42COP_VSD()"]});
+  for (const [type,name,cls] of [["linearValve","線性二通閥","TwoWayLinear"],["equalValve","等百分比二通閥","TwoWayEqualPercentage"]])
+    add(type,name,equipment,fluid+"Actuators.Valves."+cls,"w:port_a w:port_b i:y",
+      {m_flow_nominal:12,dpValve_nominal:20902,dpFixed_nominal:0,y_start:1,from_dp:false,use_strokeTime:false},water);
+  add("towerData","冷卻塔性能資料",equipment,fluid+"HeatExchangers.CoolingTowers.Data.YorkCalc.Generic","",
+    {PFan_Q_flow_nominal:0.006,Q_flow_nominal:-1e6,TCooIn_nominal:295.15,TCooOut_nominal:289.15,dp_nominal:104510,TAirInWB_nominal:283.15});
+  add("yorkTower","冷卻塔（YorkCalc）",equipment,fluid+"HeatExchangers.CoolingTowers.YorkCalc",
+    "w:port_a w:port_b i:TWetBul i:y",{},{...water,fixed:[fixed],reference:id=>"dat="+id("towerData")});
+  add("wseControl","自然冷卻控制",logic,controls+"WSEControl","i:wseCHWST o:y1 i:TWetBul i:wseCWST i:towTApp o:y2",{dTOff:1,dTW:1});
+  add("chillerSwitch","主機啟停控制",logic,controls+"ChillerSwitch","i:chiCHWST O:y i:TSet",{deaBan:2.2});
+  add("resetCurve","雙輸出分段設定",logic,controls+"LinearPiecewiseTwo","i:u o:y[1] o:y[2]",
+    {x0:0,x1:0.5,x2:1,y10:0.2,y11:1,y20:295.15,y21:278.71});
+  add("trimRespond","連續式微調與響應控制",logic,controls+"TrimAndRespondContinuousTimeApproximation","i:u o:y");
+  add("kMinusU","常數減輸入",logic,controls+"KMinusU","i:u o:y",{k:1});
+  add("plantFeedback","回授差值",logic,"Modelica.Blocks.Math.Feedback","i:u1 o:y i:u2");
+  add("mslGreater","大於門檻",logic,"Modelica.Blocks.Logical.GreaterThreshold","i:u O:y",{threshold:0});
+  add("mslOr","邏輯或（MSL）",logic,"Modelica.Blocks.Logical.Or","I:u1 O:y I:u2");
+  add("energyIntegral","能量積分",logic,"Modelica.Blocks.Continuous.Integrator","i:u o:y",
+    {y_start:0},{fixed:["initType=Modelica.Blocks.Types.Init.InitialState"]});
+  for (const [type,name,read] of [
+    ["towerApproach","冷卻塔額定逼近溫差",id=>id("yorkTower")+".TApp_nominal"],
+    ["itPower","機房資訊設備功率",id=>id("serverRoom")+".QSou.Q_flow"],
+    ["hvacPower","空調系統總功率",id=>["plantFan","pressurePump","condenserPump","yorkTower","electricEIR"]
+      .map(type=>id(type)+(type==="yorkTower"?".PFan":".P")).join(" + ")]
+  ]) add(type,name,"感測器","Modelica.Blocks.Sources.RealExpression","o:y",{},{reference:id=>"y="+read(id)});
   const labels = {
+    rooLen:"機房長度（m）",rooWid:"機房寬度（m）",rooHei:"機房高度（m）",QRoo_flow:"機房熱負載（W）",
+    V_start:"初始體積（m³）",T_start:"初始溫度（K）",eps:"熱交換效率",UA_nominal:"額定熱導（W/K）",
+    PFan_Q_flow_nominal:"額定風機功率與熱流率比",TCooIn_nominal:"額定進水溫度（K）",TCooOut_nominal:"額定出水溫度（K）",
+    TAirInWB_nominal:"額定濕球溫度（K）",threshold:"門檻值",deaBan:"死區（K）",dTOff:"停機溫差（K）",dTW:"啟動溫差（K）",
+    m1_flow_nominal:"第一側額定流率（kg/s）",m2_flow_nominal:"第二側額定流率（kg/s）",
+    dp1_nominal:"第一側額定壓降（Pa）",dp2_nominal:"第二側額定壓降（Pa）",dpFixed_nominal:"固定壓降（Pa）",
+    use_strokeTime:"考慮閥門行程時間",y_start:"初始輸出",
+    x0:"輸入下限",x1:"分段轉折點",x2:"輸入上限",y10:"初始壓差比例",y11:"最終壓差比例",
+    y20:"初始冰水設定溫度（K）",y21:"最終冰水設定溫度（K）",
     R:"熱阻 (K/W)", C:"熱容量 (J/K)", fixedT:"固定初始溫度", m_flow_nominal:"額定質量流率 (kg/s)",
     dp_nominal:"額定壓差 (Pa)", dpValve_nominal:"額定閥壓差 (Pa)", dpDamper_nominal:"風門額定壓差 (Pa)",
     T_a_nominal:"入口溫度 (K)",T_b_nominal:"出口溫度 (K)", Q_flow_nominal:"額定熱流率 (W)",
@@ -96,14 +152,18 @@ const StudioParts = (() => {
       types[type] = def;
       if (def.medium) media[type] = [{key:"mediumId", type:def.medium==="air"?"medium":"waterMedium",
         label:def.medium==="air"?"空氣介質":"水介質"}];
+      if (def.sides) media[type] = def.sides.map((side,i)=>({key:"medium"+(i+1)+"Id",
+        type:side==="air"?"medium":"waterMedium",label:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
       fields[type] = Object.entries(def.fields).map(([field,value]) => ({
-        field,label:labels[field],default:value,type:typeof value==="boolean"?"boolean":"real",min:-1e12,max:1e12
+        field,label:labels[field] || field,default:value,type:typeof value==="boolean"?"boolean":"real",min:-1e12,max:1e12
       }));
     }
   }
   function modifier(type, settings, binding, starts) {
-    const def = parts[type], mods = [...(def.fixed || [])];
-    if (binding) mods.push("redeclare package Medium = " + binding.mediumId);
+    const def = parts[type], mods = (def.fixed || []).map(mod =>
+      mod.replace(/start=(m[12]?_flow_nominal)/g,(_,field)=>"start="+settings.get(field)));
+    if (def.sides) mods.push("redeclare package Medium1 = "+binding.medium1Id,"redeclare package Medium2 = "+binding.medium2Id);
+    else if (binding) mods.push("redeclare package Medium = " + binding.mediumId);
     const values = (...keys) => keys.map(k=>settings.get(k)).join(",");
     if (type==="junction") {
       mods.push("m_flow_nominal={"+values("flow1","flow2","flow3")+"}", "dp_nominal={"+values("dpA","dpB","dpC")+"}");

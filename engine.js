@@ -84,7 +84,7 @@ const CircuitEngine = (() => {
       const part = byId.get(end?.id);
       if (!part || !Object.hasOwn(mediumFields, part.type) || !["air","water"].includes(connectorDomain(part.type,end.port))) return;
       const fields = mediumFields[part.type];
-      const index = fields.length === 2 && ["fluid1","fluid2"].includes(end.port) ? 1 : 0;
+      const index = fields.length === 2 && ["fluid1","fluid2","pin2","pin3"].includes(end.port) ? 1 : 0;
       return nodes.get(part.id + "." + fields[index].key);
     }
     for (const wire of data.wires) {
@@ -564,6 +564,13 @@ const CircuitEngine = (() => {
       tutorial("SimpleHouse.SimpleHouse" + i, title, {...house}, 0, 1e6, [3,4,6].includes(i) ? 1e-9 : 1e-6);
     });
 
+  const dataCenter = "ChillerPlant.DataCenter.ContinuousTimeControl";
+  tutorial(dataCenter,"資料中心冰水系統與連續時間控制",{
+    QRoo_flow:"500000[W]",mAir_flow_nominal:"QRoo_flow/(1005[W*s/kg/K]*15[K])",
+    mCHW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*20[K])",mCW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*6[K])"
+  },13046400,604800);
+  const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
+    expTowTApp:"towerApproach",PHVAC:"hvacPower",PIT:"itPower"}));
   function tutorialGraph(key) {
     const layers = [];
     if (key.startsWith("CDL.")) layers.push(tutorialDiagrams["CDL.BaseClasses.PartialOpenLoop"]);
@@ -592,10 +599,11 @@ const CircuitEngine = (() => {
     const x0 = Math.min(...nodes.map(n=>n[2])), y0 = Math.min(...nodes.map(n=>n[3]));
     const media = new Map();
     for (const [id,raw,x,y,settings] of nodes) {
-      const cls = /^(Buildings|Modelica)\./.test(raw) ? raw :
+      const cls = raw.startsWith("BaseClasses.") ? "Buildings.Examples.ChillerPlant.DataCenter."+raw :
+        /^(Buildings|Modelica)\./.test(raw) ? raw :
         (/^Controls\.(?!OBC)/.test(raw) ? "Buildings.Examples.Tutorial.CDL." : "Buildings.") + raw;
       const waterSide = ["MediumW","MediumWater"].includes(settings.Medium);
-      let type = Object.keys(types).find(k=>types[k].className===cls);
+      let type = (key===dataCenter && plantTypes.get(id)) || Object.keys(types).find(k=>types[k].className===cls);
       if (type==="airFan" && waterSide) type = "waterPump";
       if (type==="temperatureSensor" && waterSide) type = "waterProbe";
       if (type==="waterSink" && !waterSide) type = "airBoundary";
@@ -619,6 +627,13 @@ const CircuitEngine = (() => {
       if (type==="waterSource") part.value=s.T;
       if (type==="waterSink" && s.T!==undefined) part.boundaryT=s.T;
       if (type==="weatherReader") Object.assign(part,{value:s.TDryBul??293.15,dryBulbSource:"File"});
+      if (key===dataCenter) {
+        if (type==="weatherBus") part.weatherSignal="TWetBul";
+        if (type==="weatherReader") Object.assign(part,{pressureSource:"Parameter",
+          weatherFile:"modelica://Buildings/Resources/weatherdata/USA_CA_San.Francisco.Intl.AP.724940_TMY3.mos"});
+        if (type==="serverRoom") part.QRoo_flow="QRoo_flow";
+        if (type==="towerData") part.PFan_Q_flow_nominal="-6000/(mCW_flow_nominal*4200*6)";
+      }
       for (const field of mediumFields[type] || []) {
         const medium = s[field.key.replace("medium","Medium").replace("Id","")];
         if (!media.has(medium)) media.set(medium,{type:field.type,id:medium,x:media.size*216,y:0,rotation:0,
@@ -639,7 +654,7 @@ const CircuitEngine = (() => {
   }
 
   function modelName(data) {
-    if (tutorials.has(data.tutorial)) return "Studio" + data.tutorial.replace(".", "");
+    if (tutorials.has(data.tutorial)) return "Studio" + data.tutorial.replaceAll(".", "");
     if (data.components.some(part => part && system2Types.includes(part.type))) return "SpaceCoolingSystem2";
     return data.components.some(part => part && part.type === "mixingVolume") ? "SpaceCoolingSystem1" : "CircuitPrototype";
   }
@@ -923,6 +938,14 @@ const CircuitEngine = (() => {
           extra.push(part.type === "radiator" ?
             "studio" + connector.slice(-3) + "Start=" + start : connector + "(T(start=" + start + "))");
         }
+        if (definition.reference) extra.push(definition.reference(type=>{
+          const matches = data.components.filter(p=>p.type===type);
+          if (matches.length!==1 || !/^[a-zA-Z_]\w*$/.test(matches[0].id)) {
+            if (simulation) throw new Error(part.id+" 需要唯一的「"+types[type].name+"」元件。");
+            return type;
+          }
+          return matches[0].id;
+        }));
         modifier = StudioParts.modifier(part.type, settings, binding, extra);
       }
       else if (part.type === "prescribedTemperature") {
@@ -987,7 +1010,8 @@ const CircuitEngine = (() => {
       } else if (part.type === "waterSink") {
         modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId}${part.boundaryT === undefined ? "" : ", T="+part.boundaryT})`;
       }
-      lines.push(`  ${part.type==="stateGraphRoot" ? "inner " : ""}${classes.get(part) || definition.className} ${part.id}${modifier};`);
+      const prefix = part.type==="stateGraphRoot" ? "inner " : part.type==="towerData" ? "parameter " : "";
+      lines.push(`  ${prefix}${classes.get(part) || definition.className} ${part.id}${modifier};`);
     }
     lines.push("equation");
     for (const [index, wire] of data.wires.entries()) {
@@ -1214,7 +1238,7 @@ const CircuitEngine = (() => {
       ...(loadBuildings ? ["準備 Buildings 函式庫", "載入 Buildings 函式庫"] : []),
       "載入模型", "編譯與執行模擬"];
     const worker = session?.worker ||
-      new Worker(new URL("./vendor/omc_worker.js?v=6", document.baseURI), {type: "module"});
+      new Worker(new URL("./vendor/omc_worker.js?v=20261231-10", document.baseURI), {type: "module"});
     let timer, initTimer, abort, complete = false;
     const diagnostics = [];
     let projected = !!session?.projected;

@@ -495,9 +495,22 @@ const CircuitLayout = (() => {
     const [family, name] = sample.tutorial.split(".");
     const stage = Number(name.match(/\d+$/)?.[0]);
     const house = family === "SimpleHouse", cdl = family === "CDL";
-    if (!house && !cdl && family !== "Boiler") return null;
+    const plant = family==="ChillerPlant";
+    if (!house && !cdl && family !== "Boiler" && !plant) return null;
     const boiler = family === "Boiler";
-    const positions = house ? {
+    const positions = plant ? {
+      // Controls at left, condenser loop above the chilled-water and air loops.
+      MediumA:[0,0,0],MediumW:[1,0,0],datTow:[10,0,0],
+      weaData:[3,0,90],weaBus:[4,0],cooTowFanCon:[6,0],cooTow:[7,0],pumCW:[8,0],TCWLeaTow:[9,0],
+      expTowTApp:[3,2],wseCon:[4,2],val4:[6,1,90],wse:[7,2,90],val5:[8,1,90],chi:[9,2,90],expVesChi:[10,1],
+      greaterThreshold:[4,1],or1:[5,1],mCWFlo:[5,0],
+      chiSwi:[2,3],chiCon:[3,3],KMinusU:[4,3],
+      val3:[6,3],val1:[7,4],TCHWEntChi:[8,4],val6:[10,3],valByp:[9,4],
+      TAirSet:[0,5],feedback:[1,5],triAndRes:[2,5],linPieTwo:[3,5],gain:[4,5],
+      pumCHW:[5,5,0],TCHWLeaCoi:[5,4,0],expVesCHW:[5,6,0],cooCoi:[8,6,90],
+      mFanFlo:[10,6,180],fan:[10,7,90],TAirSup:[9,7,90],roo:[8,7,90],
+      PHVAC:[0,6],EHVAC:[1,6],PIT:[0,7],EIT:[1,7]
+    } : house ? {
       // Weather, wall conduction and solar gain.
       weaDat:[0,4,90], weaBus:[1,4,270], TOut:[2,4],
       walRes:[3,4], walCap:[Math.min(6,stage+3),4], gaiWin:[2,5], win:[3,5],

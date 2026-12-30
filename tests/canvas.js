@@ -20,7 +20,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 15 && groups.every(group => !group.open),
+    assert(groups.length === 16 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
     try {
       category.querySelector("summary").click();
@@ -263,7 +263,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const layout = app.eval("CircuitLayout");
     let count = 0;
     for (const key of engine.tutorials.keys()) {
-      if (key.startsWith("SpaceCooling.")) continue;
+      if (!/^(SimpleHouse|Boiler|CDL)\./.test(key)) continue;
       const sample = engine.createTutorial(key);
       const model = layout.tutorial(sample);
       assert(model && engine.generate(model,true) === engine.generate(sample,true),key+" 改變模型方程式");
@@ -296,7 +296,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.confirm = () => true;
     try {
       const buttons = [...doc.querySelectorAll("#example-library [data-tutorial]")];
-      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 21, "缺少教學範例");
+      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 22, "缺少教學範例");
       $("tab-modeling").click();
       $("tab-model-view").click();
       for (const button of buttons) {
@@ -324,6 +324,10 @@ document.getElementById("app").addEventListener("load", async event => {
         $("load-tutorial").click();
         checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");
+        if (key==="ChillerPlant.DataCenter.ContinuousTimeControl") {
+          assert(app.variableQuantity("EHVAC.y").unit==="J" && app.variableQuantity("PHVAC.y").unit==="W" &&
+            app.variableQuantity("TAirSup.T").unit==="K","機房模擬結果單位不符");
+        }
         const paths = svg => [...svg.querySelectorAll("path")].map(path => path.getAttribute("d")).join(" ");
         for (const part of data.components) {
           const icon = doc.querySelector(`[data-component-id="${part.id}"] .symbol`);
@@ -355,6 +359,7 @@ document.getElementById("app").addEventListener("load", async event => {
         $("tab-modeling").click();
         assert($("parameters").hidden, key + " 套用參數失敗");
       }
+      app.installModel(app.eval('CircuitEngine.createTutorial("SimpleHouse.SimpleHouse6")'));
       $("model-parameters").click();
       $("parameter-rows").rows[0].cells[1].firstChild.value = "125";
       $("tab-modeling").click();
@@ -609,11 +614,11 @@ document.getElementById("app").addEventListener("load", async event => {
       p.getAttribute("d") === wires[i].getAttribute("d")), "縮圖配線應符合建模畫布");
   }
 
-  test("all 23 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
+  test("all 24 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
     const engine = app.eval("CircuitEngine"), routing = app.eval("WireRouter");
     const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
       key => () => app.installModel(engine.createTutorial(key)))];
-    assert(loaders.length === 23, "應檢查全部範例");
+    assert(loaders.length === 24, "應檢查全部範例");
     function inspect(show) {
       $("toggle-port-names").checked = show;
       $("toggle-port-names").dispatchEvent(new app.Event("change"));
