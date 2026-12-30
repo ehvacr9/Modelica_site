@@ -1,4 +1,3 @@
-// Preview the official diagram before loading the editable component graph.
 const TutorialView = (() => {
   const labels = {
     Q_flow_nominal:"散熱器額定熱流率（W）", TRadSup_nominal:"散熱器供水溫度（K）",
@@ -11,7 +10,6 @@ const TutorialView = (() => {
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
   const path = key => "Buildings.Examples.Tutorial." + key;
-  const diagram = CircuitEngine.tutorialGraph;
   function svg(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
     for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
@@ -19,36 +17,68 @@ const TutorialView = (() => {
     return el;
   }
   function draw(key) {
-    const {nodes, edges} = diagram(key);
-    const types = new Map(CircuitEngine.createTutorial(key).components.map(part => [part.id,part.type]));
-    const xs = nodes.map(n=>n[2]), ys = nodes.map(n=>n[3]);
-    const root = svg("svg", {"class":"tutorial-diagram", "aria-label":key + " 連線圖"});
-    // Official icons vary in size. Extend each line under its fixed-size tile
-    // to keep connectors attached even for wide state graphs or heat exchangers.
-    const centers = new Map(nodes.map(([id,,x,y]) => [id,[x,y]]));
-    for (const [a,b,coords] of edges) {
-      coords.forEach((v,i) => (i%2 ? ys : xs).push(v));
-      const stroke = /heatPort|\.port\b/.test(a+b) ? "#c56741" : /\.port/.test(a+b) ? "#167a97" : "#637fa1";
-      const points = [...centers.get(a.split(".")[0]), ...coords, ...centers.get(b.split(".")[0])];
-      const line = svg("polyline",{points:points.join(" "), stroke, fill:"none", "stroke-width":0.8});
-      line.append(svg("title",{},a + " ↔ " + b));
+    const sample = key === "SpaceCooling.System1" ? system1Model() :
+      key === "SpaceCooling.System2" ? system2Model() : CircuitEngine.createTutorial(key);
+    const {components, wires} = exampleLayout(sample);
+    const parts = new Map(components.map(p => [p.id,p]));
+    const router = WireRouter.create(components, wires);
+    const routes = wires.map((_,i) => router.route(i));
+    const geometry = WireRouter.crossings(wires, routes);
+    const labels = labelPlacement(components, routes, geometry);
+    const root = svg("svg", {class:"tutorial-diagram", role:"img", "aria-label":key + " 連線圖"});
+    const xs = [], ys = [];
+    const domains = wires.map(({from}) => "wire-domain-" +
+      CircuitEngine.connectorDomain(parts.get(from.id).type, from.port));
+    routes.forEach((route,i) => {
+      for (const p of route) { xs.push(p.x); ys.push(p.y); }
+      const line = svg("path",{class:domains[i], d:wirePathData(geometry,route,i),
+        fill:"none", stroke:"var(--wire-color, #637fa1)", "stroke-width":4});
+      const {from,to} = wires[i];
+      line.append(svg("title",{},from.id+"."+from.port+" ↔ "+to.id+"."+to.port));
       root.append(line);
-    }
-    const box = [Math.min(...xs)-20, Math.min(...ys)-20, Math.max(...xs)-Math.min(...xs)+40, Math.max(...ys)-Math.min(...ys)+40];
-    root.setAttribute("viewBox",box.join(" "));
-    for (const [id,type,x,y] of nodes) {
-      const g = svg("g",{transform:`translate(${x} ${y})`});
-      g.append(svg("title",{},id + " · " + type), svg("rect",{x:-10,y:-9,width:20,height:18,rx:2}));
-      const component = types.get(id);
-      const icon = symbol(component, defaultRotation(component));
-      for (const [k,v] of Object.entries({x:-10,y:-8,width:20,height:12})) icon.setAttribute(k,v);
-      g.append(icon);
-      const label = svg("text",{y:6.5,"font-size":3.6,"class":"tutorial-label"},id);
-      if (id.length > 8) { label.setAttribute("textLength",18); label.setAttribute("lengthAdjust","spacingAndGlyphs"); }
-      g.append(label);
+    });
+    for (const {x,y,wire} of geometry.junctions)
+      root.append(svg("circle",{cx:x,cy:y,r:6,class:domains[wire],fill:"var(--wire-color)"}));
+    for (const part of components) {
+      const {id,type,x,y,rotation} = part;
+      const g = svg("g",{});
+      const icon = symbol(type,rotation);
+      for (const [k,v] of Object.entries({x,y,width:120,height:72})) icon.setAttribute(k,v);
+      const width = Math.min(168,id.length*11);
+      const {box:[l,t,r,b]} = labels.component(part,width+14,28);
+      const label = svg("text",{x:(l+r)/2,y:(t+b)/2,class:"tutorial-label",
+        textLength:width,lengthAdjust:"spacingAndGlyphs"},id);
+      g.append(svg("title",{},id + " · " + type),icon,label);
       root.append(g);
+      xs.push(x+24,x+96,l,r);
+      ys.push(y,y+72,t,b);
     }
-    return root;
+    const left = Math.min(...xs)-16, top = Math.min(...ys)-16;
+    root.setAttribute("viewBox",[left,top,Math.max(...xs)-left+16,Math.max(...ys)-top+16].join(" "));
+    const preview = document.createElement("div");
+    preview.className = "diagram-scroll";
+    preview.append(root);
+    const toggle = document.createElement("button");
+    toggle.className = "button diagram-zoom";
+    toggle.type = "button";
+    toggle.textContent = "放大檢視";
+    function zoom(event) {
+      const enlarged = preview.classList.toggle("enlarged");
+      const box = root.viewBox.baseVal;
+      const center = event.currentTarget === root ?
+        new DOMPoint(event.clientX,event.clientY).matrixTransform(root.getScreenCTM().inverse()) :
+        {x:box.x+box.width/2, y:box.y+box.height/2};
+      const scale = Math.max(0.85,2*Math.min(preview.clientWidth/box.width,preview.clientHeight/box.height));
+      root.style.width = enlarged ? box.width*scale+"px" : "";
+      root.style.height = enlarged ? box.height*scale+"px" : "";
+      preview.scrollLeft = enlarged ? (center.x-box.x)*scale-preview.clientWidth/2 : 0;
+      preview.scrollTop = enlarged ? (center.y-box.y)*scale-preview.clientHeight/2 : 0;
+      toggle.textContent = enlarged ? "顯示全圖" : "放大檢視";
+    }
+    toggle.onclick = root.onclick = zoom;
+    const fragment = document.createDocumentFragment();
+    fragment.append(preview,toggle);
+    return fragment;
   }
   function load(spec) {
     const parameterDescriptions = {};
@@ -86,5 +116,5 @@ const TutorialView = (() => {
     $("close-tutorial").onclick = () => dialog.close();
     dialog.onkeydown = event => event.stopPropagation();
   }
-  return {init};
+  return {init,draw};
 })();

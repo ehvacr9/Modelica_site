@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261230-7">
+  <link rel="stylesheet" href="./workspace.css?v=20261230-8">
 </head>
 <body>
   <header class="topbar">
@@ -126,11 +126,7 @@
   <dialog id="example-dialog" class="modules-dialog example-dialog" aria-labelledby="example-heading">
     <h2 id="example-heading">SpaceCooling.System1</h2>
     <p class="muted">Buildings.Examples.Tutorial.SpaceCooling.System1</p>
-    <figure class="example-preview">
-      <img id="example-thumbnail" src="https://build.openmodelica.org/Documentation/Icons/a6c73c60.svg" alt="System1 官方模型圖：室外溫度、熱導體、房間空氣容積與室內熱源的連接" loading="lazy" referrerpolicy="no-referrer">
-      <figcaption>模型縮圖來源：OpenModelica 官方文件</figcaption>
-    </figure>
-    <p id="example-image-error" role="status" hidden>模型縮圖無法載入，請透過下方連結查看官方模型圖。</p>
+    <div id="example-thumbnail" class="example-preview"></div>
     <h3>模型說明</h3>
     <p>此系統模型的一部分用來模擬具有熱增益的房間。房間簡化為一個空氣容積、代表室內對流熱增益的指定熱源，以及代表房間與室外之間穩態熱傳導的熱導體。為了納入家具與建築構造蓄熱等效應，將房間空氣的熱容量提高為原本的三倍。對流熱傳係數則合併於熱導體模型中。</p>
     <p class="muted">以上為官方 Information 段落的繁中翻譯。<a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System1.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
@@ -140,11 +136,7 @@
   <dialog id="system2-dialog" class="modules-dialog example-dialog" aria-labelledby="system2-heading">
     <h2 id="system2-heading">SpaceCooling.System2</h2>
     <p class="muted">Buildings.Examples.Tutorial.SpaceCooling.System2</p>
-    <figure class="example-preview">
-      <img id="system2-thumbnail" src="https://build.openmodelica.org/Documentation/Icons/606d522b.svg" alt="System2 官方模型圖：房間、室外空氣、熱回收、冷卻盤管及送風機" loading="lazy" referrerpolicy="no-referrer">
-      <figcaption>模型縮圖來源：OpenModelica 官方文件</figcaption>
-    </figure>
-    <p id="system2-image-error" role="status" hidden>模型縮圖無法載入，請透過下方連結查看官方模型圖。</p>
+    <div id="system2-thumbnail" class="example-preview"></div>
     <h3>模型說明</h3>
     <p>System2 在房間模型中加入開迴路控制的空調系統，包括室外空氣、熱回收、冷卻盤管、送風機及回風管。天氣資料提供室外空氣條件與牆體熱傳所使用的室外溫度；風管壓降則併入熱交換器的壓降模型。</p>
     <p class="muted"><a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System2.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
@@ -190,9 +182,9 @@
   <script src="./layout.js?v=20261229-24"></script>
   <script src="./tutorial-diagrams.js?v=20261230-3"></script>
   <script src="./tutorial-icons.js?v=1"></script>
-  <script src="./tutorials.js?v=20261230-7"></script>
+  <script src="./tutorials.js?v=20261230-8"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=1"></script>
-  <script src="./app.js?v=20261230-7"></script>
+  <script src="./app.js?v=20261230-8"></script>
 </body>
 </html>

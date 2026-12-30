@@ -444,10 +444,8 @@ function symbol(type, rotation = 0) {
 }
 
 // Work in unscaled canvas coordinates so zooming never changes label placement.
-function placeLabels(routes) {
-  const showPorts = $("toggle-port-names").checked;
-  if ((!showPorts && !$("toggle-component-names").checked) || !$("canvas").clientWidth) return;
-  const obstacles = model.components.map(p => [p.x + 24, p.y, p.x + 96, p.y + 72]);
+function labelPlacement(components, routes, geometry) {
+  const obstacles = components.map(p => [p.x + 24, p.y, p.x + 96, p.y + 72]);
   for (const route of routes) {
     if (!route) continue;
     for (let i = 1; i < route.length; i++) {
@@ -455,6 +453,55 @@ function placeLabels(routes) {
       obstacles.push([Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x),Math.max(a.y,b.y)]);
     }
   }
+  for (const [segment, xs] of geometry.bridges) {
+    const [wire,index] = segment.split(":").map(Number);
+    const y = routes[wire][index].y;
+    for (const x of xs) obstacles.push([x-5,y-5,x+5,y]);
+  }
+  for (const {x,y} of geometry.junctions) obstacles.push([x-6,y-6,x+6,y+6]);
+  // Keep the preferred anchors first. Search nearby lanes only in crowded diagrams.
+  function* candidates(offsets, centerY) {
+    yield* offsets;
+    for (let r = 12; r <= 216; r += 12) {
+      for (let d = 0; d <= r; d += 12) {
+        for (const shift of d ? [d,-d] : [0]) {
+          yield [shift,centerY+r];
+          yield [shift,centerY-r];
+          if (d < r) {
+            yield [r,centerY+shift];
+            yield [-r,centerY+shift];
+          }
+        }
+      }
+    }
+  }
+  function choose(x0, y0, w, h, offsets, centerY = -h/2) {
+    let best, score = Infinity;
+    for (const [dx,dy] of candidates(offsets, centerY)) {
+      const x = x0 + dx - w/2, y = y0 + dy;
+      let hits = 0;
+      for (const [left,top,right,bottom] of obstacles) {
+        if (left < x+w+5 && right > x-5 && top < y+h+5 && bottom > y-5) hits++;
+      }
+      if (hits < score) { best = {dx,dy,box:[x,y,x+w,y+h]}; score = hits; }
+      if (!hits) break;
+    }
+    obstacles.push(best.box);
+    return best;
+  }
+  function component(part, w, h) {
+    const offsets = [[0,78],[0,-h-6],[0,96],[0,-h-24]];
+    for (const shift of [w/2+10,-w/2-10]) offsets.push([shift,78],[shift,-h-6]);
+    for (const shift of [w/2+48,-w/2-48]) offsets.push([shift,36-h/2]);
+    return choose(part.x+60, part.y, w, h, offsets, 36-h/2);
+  }
+  return {choose, component};
+}
+
+function placeLabels(routes, geometry) {
+  const showPorts = $("toggle-port-names").checked;
+  if ((!showPorts && !$("toggle-component-names").checked) || !$("canvas").clientWidth) return;
+  const {choose, component} = labelPlacement(model.components, routes, geometry);
   const parts = new Map(model.components.map(p => [p.id,p]));
   const nodes = [...$("canvas-world").querySelectorAll(".node")];
   const ports = showPorts ? nodes.flatMap(node => {
@@ -468,20 +515,6 @@ function placeLabels(routes) {
     const label = node.querySelector(".node-label");
     return {part:parts.get(node.dataset.componentId), label, w:label.offsetWidth, h:label.offsetHeight};
   });
-  function choose(x0, y0, w, h, offsets) {
-    let best, score = Infinity;
-    for (const [dx,dy] of offsets) {
-      const x = x0 + dx - w/2, y = y0 + dy;
-      let hits = 0;
-      for (const [left,top,right,bottom] of obstacles) {
-        if (left < x+w+5 && right > x-5 && top < y+h+5 && bottom > y-5) hits++;
-      }
-      if (hits < score) { best = {dx,dy,box:[x,y,x+w,y+h]}; score = hits; }
-      if (!hits) break;
-    }
-    obstacles.push(best.box);
-    return best;
-  }
   for (const {label,pos,w,h} of ports) {
     const offsets = [];
     for (const gap of [8, 22, 38]) for (const side of [-1,1]) {
@@ -495,13 +528,26 @@ function placeLabels(routes) {
   }
   for (const {part,label,w,h} of entries) {
     if (!part || !w) continue;
-    const offsets = [[0,78],[0,-h-6],[0,96],[0,-h-24]];
-    for (const shift of [w/2+10,-w/2-10]) offsets.push([shift,78],[shift,-h-6]);
-    for (const shift of [w/2+48,-w/2-48]) offsets.push([shift,36-h/2]);
-    const best = choose(part.x+60, part.y, w, h, offsets);
+    const best = component(part,w,h);
     label.style.left = (60 + best.dx) + "px";
     label.style.top = best.dy + "px";
   }
+}
+
+function wirePathData(geometry, route, index, firstSegment = 0) {
+  let data = `M ${route[0].x} ${route[0].y}`;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1], b = route[i];
+    const direction = Math.sign(b.x - a.x);
+    const jumps = [...new Set(geometry.bridges.get(`${index}:${firstSegment + i - 1}`) || [])]
+      .filter(x => x > Math.min(a.x, b.x) && x < Math.max(a.x, b.x))
+      .sort((x, y) => direction * (x - y));
+    for (const x of jumps) {
+      data += ` L ${x - direction * 5} ${a.y} Q ${x} ${a.y - 10} ${x + direction * 5} ${a.y}`;
+    }
+    data += ` L ${b.x} ${b.y}`;
+  }
+  return data;
 }
 
 function drawWires() {
@@ -518,8 +564,8 @@ function drawWires() {
       adjusted.push(`${wire.from.id}.${wire.from.port} ↔ ${wire.to.id}.${wire.to.port}`);
     return route;
   });
-  placeLabels(routes);
   const geometry = WireRouter.crossings(model.wires, routes);
+  placeLabels(routes, geometry);
   const ns = "http://www.w3.org/2000/svg";
   const media = CircuitEngine.resolveMedia(model);
   for (const fluidPart of model.components) {
@@ -542,21 +588,7 @@ function drawWires() {
       svg.append(path);
     }
   }
-  function pathData(route, index, firstSegment = 0) {
-    let data = `M ${route[0].x} ${route[0].y}`;
-    for (let i = 1; i < route.length; i++) {
-      const a = route[i - 1], b = route[i];
-      const direction = Math.sign(b.x - a.x);
-      const jumps = [...new Set(geometry.bridges.get(`${index}:${firstSegment + i - 1}`) || [])]
-        .filter(x => x > Math.min(a.x, b.x) && x < Math.max(a.x, b.x))
-        .sort((x, y) => direction * (x - y));
-      for (const x of jumps) {
-        data += ` L ${x - direction * 5} ${a.y} Q ${x} ${a.y - 10} ${x + direction * 5} ${a.y}`;
-      }
-      data += ` L ${b.x} ${b.y}`;
-    }
-    return data;
-  }
+  const pathData = (...args) => wirePathData(geometry, ...args);
   const hitGroups = [];
   const wireDomain = wire => {
     const part = model.components.find(item => item.id === wire.from.id);
@@ -1872,8 +1904,8 @@ function alignImportedModel(candidate) {
   return {adjusted, rerouted};
 }
 
-function loadSystem1() {
-  const sample = {
+function system1Model() {
+  return {
     diagramVersion: 2,
     parameters: {V:"6*10*3[m^3]", mA_flow_nominal:"V*1.2[kg/m^3]*6/3600[s]", QRooInt_flow:"1000[W]"},
     components: [
@@ -1890,7 +1922,10 @@ function loadSystem1() {
     ],
     stopTime: 10800
   };
-  installModel(sample);
+}
+
+function loadSystem1() {
+  installModel(system1Model());
 }
 
 function system2Model() {
@@ -1964,8 +1999,12 @@ function loadSystem2() {
   installModel(system2Model());
 }
 
+function exampleLayout(sample) {
+  return sample.tutorial ? WireRouter.prepareTutorial(sample,CircuitEngine.tutorialGraph(sample.tutorial)) : CircuitLayout.optimize(sample.components, sample.wires);
+}
+
 function installModel(sample) {
-  const layout = sample.tutorial ? WireRouter.prepareTutorial(sample,CircuitEngine.tutorialGraph(sample.tutorial)) : CircuitLayout.optimize(sample.components, sample.wires);
+  const layout = exampleLayout(sample);
   if (!layout) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
     return;
@@ -3292,20 +3331,18 @@ function applyParameters() {
   }
 }
 TutorialView.init();
-$("sample").addEventListener("click", () => $("example-dialog").showModal());
+$("sample").addEventListener("click", () => {
+  $("example-thumbnail").replaceChildren(TutorialView.draw("SpaceCooling.System1"));
+  $("example-dialog").showModal();
+});
 $("close-example").addEventListener("click", () => $("example-dialog").close());
 $("example-dialog").addEventListener("keydown", event => event.stopPropagation());
-$("example-thumbnail").addEventListener("error", () => {
-  $("example-thumbnail").hidden = true;
-  $("example-image-error").hidden = false;
+$("sample-system2").addEventListener("click", () => {
+  $("system2-thumbnail").replaceChildren(TutorialView.draw("SpaceCooling.System2"));
+  $("system2-dialog").showModal();
 });
-$("sample-system2").addEventListener("click", () => $("system2-dialog").showModal());
 $("close-system2").addEventListener("click", () => $("system2-dialog").close());
 $("system2-dialog").addEventListener("keydown", event => event.stopPropagation());
-$("system2-thumbnail").addEventListener("error", () => {
-  $("system2-thumbnail").hidden = true;
-  $("system2-image-error").hidden = false;
-});
 function loadExample(dialog, load) {
   const hasDraft = !$("parameters").hidden && $("parameter-rows").rows.length > 1;
   if ((model.components.length || Object.keys(model.parameters || {}).length || hasDraft) &&

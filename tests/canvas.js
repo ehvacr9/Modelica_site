@@ -268,7 +268,15 @@ document.getElementById("app").addEventListener("load", async event => {
         const key = button.dataset.tutorial;
         button.click();
         assert($("tutorial-dialog").open && $("tutorial-heading").textContent === key &&
-          $("tutorial-preview").querySelector("polyline"), key + " 預覽失敗");
+          $("tutorial-preview").querySelector(".tutorial-diagram > path"), key + " 預覽失敗");
+        const zoom = $("tutorial-preview").querySelector(".diagram-zoom");
+        const preview = $("tutorial-preview").querySelector(".diagram-scroll");
+        zoom.click();
+        assert(preview.scrollWidth > preview.clientWidth || preview.scrollHeight > preview.clientHeight,
+          key + " 預覽應可放大");
+        zoom.click();
+        assert(preview.scrollWidth === preview.clientWidth && preview.scrollHeight === preview.clientHeight,
+          key + " 預覽應能完整顯示");
         const system3Icons = {senTemRoo:"icon-probe", sub:"icon-minus", con:"icon-threshold", mWat_flow:"icon-boolean"};
         if (key === "SpaceCooling.System3") {
           for (const icon of Object.values(system3Icons))
@@ -276,7 +284,9 @@ document.getElementById("app").addEventListener("load", async event => {
         }
         const previews = new Map([...$("tutorial-preview").querySelectorAll("g > title")].map(title =>
           [title.textContent.split(" · ")[0], title.parentElement.querySelector(".symbol")]));
+        const thumbnailLabels = previewLabels($("tutorial-preview"));
         $("load-tutorial").click();
+        checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");
         const paths = svg => [...svg.querySelectorAll("path")].map(path => path.getAttribute("d")).join(" ");
         for (const part of data.components) {
@@ -485,10 +495,10 @@ document.getElementById("app").addEventListener("load", async event => {
       $("sample").click();
       assert($("example-dialog").open && app.eval("JSON.stringify(model)") === before,
         "點選範例應先預覽，不可立即覆蓋模型");
-      assert($("example-thumbnail").src === "https://build.openmodelica.org/Documentation/Icons/a6c73c60.svg" &&
+      assert($("example-thumbnail").querySelector(".tutorial-diagram .symbol") &&
         $("example-dialog").textContent.includes("熱容量提高為原本的三倍") &&
         $("example-dialog").querySelector('a[href$="Buildings.Examples.Tutorial.SpaceCooling.System1.html"]'),
-        "預覽應包含官方模型縮圖、繁中資訊及來源連結");
+        "預覽應包含本機模型縮圖、繁中資訊及來源連結");
       $("close-example").dispatchEvent(new app.KeyboardEvent("keydown", {key:"Delete", bubbles:true}));
       $("load-example").click();
       assert($("example-dialog").open && app.eval("JSON.stringify(model)") === before,
@@ -498,7 +508,9 @@ document.getElementById("app").addEventListener("load", async event => {
         "關閉預覽不可修改模型");
       $("sample").click();
       app.confirm = () => true;
+      const thumbnailLabels = previewLabels($("example-thumbnail"));
       $("load-example").click();
+      checkPreview($("example-thumbnail"), thumbnailLabels);
       assert(!$("example-dialog").open && app.eval("model.stopTime") === 10800 &&
         $("code").textContent.includes("SpaceCoolingSystem1"),
         "確認載入後應關閉預覽並同步完整模型與程式碼");
@@ -526,8 +538,47 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
-  test("example labels clear symbols, other labels and wire segments", () => {
-    for (const show of [false,true]) for (const load of [app.loadSystem1, app.loadSystem2]) {
+  function previewLabels(container) {
+    return [...container.querySelectorAll(".tutorial-label")].map(el => {
+      const {x,y,width,height} = el.getBBox();
+      return [x,y,x+width,y+height,el.textContent];
+    });
+  }
+
+  function checkPreview(container, labels) {
+    const parts = app.eval("model.components");
+    const boxes = parts.map(p => [p.x+24,p.y,p.x+96,p.y+72,p.id]);
+    const data = app.eval("model"), router = app.eval("WireRouter").create(parts,data.wires);
+    data.wires.forEach((wire,i) => {
+      const route = router.route(i);
+      route.slice(1).forEach((b,j) => {
+        const a = route[j];
+        boxes.push([Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x),Math.max(a.y,b.y),"連線 "+i]);
+      });
+    });
+    assert(labels.length === parts.length,"縮圖缺少標籤");
+    for (const label of labels) {
+      const [l,t,r,b,id] = label;
+      for (const [x,y,right,bottom,name] of boxes)
+        assert(x>=r+2 || y>=b+2 || right<=l-2 || bottom<=t-2, "縮圖 "+id+" 與 "+name+" 太近");
+      boxes.push(label);
+    }
+    const icons = container.querySelectorAll(".tutorial-diagram .symbol");
+    assert(icons.length === parts.length && parts.every(({x,y},i) =>
+      +icons[i].getAttribute("x") === x && +icons[i].getAttribute("y") === y),
+      "縮圖元件位置應符合建模畫布");
+    const paths = container.querySelectorAll(".tutorial-diagram > path");
+    const wires = $("wires").querySelectorAll(".wire");
+    assert(paths.length === wires.length && [...paths].every((p,i) =>
+      p.getAttribute("d") === wires[i].getAttribute("d")), "縮圖配線應符合建模畫布");
+  }
+
+  test("all 23 examples route outward and labels clear symbols, other labels and wire segments", () => {
+    const engine = app.eval("CircuitEngine"), routing = app.eval("WireRouter");
+    const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
+      key => () => app.installModel(engine.createTutorial(key)))];
+    assert(loaders.length === 23, "應檢查全部範例");
+    for (const show of [false,true]) for (const load of loaders) {
       $("toggle-port-names").checked = show;
       $("toggle-port-names").dispatchEvent(new app.Event("change"));
       load();
@@ -535,8 +586,20 @@ document.getElementById("app").addEventListener("load", async event => {
       const boxes = data.components.map(p => [p.x+24,p.y,p.x+96,p.y+72,p.id]);
       data.wires.forEach((wire,i) => {
         const route = router.route(i);
+        assert(route, "範例缺少配線 " + i);
+        for (const end of wire.branch ? ["from"] : ["from","to"]) {
+          const {id,port} = wire[end];
+          const pin = routing.port(data.components.find(p=>p.id===id),port);
+          const a = route.at(end==="from" ? 0 : -1), b = route.at(end==="from" ? 1 : -2);
+          assert(a.x===pin.x && a.y===pin.y && (b.x-a.x)*pin.dx+(b.y-a.y)*pin.dy>0,
+            id+"."+port+" 端口接線方向錯誤");
+        }
         for (let j=1; j<route.length; j++) {
           const a = route[j-1], b = route[j];
+          for (const p of data.components) {
+            assert(Math.min(a.x,b.x)>=p.x+96 || Math.max(a.x,b.x)<=p.x+24 ||
+              Math.min(a.y,b.y)>=p.y+72 || Math.max(a.y,b.y)<=p.y, "連線穿過 " + p.id);
+          }
           boxes.push([Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x),Math.max(a.y,b.y),wire.from.id+"→"+wire.to.id]);
         }
       });
@@ -571,10 +634,10 @@ document.getElementById("app").addEventListener("load", async event => {
     $("sample-system2").click();
     try {
       assert($("system2-dialog").open &&
-        $("system2-thumbnail").src === "https://build.openmodelica.org/Documentation/Icons/606d522b.svg" &&
+        $("system2-thumbnail").querySelector(".tutorial-diagram .symbol") &&
         $("system2-dialog").textContent.includes("載入此範例") &&
         $("system2-dialog").querySelector('a[href$="Buildings.Examples.Tutorial.SpaceCooling.System2.html"]'),
-        "System2 應顯示官方圖、來源及載入按鈕");
+        "System2 應顯示本機模型圖、來源及載入按鈕");
       $("close-system2").dispatchEvent(new app.KeyboardEvent("keydown", {key:"Delete", bubbles:true}));
       assert(app.eval("JSON.stringify(model)") === before, "預覽不得變更模型");
       app.confirm = () => false;
@@ -582,7 +645,9 @@ document.getElementById("app").addEventListener("load", async event => {
       assert($("system2-dialog").open && app.eval("JSON.stringify(model)") === before,
         "取消載入應保留原模型");
       app.confirm = () => true;
+      const thumbnailLabels = previewLabels($("system2-thumbnail"));
       $("load-system2").click();
+      checkPreview($("system2-thumbnail"), thumbnailLabels);
       const sample = app.eval("structuredClone(model)");
       for (const id of ["vol", "out", "fan"]) {
         const shape = doc.querySelector(`[data-component-id="${id}"] .symbol :is(.icon-dark, .icon-fan)`);
