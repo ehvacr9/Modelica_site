@@ -434,6 +434,33 @@ test("shares inherited volume defaults without shadowing user names", () => {
     code.includes("StudioMixingVolume__ StudioMixingVolume(") &&
     code.includes("StudioMixingVolume__ room2("), "衍生類別應共用並避開元件及參數名稱");
 });
+test("keeps boiler guesses and boundary scales consistent in simulations and exports", () => {
+  const affected = new Set();
+  for (const key of CircuitEngine.tutorials.keys()) {
+    const data = CircuitEngine.createTutorial(key);
+    const boiler = data.components.some(p => p.type === "boiler");
+    const air = data.components.some(p => p.type === "airBoundary");
+    if (boiler || air) affected.add(key);
+    for (const simulation of [true,false]) {
+      const code = CircuitEngine.generate(data, simulation);
+      assert(code.includes("preDro(port_a(h_outflow(start=h_outflow_start)))") === boiler,
+        key + " 鍋爐入口必須沿用介質比焓猜值");
+      if (boiler) {
+        assert(code.includes("BoilerPolynomial(\n      heatPort(T(start=T_start))") &&
+          code.includes("UAOve(port_a(T(start=T_start)), port_b(T(start=T_start)))"),
+          key + " 需同時設定外殼與熱導元件的溫度猜值");
+      }
+      if (air) {
+        for (const p of data.components.filter(p => ["airBoundary","waterSink"].includes(p.type))) {
+          const derived = code.split(" " + p.id + "(")[0].trim().split(/\s+/).pop();
+          assert(code.includes("model " + derived + "\n    extends Buildings.Fluid.Sources.Boundary_pT(\n      h_internal(nominal=Medium.h_default))"),
+            key + " " + p.id + " 邊界應沿用其介質的比焓尺度");
+        }
+      }
+    }
+  }
+  assert(affected.size === 12, "應涵蓋 11 個鍋爐迴路和 SimpleHouse6");
+});
 test("generates the SpaceCooling System1 room and heat-transfer network", () => {
   const model = {components: [
     {id:"MediumA",type:"medium",pDefault:101325,tDefault:293.15,xWater:0.01},

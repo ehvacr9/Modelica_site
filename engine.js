@@ -657,10 +657,13 @@ const CircuitEngine = (() => {
   const airScales = ports => ports.map(port => `state_${port}_inflow(X(nominal={0.01, 1}))`);
   const sourceScale = ["h_internal(nominal=Medium.h_default)"];
   const aliasModifiers = {
-    // Only synchronize unfixed heat port guesses. Retain the existing state,
+    // Only synchronize unfixed port guesses. Retain the existing state,
     // fixed flags and solver scales even when a nominal conflict remains.
     heater: ["preHea(port(T(start=T_start)))"],
-    boiler: ["heaCapDry(port(T(start=T_start)))", "UAOve(port_b(T(start=T_start)))",
+    // Both sides of the casing connection must share the same guess.
+    // Use the inherited inlet enthalpy so changes of medium propagate.
+    boiler: ["heatPort(T(start=T_start))", "preDro(port_a(h_outflow(start=h_outflow_start)))",
+      "heaCapDry(port(T(start=T_start)))", "UAOve(port_a(T(start=T_start)), port_b(T(start=T_start)))",
       "preHeaFlo(port(T(start=T_start)))", "temSen(port(T(start=T_start)))"],
     radiator: ["preRad(each port(T(start=T_start)))", "preCon(each port(T(start=T_start)))",
       ...["Con","Rad"].flatMap(side => [
@@ -672,6 +675,7 @@ const CircuitEngine = (() => {
     outside: sourceScale,
     waterSource: sourceScale,
     waterSink: sourceScale,
+    airBoundary: sourceScale,
     heatRecovery: [...portScales(["b1", "a2"]), ...airScales(["a1", "b1", "a2", "b2"])],
     coolingCoil: [...portScales(["a2", "b2"]), ...airScales(["a2", "b2"]),
       "heaCooHum_u(heatPort(T(start=Medium2.T_default)))", "preHea(port(T(start=Medium2.T_default)))"]
