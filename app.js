@@ -128,9 +128,9 @@ function invalidate() {
 }
 
 function clearResults() {
-  pauseReplay();
   flowReplay?.dispose();
   flowReplay = null;
+  pauseReplay();
   simulationResult = null;
   $("raw-results").disabled = $("raw-csv").disabled = $("compare-csv").disabled = $("desktop-compare").disabled = true;
   $("raw-results").checked = false;
@@ -190,6 +190,7 @@ function activateTab(tabId, choices) {
     $("model-settings").hidden = tabId === "tab-plotting";
     $("result-sidebar").hidden = tabId !== "tab-plotting";
     if (tabId !== "tab-plotting") pauseReplay();
+    else flowReplay?.sync();
   }
   if (choices === viewTabs) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
@@ -555,6 +556,7 @@ function wirePathData(geometry, route, index, firstSegment = 0) {
   return data;
 }
 
+let canvasRoutes;
 function drawWires() {
   const svg = $("wires");
   svg.replaceChildren();
@@ -570,6 +572,7 @@ function drawWires() {
     return route;
   });
   const geometry = WireRouter.crossings(model.wires, routes);
+  canvasRoutes = {routes, geometry};
   placeLabels(routes, geometry);
   const ns = "http://www.w3.org/2000/svg";
   const media = CircuitEngine.resolveMedia(model);
@@ -612,6 +615,7 @@ function drawWires() {
     const middle = WireRouter.snap((a.x + end.x) / 2);
     const route = points || [a, {x: middle, y: a.y}, {x: middle, y: end.y}, end];
     path.setAttribute("d", pathData(route, index));
+    path.dataset.wire = index;
     path.setAttribute("class", `wire wire-domain-${wireDomain(wire)}${points ? "" : " wire-unrouted"}`);
     const title = document.createElementNS(ns, "title");
     title.textContent = "拖曳線段調整位置；點擊後確認是否刪除連線";
@@ -783,6 +787,7 @@ function drawWires() {
       for (const className of ["wire-bridge-halo", "wire-bridge"]) {
         const bridge = document.createElementNS(ns, "path");
         bridge.setAttribute("d", data);
+        bridge.dataset.bridge = wireIndex;
         bridge.setAttribute("class", `${className} wire-domain-${wireDomain(model.wires[wireIndex])}`);
         svg.append(bridge);
       }
@@ -2543,6 +2548,7 @@ function showResults(raw, switching = false) {
   else syncVariableSelection();
   flowReplay?.dispose();
   flowReplay = FlowReplay.mount(model, raw, {
+    canvas: () => canvasRoutes,
     seek(time) {
       replayTime = time;
       replayLastFrame = null;
@@ -2551,7 +2557,7 @@ function showResults(raw, switching = false) {
     refresh: redrawReplay,
     pause: pauseReplay
   });
-  flowReplay?.show(true);
+  flowReplay?.show(model.tutorial === "SpaceCooling.System3");
   $("result-state").textContent = "模擬完成";
 }
 

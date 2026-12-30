@@ -530,6 +530,7 @@ document.getElementById("app").addEventListener("load", async event => {
       time:[100,110,110,120], "vol.T":[293.15,294.15,295.15,296.15],
       "fan.m_flow":[0,0,0.5,0.5], "hex.port_a1.m_flow":[0,0,0.5,0.5],
       "hex.port_a2.m_flow":[0,0,0.5,0.5], "cooCoi.port_a1.m_flow":[0,0,-0.4,1e-8],
+      "cooCoi.port_b1.m_flow":[0,0,0.4,-1e-8], "hex.port_b2.m_flow":[0,0,-0.5,-0.5],
       "cooCoi.Q2_flow":[0,0,-4321,0], "fan.P":[0,0,600,600], "hex.Q1_flow":[0,0,500,500],
       "fan.port_a.p":[1e5,1e5,1e5,1e5], "fan.port_b.p":[1e5,1e5,101000,101000],
       "cooCoi.port_a1.p":[3e5,3e5,306000,3e5]
@@ -546,7 +547,22 @@ document.getElementById("app").addEventListener("load", async event => {
     $("flow-peak").click();
     assert(reading("cooling")==="4.32 kW" && reading("room")==="22.0 °C" &&
       reading("waterP")==="306.00 kPa" && reading("cold")==="12.0 °C", "應選用事件後的資料和顯示單位");
-    assert(doc.querySelectorAll(".flow-pipe.reverse").length===2, "反向流量應反轉兩段箭頭");
+    assert(doc.querySelectorAll(".flow-pipe.reverse .wire-domain-water").length===2, "反向水流應反轉兩段箭頭");
+    const editor = $("canvas-world"), replay = doc.querySelector(".flow-world");
+    assert(replay.querySelectorAll(".node").length===data.components.length, "應保留全部元件");
+    for (const node of editor.querySelectorAll(".node")) {
+      const mirror = replay.querySelector('[data-component-id="'+node.dataset.componentId+'"]');
+      const icon = el=>[...el.querySelectorAll(".symbol path,.symbol g")].map(p=>
+        [p.getAttribute("d"),p.getAttribute("transform")].join("/")).join(";");
+      assert(mirror.style.left===node.style.left && mirror.style.top===node.style.top &&
+        icon(mirror)===icon(node), "元件位置、旋轉及圖示必須沿用建模畫布");
+    }
+    const paths = el=>[...el.querySelectorAll(".wire")].map(p=>p.getAttribute("d")).join(";");
+    assert(paths(editor)===paths(replay), "實際佈線與跨線橋必須相同");
+    $("flow-in").click();
+    assert(!$("flow-out").disabled,"可放大檢查元件讀值");
+    $("flow-fit").click();
+    assert($("flow-out").disabled,"可恢復全圖");
     $("curve-mode").click();
     assert($("flow-replay").hidden && $("replay-progress").value==="5000", "切回曲線應保留時間");
     $("flow-mode").click();
@@ -564,9 +580,30 @@ document.getElementById("app").addEventListener("load", async event => {
     app.showResults({names:["time","vol.T"],columns:[fields.time,fields["vol.T"]],timeIndex:0});
     assert($("flow-modes").hidden,"欄位不足應只顯示曲線");
     app.clearResults();
-    app.eval("model.wires.pop()");
+    app.eval("model.wires = model.wires.filter(w=>w.from.id!=='souWat'); render()");
     app.showResults(raw);
-    assert($("flow-modes").hidden,"改線後不可顯示原始示意圖");
+    assert(paths(editor)===paths(doc.querySelector(".flow-world")) &&
+      doc.querySelectorAll(".flow-world .wire-domain-water.wire").length===1,"不可殘留已拆除的線");
+    app.clearResults();
+    const custom=app.eval("model");
+    delete custom.tutorial;
+    const fan=custom.components.find(p=>p.type==="airFan");
+    const old=fan.id;
+    fan.id="supplyFan";
+    for(const wire of custom.wires) for(const end of [wire.from,wire.to]) if(end.id===old) end.id=fan.id;
+    raw.names=raw.names.map(name=>name.replace(/^fan\./,"supplyFan."));
+    app.render();
+    app.showResults(raw);
+    $("flow-mode").click();
+    assert(doc.querySelector('[data-component-id="supplyFan"]') &&
+      doc.querySelector('.flow-world [data-component-id="supplyFan"] small').textContent==="600 W",
+      "自建模型應依實際元件名稱查詢結果");
+    $("tab-modeling").click();
+    fan.x+=48;
+    app.render();
+    $("tab-plotting").click();
+    assert(doc.querySelector('.flow-world [data-component-id="supplyFan"]').style.left===fan.x+"px",
+      "不重算也要更新元件位置");
     app.loadSystem1();
   });
   let failures = 0;
