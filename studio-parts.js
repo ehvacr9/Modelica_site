@@ -13,7 +13,7 @@ const StudioParts = (() => {
       const [kind,connector] = token.split(":");
       const port = "pin" + i;
       connectors[port] = connector;
-      domains[port] = {h:"heat",w:"water",a:"air",b:"weather",i:"signal",o:"signal",
+      domains[port] = {h:"heat",w:"water",a:"air",b:"weather",d:"dc",c:"ac",i:"signal",o:"signal",
         I:"boolean",O:"boolean",s:"step",t:"transition"}[kind[0]];
       if ("iIoO".includes(kind[0])) signals[port] = "iI".includes(kind[0]) ? "input" : "output";
       if (kind.includes("?")) optional.push(port);
@@ -114,6 +114,21 @@ const StudioParts = (() => {
   add("resetCurve","雙輸出分段設定",logic,controls+"LinearPiecewiseTwo","i:u o:y[1] o:y[2]",
     {x0:0,x1:0.5,x2:1,y10:0.2,y11:1,y20:295.15,y21:278.71});
   add("trimRespond","連續式微調與響應控制",logic,controls+"TrimAndRespondContinuousTimeApproximation","i:u o:y");
+  add("discreteTrim","離散式微調與響應控制",logic,controls+"TrimAndRespond","i:u o:y",
+    {samplePeriod:120,yEqu0:0,uTri:0,yDec:-0.03,yInc:0.03});
+  const power = "電力與儲能", dc = "Buildings.Electrical.DC.", ac = "Buildings.Electrical.AC.OnePhase.";
+  const loadMode = {fixed:["mode=Buildings.Electrical.Types.Load.VariableZ_P_input"]};
+  add("plantLoad","資料中心（連續控制）",power,plant+"DataCenterContinuousTimeControl",
+    "b:weaBus o:PDC o:PAC",{},{weather:{pin0:"output"}});
+  add("windTurbine","風力發電機",power,dc+"Sources.WindTurbine","i:vWin d:terminal",{scale:200000,h:50,V_nominal:480});
+  add("solarArray","定向太陽光電陣列",power,dc+"Sources.PVSimpleOriented","b:weaBus d:terminal",
+    {A:200000/800/0.12,til:0.34906585039887,azi:-0.78539816339745,V_nominal:480},{weather:{pin0:"input"}});
+  add("battery","直流蓄電池",power,dc+"Storage.Battery","i:P d:terminal o:SOC",{EMax:7.2e9,V_nominal:480});
+  add("batteryControl","電池充放電控制",power,controls+"BatteryControl","i:SOC o:y");
+  add("acdc","交直流轉換器",power,ac+"Conversion.ACDCConverter","d:terminal_p c:terminal_n",{conversionFactor:1,eta:0.9});
+  add("grid","單相電網",power,ac+"Sources.Grid","c:terminal",{f:60,V:480,phiSou:0});
+  add("dcLoad","直流負載",power,dc+"Loads.Conductor","i:Pow d:terminal",{V_nominal:480},loadMode);
+  add("acLoad","單相感性負載",power,ac+"Loads.Inductive","i:Pow c:terminal",{V_nominal:480},loadMode);
   add("kMinusU","常數減輸入",logic,controls+"KMinusU","i:u o:y",{k:1});
   add("plantFeedback","回授差值",logic,"Modelica.Blocks.Math.Feedback","i:u1 o:y i:u2");
   add("mslGreater","大於門檻",logic,"Modelica.Blocks.Logical.GreaterThreshold","i:u O:y",{threshold:0});
@@ -127,6 +142,10 @@ const StudioParts = (() => {
       .map(type=>id(type)+(type==="yorkTower"?".PFan":".P")).join(" + ")]
   ]) add(type,name,"感測器","Modelica.Blocks.Sources.RealExpression","o:y",{},{reference:id=>"y="+read(id)});
   const labels = {
+    samplePeriod:"取樣週期（s）",yEqu0:"啟動設定值",uTri:"觸發門檻",yDec:"每次下調量",yInc:"每次上調量",
+    scale:"風機功率倍率",h:"輪轂高度（m）",V_nominal:"額定電壓（V）",A:"光電板面積（m²）",
+    til:"傾角（rad）",azi:"方位角（rad）",EMax:"最大儲能（J）",conversionFactor:"電壓轉換比",
+    eta:"轉換效率",f:"頻率（Hz）",V:"電網電壓（V）",phiSou:"相角（rad）",
     rooLen:"機房長度（m）",rooWid:"機房寬度（m）",rooHei:"機房高度（m）",QRoo_flow:"機房熱負載（W）",
     V_start:"初始體積（m³）",T_start:"初始溫度（K）",eps:"熱交換效率",UA_nominal:"額定熱導（W/K）",
     PFan_Q_flow_nominal:"額定風機功率與熱流率比",TCooIn_nominal:"額定進水溫度（K）",TCooOut_nominal:"額定出水溫度（K）",

@@ -1,6 +1,34 @@
 "use strict";
 
 const tests = [];
+test("discrete plant uses the official sample period and signed steps", () => {
+  const model = CircuitEngine.createTutorial("ChillerPlant.DataCenter.DiscreteTimeControl");
+  const code = CircuitEngine.generate(model,true);
+  assert(model.components.length===44 && model.wires.length===59,"缺少離散控制器或共用設備");
+  for (const token of ["TrimAndRespond triAndRes(","samplePeriod=controlPeriod","controlPeriod=120",
+    "yDec=-0.03","yInc=0.03","connect(triAndRes.y, linPieTwo.u)","StopTime=13651200"])
+    assert(code.includes(token),token);
+  model.parameters.controlPeriod="0[s]";
+  fails(()=>CircuitEngine.generate(model,true));
+  model.parameters.controlPeriod="60[s]";
+  assert(CircuitEngine.generate(model,true).includes("controlPeriod=60"),"取樣週期未套用");
+  model.components.find(p=>p.id==="triAndRes").yDec=0.1;
+  fails(()=>CircuitEngine.generate(model,true));
+});
+test("renewable plant keeps separate AC and DC networks and shared weather", () => {
+  const model = CircuitEngine.createTutorial("ChillerPlant.DataCenter.Renewables");
+  const code = CircuitEngine.generate(model,true);
+  assert(model.components.length===10 && model.wires.length===13,"供電系統不完整");
+  for (const token of ["StartTime=0, StopTime=604800","batteryEnergy=7200000000","EMax=batteryEnergy",
+    "connect(weaBus.winSpe, winTur.vWin)","connect(dataCenterContinuousTimeControl.weaBus, pv.weaBus)",
+    "connect(bat.SOC, con.SOC)","connect(con.y, bat.P)","conversionFactor=VDC/VGrid"])
+    assert(code.includes(token),token);
+  model.parameters.VDC="400[V]";
+  assert(CircuitEngine.evaluateParameter(model,"VDC/VGrid")===400/480,"轉換比未同步");
+  const dc = model.wires.find(w=>w.from.id==="pv");
+  dc.to = model.wires.find(w=>w.to.id==="gri").to;
+  fails(()=>CircuitEngine.generate(model));
+});
 test("editable data center preserves both loops, energy meters and controller", () => {
   const data = CircuitEngine.createTutorial("ChillerPlant.DataCenter.ContinuousTimeControl");
   const code = CircuitEngine.generate(data,true);
@@ -39,6 +67,18 @@ test("tutorial component limits also apply to expressions and imported data", ()
 });
 
 const csv = text => new TextEncoder().encode(text);
+test("large event traces preserve both sides without increasing the cell budget", () => {
+  const events = Array.from({length:5040},(_,i)=>i*120+",0\n"+i*120+",1\n").join("");
+  const result = CircuitEngine.parseCsv(csv("time,y\n"+events));
+  assert(result.columns[0].length===10080 && result.columns[0].at(-1)===604680 &&
+    result.columns[1].at(-2)===0 && result.columns[1].at(-1)===1,"離散取樣事件遺失");
+  fails(()=>CircuitEngine.parseCsv(csv("time\n"+"0\n".repeat(50001))));
+  const header = ["time",...Array.from({length:1999},(_,i)=>"x"+i)].join(",");
+  let rejected = false;
+  try { CircuitEngine.parseCsv(csv(header+"\n"+"0\n".repeat(10001))); }
+  catch (error) { rejected = error.message.includes("2,000 萬"); }
+  assert(rejected,"應在建立欄位前檢查總資料量");
+});
 
 test("tutorial imports validate class, parameters and absolute experiment times", () => {
   const key = "SpaceCooling.System3", spec = CircuitEngine.tutorials.get(key);

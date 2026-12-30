@@ -498,7 +498,11 @@ const CircuitLayout = (() => {
     const plant = family==="ChillerPlant";
     if (!house && !cdl && family !== "Boiler" && !plant) return null;
     const boiler = family === "Boiler";
-    const positions = plant ? {
+    const positions = name==="DataCenter" && sample.tutorial.endsWith(".Renewables") ? {
+      dataCenterContinuousTimeControl:[0,3,270],weaBus:[0,1,270],
+      pv:[2,0],winTur:[2,1],con:[1,2],bat:[2,2],dcLoad:[2,3],
+      conv:[4,1],gri:[5,1],acLoad:[4,4]
+    } : plant ? {
       // Controls at left, condenser loop above the chilled-water and air loops.
       MediumA:[0,0,0],MediumW:[1,0,0],datTow:[10,0,0],
       weaData:[3,0,90],weaBus:[4,0],cooTowFanCon:[6,0],cooTow:[7,0],pumCW:[8,0],TCWLeaTow:[9,0],

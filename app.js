@@ -2105,6 +2105,7 @@ const resultFields = [
   ["內能","J","U"], ["質量","kg","m mXi[1]"], ["質量分率","1","Xi[1]"],
   ["質量分率","kg/kg","X[1] X[2] Xi_outflow[1]"], ["效率","1","eta etaHyd etaMot eff.etaMot eff.eta_internal"],
   ["比例","1","SHR dryFra eff.r_N y_actual"], ["熱導度","W/K","G"], ["溫差","K","dT"], ["房間體積","m³","V"],
+  ["電池荷電狀態","1","SOC"], ["電功率","W","PAC PDC Pow"],
   ["溫度","K","TDryBul TBlaSky TDewPoi TWetBul"], ["輻射","W/m²","HDifHor HDirNor HGloHor HHorIR"],
   ["比例","1","nOpa nTot relHum"], ["高度","m","ceiHei alt"], ["大氣壓力","Pa","pAtm"],
   ["角度","rad","solAlt solDec solHouAng solZen winDir lat lon"], ["風速","m/s","winSpe"],
@@ -2126,7 +2127,7 @@ function variableQuantity(name) {
   const field = parts.slice(1).join(".")
     .replace(/^(?:port(?:_[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]?|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
   const meterUnit = field==="y" && ({
-    hvacPower:"W",itPower:"W",towerApproach:"K",energyIntegral:"J"
+    hvacPower:"W",itPower:"W",towerApproach:"K",energyIntegral:"J",batteryControl:"W"
   })[component.type];
   const xmlUnit = meterUnit || resultUnits.get(component.type + "." + parts.slice(1).join("."));
   const unit = xmlUnit?.replace("m3", "m³").replace("m2", "m²");
@@ -2531,7 +2532,7 @@ function showResults(raw, switching = false) {
   }
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
   const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) :
-    model.tutorial ? ["vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
+    model.tutorial ? ["bat.SOC","vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
       .map(name => result.names.indexOf(name)).find(index => index >= 0) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);
@@ -2835,7 +2836,7 @@ for (const [id, className, invert] of [
 }
 
 const libraryGroups = new Map();
-for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "流體邊界", "感測器", "控制與訊號", "天氣資料", "介質", "CDL 控制器", "狀態機"]) {
+for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "電力與儲能", "流體邊界", "感測器", "控制與訊號", "天氣資料", "介質", "CDL 控制器", "狀態機"]) {
   const group = document.createElement("details"), summary = document.createElement("summary");
   group.className = "library-group";
   group.dataset.category = category;

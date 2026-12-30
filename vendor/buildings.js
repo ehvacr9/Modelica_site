@@ -7,7 +7,8 @@ export const externalsURL = "https://libraries.openmodelica.org/precompiled/wasm
 export const mount = "/studio/Buildings/";
 
 const packages = new Map([
-  ["", ["BaseClasses","BoundaryConditions","Controls","Fluid","HeatTransfer","Media","Types","Utilities"]],
+  ["", ["BaseClasses","BoundaryConditions","Controls","Electrical","Fluid","HeatTransfer","Media","Types","Utilities"]],
+  ["Electrical/AC", ["OnePhase","Interfaces"]],
   ["Controls", ["OBC","Types","Interfaces","Continuous","SetPoints"]],
   ["Controls/OBC", ["CDL"]],
   ["Fluid", ["BaseClasses","Actuators","Boilers","Chillers","Delays","Humidifiers","Data","HeatExchangers","Interfaces","MixingVolumes","Movers","Sensors","Sources","Storage","Types","Utilities","FixedResistances"]],

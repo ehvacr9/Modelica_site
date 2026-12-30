@@ -183,5 +183,20 @@ const tutorialIcons = (() => {
     energyIntegral:[control,ink("M78 16 Q62 4 60 35 T42 56")],
     towerApproach:[...meter,ink("M41 49 L58 18 L75 49 Z")],itPower:power,hvacPower:power
   });
+  const electric = path("control-line","M24 36 H96");
+  const load = [control,wire("M24 36 H39 V26 H81 V46 H39 V36 M81 36 H96")];
+  Object.assign(icons,{
+    discreteTrim:[control,axis,ink("M36 52 H47 V41 H58 V30 H69 V19 H83")],
+    plantLoad:[control,metal("M35 10 H59 V62 H35 Z"),ink("M35 23 H59 M35 36 H59 M35 49 H59 M79 13 L65 37 H76 L69 59 L87 31 H76 Z")],
+    windTurbine:[control,ink("M60 31 L56 64 H64 Z"),face("fan","M60 32 Q51 17 60 5 L63 31 Q79 30 86 45 L61 35 Q54 50 34 45 Z")],
+    solarArray:[control,face("sun","M43 5 A9 9 0 1 0 43 23 A9 9 0 1 0 43 5 Z"),
+      face("fan","M43 27 H80 L90 61 H31 Z"),face("white","M39 38 H83 M35 49 H86 M54 27 L51 61 M68 27 L71 61")],
+    battery:[control,ink("M35 17 H81 V55 H35 Z M81 29 H86 V43 H81 M42 35 H53 M47 30 V40 M64 35 H75")],
+    batteryControl:[control,ink("M36 25 H81 L73 17 M81 25 L73 33 M84 48 H39 L47 40 M39 48 L47 56")],
+    acdc:[control,ink("M24 72 L96 0 M34 16 H60 M34 23 H60 M59 51 Q65 37 72 51 T86 51")],
+    grid:[path("control",disk),electric,ink("M36 36 Q48 2 60 36 T84 36")],
+    dcLoad:[...load,ink("M49 12 H71 M49 18 H71")],
+    acLoad:[...load,ink("M44 15 Q52 1 60 15 T76 15")]
+  });
   return icons;
 })();

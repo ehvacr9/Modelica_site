@@ -428,6 +428,10 @@ h3 { font-size: 14px; margin: 9px 0; }
 .wire-domain-weather { --wire-color: #FFCC33; }
 .wire-domain-air { --wire-color: #00A86B; }
 .wire-domain-water { --wire-color: #007FFF; }
+.wire-domain-ac { --wire-color: #007878; }
+.wire-domain-dc { --wire-color: #2749db; }
+.node .port.domain-ac::before { background:#007878; border-color:#005959; border-radius:0; }
+.node .port.domain-dc::before { background:#2749db; border-color:#1432a8; border-radius:0; }
 .wire-domain-heat { --wire-color: #BF0000; }
 .wire-domain-boolean { --wire-color: #FF00FF; }
 .wire-domain-integer { --wire-color: #FF7F00; }

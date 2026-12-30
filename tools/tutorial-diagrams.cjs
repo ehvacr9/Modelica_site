@@ -72,17 +72,16 @@ function plantSettings(part) {
   const fields = {};
   const decl = part.split(/annotation\s*\(/)[0].replace(/\(displayUnit="\w+"\)/g,"").replace(/\s/g,"");
   for (const [,name,expr] of decl.matchAll(/[(,](?:redeclarepackage)?(\w+)=([\w.+*/-]+)(?=[,)])/g)) {
-    if (["energyDynamics","initType","dat","y","nPorts","start","nominalValuesDefineDefaultPressureCurve","use_riseTime"].includes(name)) continue;
+    if (["energyDynamics","initType","dat","y","nPorts","start","nominalValuesDefineDefaultPressureCurve","use_riseTime","mode"].includes(name)) continue;
     fields[name] = expr==="true" || expr==="false" ? expr==="true" : isNaN(+expr) ? expr : +expr;
   }
   return fields;
 }
 const base = "../ChillerPlant/DataCenter/";
 const plant = extract(base+"BaseClasses/DataCenter",true);
-const control = extract(base+"ContinuousTimeControl",true);
-diagrams["ChillerPlant.DataCenter.ContinuousTimeControl"] = {
-  nodes:plant.nodes.concat(control.nodes), edges:plant.edges.concat(control.edges)
-};
+diagrams["ChillerPlant.DataCenter.BaseClasses.DataCenter"] = plant;
+for (const name of ["ContinuousTimeControl","DiscreteTimeControl","Renewables"])
+  diagrams["ChillerPlant.DataCenter."+name] = extract(base+name,true);
 
 const output = Object.entries(diagrams).map(([key, {nodes, edges}]) =>
   `  "${key}": {\n    nodes: [\n      ${nodes.map(n=>JSON.stringify(n)).join(",\n      ")}\n    ],\n    edges: [\n      ${edges.map(e=>JSON.stringify(e)).join(",\n      ")}\n    ]\n  }`);

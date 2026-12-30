@@ -925,7 +925,7 @@ const tutorialDiagrams = {
       ["TOut.port","senTOut.port",[-240,-70,-220,-70,-220,-50,-340,-50,-340,-30,-318,-30]]
     ]
   },
-  "ChillerPlant.DataCenter.ContinuousTimeControl": {
+  "ChillerPlant.DataCenter.BaseClasses.DataCenter": {
     nodes: [
       ["datTow","Fluid.HeatExchangers.CoolingTowers.Data.YorkCalc.Generic",310,-270,{"Q_flow_nominal":"-mCW_flow_nominal*4200*6","TCooIn_nominal":"289.15+6","TCooOut_nominal":289.15,"dp_nominal":"14930+14930+74650","TAirInWB_nominal":283.15}],
       ["fan","Buildings.Fluid.Movers.FlowControlled_m_flow",338,225,{"Medium":"MediumA","m_flow_nominal":"mAir_flow_nominal","T_start":293.15,"dp_nominal":750}],
@@ -967,8 +967,7 @@ const tutorialDiagrams = {
       ["PHVAC","Modelica.Blocks.Sources.RealExpression",-290,250,{}],
       ["PIT","Modelica.Blocks.Sources.RealExpression",-290,280,{}],
       ["EHVAC","Modelica.Blocks.Continuous.Integrator",-230,250,{"y_start":0}],
-      ["EIT","Modelica.Blocks.Continuous.Integrator",-230,280,{"y_start":0}],
-      ["triAndRes","BaseClasses.Controls.TrimAndRespondContinuousTimeApproximation",-170,-200,{}]
+      ["EIT","Modelica.Blocks.Continuous.Integrator",-230,280,{"y_start":0}]
     ],
     edges: [
       ["expVesCHW.port_a","cooCoi.port_b1",[258,147,258,164,280,164]],
@@ -1027,9 +1026,54 @@ const tutorialDiagrams = {
       ["mCWFlo.y","pumCW.m_flow_in",[81,-200,218,-200,218,-200,346,-200]],
       ["PHVAC.y","EHVAC.u",[-279,250,-242,250]],
       ["PIT.y","EIT.u",[-279,280,-242,280]],
-      ["cooCoi.port_a1","val6.port_b",[300,164,358,164,358,-30]],
+      ["cooCoi.port_a1","val6.port_b",[300,164,358,164,358,-30]]
+    ]
+  },
+  "ChillerPlant.DataCenter.ContinuousTimeControl": {
+    nodes: [
+      ["triAndRes","BaseClasses.Controls.TrimAndRespondContinuousTimeApproximation",-170,-200,{}]
+    ],
+    edges: [
       ["feedback.y","triAndRes.u",[-191,-200,-182,-200]],
       ["triAndRes.y","linPieTwo.u",[-159,-200,-122,-200]]
+    ]
+  },
+  "ChillerPlant.DataCenter.DiscreteTimeControl": {
+    nodes: [
+      ["triAndRes","BaseClasses.Controls.TrimAndRespond",-150,-200,{"yEqu0":0,"samplePeriod":120,"uTri":0,"yDec":-0.03,"yInc":0.03}]
+    ],
+    edges: [
+      ["feedback.y","triAndRes.u",[-191,-200,-162,-200]],
+      ["triAndRes.y","linPieTwo.u",[-139,-200,-122,-200]]
+    ]
+  },
+  "ChillerPlant.DataCenter.Renewables": {
+    nodes: [
+      ["dataCenterContinuousTimeControl","BaseClasses.DataCenterContinuousTimeControl",-56,50,{}],
+      ["winTur","Buildings.Electrical.DC.Sources.WindTurbine",-30,-20,{"scale":200000,"h":50,"V_nominal":480}],
+      ["pv","Electrical.DC.Sources.PVSimpleOriented",-32,-60,{"A":"200e3/800/0.12","til":0.34906585039887,"azi":-0.78539816339745,"V_nominal":480}],
+      ["bat","Buildings.Electrical.DC.Storage.Battery",-10,32,{"EMax":"500e3*4*3600","V_nominal":480}],
+      ["conv","Buildings.Electrical.AC.OnePhase.Conversion.ACDCConverter",30,-20,{"conversionFactor":"480/480","eta":0.9}],
+      ["gri","Buildings.Electrical.AC.OnePhase.Sources.Grid",70,-70,{"f":60,"V":480,"phiSou":0}],
+      ["weaBus","Buildings.BoundaryConditions.WeatherData.Bus",-60,-40,{}],
+      ["con","BaseClasses.Controls.BatteryControl",-40,10,{}],
+      ["dcLoad","Buildings.Electrical.DC.Loads.Conductor",-10,60,{"V_nominal":480}],
+      ["acLoad","Buildings.Electrical.AC.OnePhase.Loads.Inductive",30,40,{"V_nominal":480}]
+    ],
+    edges: [
+      ["dataCenterContinuousTimeControl.weaBus","weaBus",[-88.2,58.8,-88.2,-40,-60,-40]],
+      ["weaBus.winSpe","winTur.vWin",[-59.95,-40.05,-30,-40.05,-30,-32]],
+      ["bat.SOC","con.SOC",[-21,26,-64,26,-64,10,-51.25,10]],
+      ["con.y","bat.P",[-29.375,10,-10,10,-10,22]],
+      ["dataCenterContinuousTimeControl.PDC","dcLoad.Pow",[-45,53,-40,53,-40,60,-20,60]],
+      ["pv.terminal","conv.terminal_p",[-22,-60,14,-60,14,-20,20,-20]],
+      ["winTur.terminal","conv.terminal_p",[-20,-20,20,-20]],
+      ["bat.terminal","conv.terminal_p",[0,32,14,32,14,-20,20,-20]],
+      ["dcLoad.terminal","conv.terminal_p",[0,60,14,60,14,-20,20,-20]],
+      ["dataCenterContinuousTimeControl.PAC","acLoad.Pow",[-45,45,-40,45,-40,40,20,40]],
+      ["acLoad.terminal","gri.terminal",[40,40,70,40,70,-60]],
+      ["conv.terminal_n","gri.terminal",[40,-20,70,-20,70,-60]],
+      ["dataCenterContinuousTimeControl.weaBus","pv.weaBus",[-88.2,58.8,-88.2,-80,-32,-80,-32,-69]]
     ]
   }
 };

@@ -565,14 +565,23 @@ const CircuitEngine = (() => {
     });
 
   const dataCenter = "ChillerPlant.DataCenter.ContinuousTimeControl";
+  const discrete = "ChillerPlant.DataCenter.DiscreteTimeControl";
+  const renewables = "ChillerPlant.DataCenter.Renewables";
   tutorial(dataCenter,"資料中心冰水系統與連續時間控制",{
     QRoo_flow:"500000[W]",mAir_flow_nominal:"QRoo_flow/(1005[W*s/kg/K]*15[K])",
     mCHW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*20[K])",mCW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*6[K])"
   },13046400,604800);
+  tutorial(discrete,"資料中心冰水系統與離散時間控制",{
+    ...tutorials.get(dataCenter).parameters,controlPeriod:"120[s]"
+  },13046400,604800);
+  tutorial(renewables,"資料中心再生能源供電與電池儲能",{
+    VGrid:"480[V]",VDC:"480[V]",PVArea:"(200000/800/0.12)[m^2]",batteryEnergy:"2000[kWh]"
+  },0,604800);
   const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
     expTowTApp:"towerApproach",PHVAC:"hvacPower",PIT:"itPower"}));
   function tutorialGraph(key) {
     const layers = [];
+    if (key===dataCenter || key===discrete) layers.push(tutorialDiagrams["ChillerPlant.DataCenter.BaseClasses.DataCenter"]);
     if (key.startsWith("CDL.")) layers.push(tutorialDiagrams["CDL.BaseClasses.PartialOpenLoop"]);
     if (key.startsWith("SimpleHouse.")) {
       for (let i = 0; i < Number(key.at(-1)); i++) layers.push(tutorialDiagrams["SimpleHouse.SimpleHouse" + i]);
@@ -603,7 +612,7 @@ const CircuitEngine = (() => {
         /^(Buildings|Modelica)\./.test(raw) ? raw :
         (/^Controls\.(?!OBC)/.test(raw) ? "Buildings.Examples.Tutorial.CDL." : "Buildings.") + raw;
       const waterSide = ["MediumW","MediumWater"].includes(settings.Medium);
-      let type = (key===dataCenter && plantTypes.get(id)) || Object.keys(types).find(k=>types[k].className===cls);
+      let type = ((key===dataCenter || key===discrete) && plantTypes.get(id)) || Object.keys(types).find(k=>types[k].className===cls);
       if (type==="airFan" && waterSide) type = "waterPump";
       if (type==="temperatureSensor" && waterSide) type = "waterProbe";
       if (type==="waterSink" && !waterSide) type = "airBoundary";
@@ -627,7 +636,16 @@ const CircuitEngine = (() => {
       if (type==="waterSource") part.value=s.T;
       if (type==="waterSink" && s.T!==undefined) part.boundaryT=s.T;
       if (type==="weatherReader") Object.assign(part,{value:s.TDryBul??293.15,dryBulbSource:"File"});
-      if (key===dataCenter) {
+      if (key===renewables) {
+        if (type==="weatherBus") part.weatherSignal="winSpe";
+        if (type==="grid") part.V="VGrid";
+        if (type==="acdc") part.conversionFactor="VDC/VGrid";
+        if (s.V_nominal!==undefined) part.V_nominal=type==="acLoad"?"VGrid":"VDC";
+        if (type==="solarArray") part.A="PVArea";
+        if (type==="battery") part.EMax="batteryEnergy";
+      }
+      if (key===dataCenter || key===discrete) {
+        if (type==="discreteTrim") part.samplePeriod="controlPeriod";
         if (type==="weatherBus") part.weatherSignal="TWetBul";
         if (type==="weatherReader") Object.assign(part,{pressureSource:"Parameter",
           weatherFile:"modelica://Buildings/Resources/weatherdata/USA_CA_San.Francisco.Intl.AP.724940_TMY3.mos"});
@@ -911,9 +929,12 @@ const CircuitEngine = (() => {
         throw new Error("狀態機根節點必須命名為 stateGraphRoot。");
       if (Object.hasOwn(StudioParts.parts, part.type)) {
         const read = key => numeric(settings.get(key));
-        for (const key of ["C", "R", "timeScale", "Ti"]) {
+        for (const key of ["C", "R", "timeScale", "Ti","samplePeriod","EMax","V_nominal","V","A","f","conversionFactor"]) {
           if (settings.has(key) && read(key) <= 0) throw new Error(part.id + " 的 " + key + " 必須大於零。");
         }
+        if (part.type==="discreteTrim" && (read("yDec")>0 || read("yInc")<0))
+          throw new Error("下調量不可為正，上調量不可為負。");
+        if (part.type==="acdc" && !(read("eta")>0 && read("eta")<=1)) throw new Error("轉換效率須大於 0 且不超過 1。");
         if (part.type === "schedule" && !(read("time1") < read("time2") && read("time2") < read("time3")))
           throw new Error(part.id + " 的三個時刻須依序遞增。");
         if (settings.has("uLow") && read("uLow") >= read("uHigh"))
@@ -1022,7 +1043,7 @@ const CircuitEngine = (() => {
       }
       const aliases = endpoints.map(end => `${end.id}.${end.port}`);
       const domains = endpoints.map(end => connectorDomain(parts.get(end.id).kind, end.port));
-      if (domains[0] !== domains[1]) throw new Error("熱、空氣、水、天氣與控制訊號接點不可跨類型連接。");
+      if (domains[0] !== domains[1]) throw new Error("交流、直流、熱、空氣、水、天氣與控制訊號接點不可跨類型連接。");
       const [a, b] = endpoints.map(end => {
         const connector = connectorName(parts.get(end.id).kind, end.port, parts.get(end.id).part);
         return connector ? `${end.id}.${connector}` : end.id;
@@ -1110,8 +1131,12 @@ const CircuitEngine = (() => {
     const lines = numericStart ? text.slice(numericStart).split(/\r\n|\r|\n/) : [];
     if (lines.at(-1) === "") lines.pop();
     const count = rows.length + lines.length;
-    if (count < 2 || count > 10001) throw new Error("模擬結果點數無效。");
+    // Discrete controls can emit both sides of each event (10,574 rows
+    // in a single week). Preserve the previous 10,000 × 2,000 cell budget.
+    if (count < 2 || count > 50001) throw new Error("模擬結果點數無效。");
     const headers = rows.shift();
+    if ((count-1)*headers.length > 20000000)
+      throw new Error("模擬結果超過 2,000 萬個數值，請縮短模擬期間或加長取樣週期。");
     if (headers.length > 2000 || new Set(headers).size !== headers.length || headers.some(name => !name))
       throw new Error("模擬結果變數名稱無效或超出數量上限。");
     const timeIndex = headers.indexOf("time");
@@ -1238,7 +1263,7 @@ const CircuitEngine = (() => {
       ...(loadBuildings ? ["準備 Buildings 函式庫", "載入 Buildings 函式庫"] : []),
       "載入模型", "編譯與執行模擬"];
     const worker = session?.worker ||
-      new Worker(new URL("./vendor/omc_worker.js?v=20261231-10", document.baseURI), {type: "module"});
+      new Worker(new URL("./vendor/omc_worker.js?v=20261231-11", document.baseURI), {type: "module"});
     let timer, initTimer, abort, complete = false;
     const diagnostics = [];
     let projected = !!session?.projected;

@@ -20,7 +20,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 16 && groups.every(group => !group.open),
+    assert(groups.length === 17 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
     try {
       category.querySelector("summary").click();
@@ -296,7 +296,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.confirm = () => true;
     try {
       const buttons = [...doc.querySelectorAll("#example-library [data-tutorial]")];
-      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 22, "缺少教學範例");
+      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 24, "缺少教學範例");
       $("tab-modeling").click();
       $("tab-model-view").click();
       for (const button of buttons) {
@@ -324,7 +324,10 @@ document.getElementById("app").addEventListener("load", async event => {
         $("load-tutorial").click();
         checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");
-        if (key==="ChillerPlant.DataCenter.ContinuousTimeControl") {
+        if (key==="ChillerPlant.DataCenter.Renewables") {
+          assert(app.variableQuantity("bat.SOC").unit==="1" && app.variableQuantity("dataCenterContinuousTimeControl.PAC").unit==="W",
+            "供電系統單位不符");
+        } else if (key.startsWith("ChillerPlant.")) {
           assert(app.variableQuantity("EHVAC.y").unit==="J" && app.variableQuantity("PHVAC.y").unit==="W" &&
             app.variableQuantity("TAirSup.T").unit==="K","機房模擬結果單位不符");
         }
@@ -614,11 +617,11 @@ document.getElementById("app").addEventListener("load", async event => {
       p.getAttribute("d") === wires[i].getAttribute("d")), "縮圖配線應符合建模畫布");
   }
 
-  test("all 24 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
+  test("all 26 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
     const engine = app.eval("CircuitEngine"), routing = app.eval("WireRouter");
     const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
       key => () => app.installModel(engine.createTutorial(key)))];
-    assert(loaders.length === 24, "應檢查全部範例");
+    assert(loaders.length === 26, "應檢查全部範例");
     function inspect(show) {
       $("toggle-port-names").checked = show;
       $("toggle-port-names").dispatchEvent(new app.Event("change"));

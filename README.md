@@ -8,9 +8,9 @@
 
 ### 官方教學範例
 
-24 個範例的「模型說明」譯自 Buildings 14.0.0 各模型 `Documentation(info=…)` 的開頭簡介。完整建模步驟與圖示請參閱各範例附的官方文件連結。
+26 個範例的「模型說明」譯自 Buildings 14.0.0 各模型 `Documentation(info=…)` 的開頭簡介。完整建模步驟與圖示請參閱各範例附的官方文件連結。
 
-從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。24 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
+從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。26 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
 
 | 系列 | 模型 | 起始至結束時間（秒） |
 | --- | --- | --- |
@@ -19,12 +19,20 @@
 | CDL | System1 至 System6 | 1296000 – 1382400 |
 | SimpleHouse | SimpleHouse0 至 SimpleHouse6 | 0 – 1000000 |
 | ChillerPlant.DataCenter | [ContinuousTimeControl](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.DataCenter.ContinuousTimeControl.html) | 13046400 – 13651200 |
+| ChillerPlant.DataCenter | [DiscreteTimeControl](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.DataCenter.DiscreteTimeControl.html) | 13046400 – 13651200 |
+| ChillerPlant.DataCenter | [Renewables](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.DataCenter.Renewables.html) | 0 – 604800 |
 
-資料中心範例以舊金山氣象資料模擬七天。修改參數表的 `QRoo_flow` 可同步調整機房熱負載及三個額定流率。結果可查看送風溫度 `TAirSup.T`、空調功率 `PHVAC.y`、空調累積耗能 `EHVAC.y` 和資訊設備累積耗能 `EIT.y`。冷卻塔性能資料、逼近溫差和功率量測依設備類型自動引用，相關設備需各保留一個。
+DiscreteTimeControl 與連續版共用冰水設備。離散控制器每隔 `controlPeriod`（預設 120 秒）取樣，依控制偏差上調或下調輸出。可比較兩個版本的 `triAndRes.y` 與送風溫度。
+
+離散事件會在同一時刻留下事件前後的兩筆讀值。結果讀取器保留這些資料，最多接受 50,000 筆、2,000 欄，總數不得超過 2,000 萬個數值。若縮短取樣週期，可能也需要縮短模擬期間。
+
+Renewables 以官方的連續控制機房子模型提供交流和直流負載需求及氣象訊號。於「電力與儲能」可加入發電、儲能、轉換與負載元件。交流與直流必須透過轉換器連接。修改額定電壓會同步改變轉換比，修改 `batteryEnergy` 可調整電池容量。結果預設顯示 `bat.SOC`，1 代表滿電。
+
+兩個冰水控制範例以舊金山氣象資料模擬七天。修改參數表的 `QRoo_flow` 可同步調整機房熱負載及三個額定流率。結果可查看送風溫度 `TAirSup.T`、空調功率 `PHVAC.y`、空調累積耗能 `EHVAC.y` 和資訊設備累積耗能 `EIT.y`。冷卻塔性能資料、逼近溫差和功率量測依設備類型自動引用，相關設備需各保留一個。
 
 Boiler 和 CDL 的供水主線由左往右，回水管位於下方，旁通支路垂直對齊。Boiler.System7 左側是啟停狀態機。SimpleHouse 以天氣與牆體熱傳為主線，供暖迴路在下方，SimpleHouse6 的通風迴路在上方。
 
-載入後可修改元件屬性、增刪元件、拆線或重新配線。參數分頁可改公式、數值和說明。JSON 保存元件、連線及參數，先前只含教學範例識別碼的存檔會在開啟時轉為可編輯模型。匯出的 `.mo` 依目前畫布產生，需搭配 Buildings 14.0.0。這 22 個範例的模擬使用官方起始時間，為減少泵浦切換時的跨平台差異，Boiler.System2 和 System4 的容差收緊為 `1e-8`。CDL.System5、System6 及 SimpleHouse3、4、6 採用 `1e-9`，Boiler.System7 為 `1e-7`，其餘為 `1e-6`。結束時間可以調整，每次最長 1000000 秒。
+載入後可修改元件屬性、增刪元件、拆線或重新配線。參數分頁可改公式、數值和說明。JSON 保存元件、連線及參數，先前只含教學範例識別碼的存檔會在開啟時轉為可編輯模型。匯出的 `.mo` 依目前畫布產生，需搭配 Buildings 14.0.0。這 24 個範例的模擬使用官方起始時間，為減少泵浦切換時的跨平台差異，Boiler.System2 和 System4 的容差收緊為 `1e-8`。CDL.System5、System6 及 SimpleHouse3、4、6 採用 `1e-9`，Boiler.System7 為 `1e-7`，其餘為 `1e-6`。結束時間可以調整，每次最長 1000000 秒。
 
 拆線後若元件和其餘配線位置未變，直接點選原本的兩個端口即可恢復該線的順序和折點，點選順序不限。拆除主線時一併移除的分支需要逐條接回。若先接分支，接回主線後才會恢復原分支位置。
 
@@ -64,7 +72,7 @@ OpenModelica 會合併代表同一物理量的別名變數。若各自宣告的�
 
 ### 資源包下載
 
-「版本資訊與更新」列出網站部署編號與隨站提供的引擎、函式庫版本。檢查更新只會查詢 GitHub Pages 已部署的編號。引擎及函式庫由專案固定版本，升級時須另外驗證 24 個範例。
+「版本資訊與更新」列出網站部署編號與隨站提供的引擎、函式庫版本。檢查更新只會查詢 GitHub Pages 已部署的編號。引擎及函式庫由專案固定版本，升級時須另外驗證 26 個範例。
 
 - 開啟頂端「資源包下載」，自行按綠底白字的「下載資源包」後才會下載大型運算資源，包含 OpenModelica WebAssembly 引擎、數值運算模組、Modelica Standard Library 4.1.0、Buildings 14.0.0 及相依函式庫。首次安裝需要網路、可能需要數分鐘及數百 MB 空間；紅底白字的「清除（釋出空間）」可刪除下載的資源。
 - 安裝會執行一個房間熱交換模型以驗證資源完整性，成功才標示「已安裝」。不會取代目前模型或結果。下載失敗會顯示錯誤，已完整保存的檔案可在重試時重用；未完成的單一檔案需重新下載。舊版已保存的函式庫檔案也可重用，但仍需完成一次安裝。
