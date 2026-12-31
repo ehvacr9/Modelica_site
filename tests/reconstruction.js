@@ -652,6 +652,91 @@ document.getElementById("app").addEventListener("load", async event => {
       state().components.find(p=>p.id==="hex").secondAirFlow===undefined,"清空後應恢復連動");
   });
 
+  test("wire selection, endpoint replacement and branch removal are reversible",()=>{
+    app.loadSystem2();
+    const snapshot=()=>JSON.stringify(state());
+    const before=snapshot(), old=state().wires.find(w=>w.to.id==="sinWat");
+    app.addComponent("waterSink",840,-144);
+    const added=snapshot();
+    const i=state().wires.findIndex(w=>w.to.id==="sinWat");
+    const path=$("wires").querySelectorAll(".wire")[i];
+    path.dispatchEvent(new app.MouseEvent("contextmenu",{bubbles:true,cancelable:true}));
+    assert(!$("wire-menu").hidden && snapshot()===added,"右鍵不可改變接線");
+    $("replace-end").click();
+    assert(doc.querySelector('[data-component-id="waterSink1"] .port.compatible') &&
+      doc.querySelector('[data-component-id="fan"] .incompatible'),"未區分水路及風路");
+    doc.querySelector('[data-component-id="waterSink1"] .port.p').click();
+    const changed=snapshot();
+    assert(old && state().wires[i].to.id==="waterSink1","端口未重接");
+    $("undo").click();
+    assert(snapshot()===added,"復原重接應保留原線形");
+    $("redo").click();
+    assert(snapshot()===changed,"重做重接失敗");
+    $("undo").click(); $("undo").click();
+    assert(snapshot()===before,"新增及重接未分步復原");
+    const parent=state().wires.find(w=>w.branch).branch.parent;
+    $("wires").querySelectorAll(".wire")[parent].dispatchEvent(new app.MouseEvent("click",{bubbles:true}));
+    assert(doc.querySelector(".related-wire") && snapshot()===before,"未高亮分支");
+    const confirm=app.confirm;
+    try { app.confirm=()=>true; $("delete").click(); }
+    finally { app.confirm=confirm; }
+    assert(state().wires.length<17,"未刪除分支");
+    $("undo").click();
+    assert(snapshot()===before,"未還原主線及分支");
+  });
+
+  test("component groups copy internal wires, undo independently per Case and invalidate redo on edits",()=>{
+    app.loadSystem2();
+    const before=JSON.stringify(state());
+    const first=app.eval("activeSheet");
+    const byId=id=>app.eval("model.components.find(p=>p.id==="+JSON.stringify(id)+")");
+    app.selectNode(byId("fan"));
+    app.selectNode(byId("senTemSupAir"),true);
+    openRotation("fan");
+    $("duplicate-part").click();
+    assert(state().components.length===20 && state().wires.length===19 &&
+      state().wires.at(-1).from.id.endsWith("_2") && state().wires.at(-1).to.id.endsWith("_2"),"群組內部連線遺失");
+    const duplicated=JSON.stringify(state());
+    $("undo").click();
+    assert(JSON.stringify(state())===before,"群組貼上應只需復原一次");
+    $("add-sheet").click();
+    const other=app.eval("activeSheet");
+    assert($("undo").disabled && $("redo").disabled,"新 Case 不可沿用其他紀錄");
+    app.addComponent("fixedHeatFlow",120,120);
+    app.selectSheet(first);
+    $("redo").click();
+    assert(JSON.stringify(state())===duplicated,"跨 Case 重做失敗");
+    $("undo").click();
+    openRotation("fan"); $("turn-right").click();
+    assert($("redo").disabled,"新編輯應清除重做紀錄");
+    $("undo").click();
+    assert(JSON.stringify(state())===before,"旋轉復原失敗");
+    const confirm=app.confirm;
+    try { app.confirm=()=>true; app.closeSheet(other); }
+    finally { app.confirm=confirm; }
+  });
+
+  test("history covers parameter commits, properties and clearing the model",()=>{
+    app.loadSystem2();
+    const original=JSON.stringify(state());
+    $("model-parameters").click();
+    parameterValue("V").value="250[m^3]";
+    $("tab-modeling").click();
+    const parameters=JSON.stringify(state());
+    assert(parameters!==original,"參數未套用");
+    select("fan"); change(field("value"),0.55);
+    const edited=JSON.stringify(state());
+    const confirm=app.confirm;
+    try { app.confirm=()=>true; $("clear").click(); }
+    finally { app.confirm=confirm; }
+    for (const expected of [edited,parameters,original]) {
+      $("undo").click();
+      assert(JSON.stringify(state())===expected,"未依序復原清空、屬性及參數");
+    }
+    $("redo").click();
+    assert(JSON.stringify(state())===parameters,"未重做參數修改");
+  });
+
   test("manual parameter picker and component context menu",()=>{
     app.loadSystem2();
     select("fan");
@@ -693,7 +778,7 @@ document.getElementById("app").addEventListener("load", async event => {
       change(picker,native);
       assert(input.value===raw && engine.generate(state(),true)===code,key+" 切換單位改變模型");
       $("check-model").click();
-      const paths=$("check-items").querySelectorAll("details");
+      const paths=$("check-items").querySelectorAll(".check-row details");
       assert(paths.length===count && [...paths].every(d=>d.textContent.includes("kg/s")),key+" 迴路辨識錯誤");
       if (count===3) assert($("check-items").textContent.includes("並聯支路"),"未辨識機房旁通");
       $("check-dialog").close();
@@ -949,6 +1034,7 @@ document.getElementById("app").addEventListener("load", async event => {
       try {
         app.confirm = () => true;
         $("wires").querySelectorAll(":scope > .wire")[i].dispatchEvent(new app.MouseEvent("click", {bubbles:true}));
+        $("delete").click();
       } finally { app.confirm = saved; }
     };
     app.loadSystem1();

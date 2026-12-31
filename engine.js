@@ -962,6 +962,29 @@ const CircuitEngine = (() => {
     return {find,degree};
   }
 
+  // Build the source map once per connection gesture, including unconnected outputs.
+  function connectionTargets(data,start,skip=-1) {
+    const parts=new Map(data.components.map(p=>[p.id,p]));
+    const origin=parts.get(start.id);
+    if (!origin) return ()=>false;
+    const {find}=connectionState(skip<0 ? data : {wires:data.wires.filter((_,i)=>i!==skip)});
+    const domain=connectorDomain(origin.type,start.port);
+    const root=find(start.id+"."+start.port);
+    const sources=new Set();
+    for (const part of data.components) {
+      const type=types[part.type];
+      for (const port of ports(part)) {
+        if ((type.signals?.[port] || type.weather?.[port])==="output")
+          sources.add(find(part.id+"."+port));
+      }
+    }
+    return (part,port)=>{
+      if (connectorDomain(part.type,port)!==domain) return false;
+      const net=find(part.id+"."+port);
+      return net!==root && !(sources.has(root) && sources.has(net));
+    };
+  }
+
   function portChecks(data, {find,degree}) {
     const sources = new Map(), inputs = [], missing = [], conflicts = [];
     for (const part of data.components) {
@@ -2111,7 +2134,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, inputSpec, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

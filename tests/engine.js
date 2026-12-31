@@ -1,6 +1,14 @@
 "use strict";
 
 const tests = [];
+test("connection hints account for existing signal sources and endpoint replacement",()=>{
+  const [a,b,fan,other]=[{type:"realConstant",id:"a"},{type:"realConstant",id:"b"},
+    {type:"airFan",id:"fan"},{type:"airFan",id:"other"}];
+  const data={components:[a,b,fan,other],wires:[{from:{id:a.id,port:"p"},to:{id:fan.id,port:"signal"}}]};
+  const can=CircuitEngine.connectionTargets(data,data.wires[0].to);
+  assert(!can(b,"p") && !can(a,"p") && can(other,"signal") && !can(other,"n"),"不可合併兩個訊號來源或不同領域");
+  assert(CircuitEngine.connectionTargets(data,data.wires[0].to,0)(b,"p"),"重接應排除原線");
+});
 test("live references resolve only design values and block cycles and wrong dimensions",()=>{
   const d={stopTime:10,parameters:{load:"100[kW]",supply:"7[degC]",ret:"12[degC]"},
     components:[{type:"waterMedium",id:"mediumW"},{type:"waterPump",id:"pump",m_flow_nominal:"@flow(load,abs(ret-supply),4184)"},

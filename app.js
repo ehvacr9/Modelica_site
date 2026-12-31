@@ -79,7 +79,7 @@ let weatherTapEndpoint = null;
 let revision = 0;
 let noticeTimer;
 let simulationResult = null;
-const layoutUndo = [], layoutRedo = [];
+const modelUndo = [], modelRedo = [];
 const exampleLayouts = new WeakMap();
 let layoutAnimations = [], layoutOverlay = null;
 let selectedVariables = new Set();
@@ -118,7 +118,9 @@ function updateCode() {
   catch (error) { $("code").textContent = `無法產生程式碼：${error.message}`; }
 }
 
-function invalidate() {
+function invalidate(field=null) {
+  remember("edit",field);
+  scheduleCheck();
   revision++;
   clearResults();
   $("result-state").textContent = "尚未執行";
@@ -162,6 +164,7 @@ function clearResults() {
 
 function activateTab(tabId, choices, restoring=false) {
   const leavingParameters = choices === primaryTabs && !$("parameters").hidden;
+  if (!restoring && (pending || wireSelection || groupIds.size)) { resetTools(); render(); }
   if (choices === primaryTabs && !restoring) {
     if (tabId === "model-parameters") {
       if (!$("parameters").hidden) return true;
@@ -222,6 +225,7 @@ wireTabs(viewTabs);
 
 function updateView() {
   stopLayoutAnimation();
+  $("canvas-world").style.setProperty("--port-zoom",Math.max(1,Math.min(12,1.2/view.scale)));
   $("canvas-world").style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
   $("zoom-level").textContent = `${Number((view.scale * 100).toPrecision(3))}%`;
   const spacing = WireRouter.gridSize * view.scale;
@@ -555,7 +559,215 @@ function wirePathData(geometry, route, index, firstSegment = 0) {
   return data;
 }
 
+function selectWire(wire) {
+  resetTools();
+  wireSelection=wire;
+  const count=dependentWires([model.wires.indexOf(wire)]).size-1;
+  $("wire-hint").textContent=wire.from.id+" ↔ "+wire.to.id+(count ? " · "+count+" 條分支" : "")+" · Delete 刪除";
+  document.querySelectorAll("#canvas-world .node.selected").forEach(node=>node.classList.remove("selected"));
+  renderProperties();
+  drawWires();
+}
+function deleteWire() {
+  const index=model.wires.indexOf(wireSelection);
+  if (index<0) return;
+  const removed=dependentWires([index]);
+  if (removed.size>1 && !confirm("刪除主線也會移除 "+(removed.size-1)+" 條分支。確定刪除？")) return;
+  removeWires(removed);
+  resetTools();
+  render();
+  invalidate();
+}
+function reconnectWires(change,end) {
+  const wires=structuredClone(model.wires);
+  const wire=wires[change.index];
+  const old=wire[change.side];
+  wire[change.side]=end;
+  if (change.side==="to") delete wire.branch;
+  delete wire.route;
+  // A branch must refer to an actual endpoint of its parent even after rewiring.
+  for (const i of dependentWires([change.index])) {
+    if (i===change.index) continue;
+    const child=wires[i], parent=wires[child.branch.parent];
+    if (![parent.from,parent.to].some(p=>samePort(p,child.to)) && samePort(child.to,old))
+      child.to={...end};
+    delete child.route;
+  }
+  return wires;
+}
+function startReconnect(side) {
+  const index=model.wires.indexOf(wireSelection);
+  if (index<0) return;
+  reconnect={index,side};
+  pending=wireSelection[side==="from"?"to":"from"];
+  $("wire-menu").hidden=true;
+  $("wire-hint").textContent="選擇新接點 · Esc 取消";
+  render();
+}
+function samePort(a,b) { return a.id===b.id && a.port===b.port; }
+let isTarget;
+function portDescription(button) {
+  const {id,port}=button.endpoint;
+  const part=model.components.find(p=>p.id===id);
+  if (!part) return button.title;
+  const domain=CircuitEngine.connectorDomain(part.type,port);
+  const medium={air:"空氣",water:"水",heat:"熱傳",signal:"實數訊號",boolean:"布林訊號",integer:"整數訊號",
+    dc:"直流",ac:"交流",weather:"氣象",step:"步驟",transition:"轉移"}[domain] || domain;
+  const direction=CircuitEngine.connectorDirection(part.type,port);
+  return medium+(direction==="input" ? "輸入" : direction==="output" ? "輸出" : "接點")+" · "+button.title;
+}
+function decoratePort(button,item,port) {
+  button.endpoint={id:item.id,port};
+  if (pending && !samePort(pending,button.endpoint))
+    button.classList.add(isTarget(item,port) ? "compatible" : "incompatible");
+}
+function nearestPorts(event) {
+  const point=canvasPoint(event.clientX,event.clientY);
+  const found=[];
+  for (const button of $("canvas-world").querySelectorAll(".port")) {
+    if (!button.endpoint || button.matches(".incompatible,.active")) continue;
+    const node=button.parentElement;
+    const x=parseFloat(node.style.left)+parseFloat(button.style.left);
+    const y=parseFloat(node.style.top)+parseFloat(button.style.top);
+    const d=Math.hypot(x-point.x,y-point.y)*view.scale;
+    if (d<=(pending ? 14 : 10)) found.push({button,d,x,y});
+  }
+  return found.sort((a,b)=>a.d-b.d);
+}
+function clearPreview() {
+  $("wire-preview")?.remove();
+  $("snap-label")?.remove();
+  $("port-options")?.remove();
+  $("canvas-world").querySelector(".snap-target")?.classList.remove("snap-target");
+}
+function previewConnection(event) {
+  if (!pending) return;
+  const match=nearestPorts(event)[0];
+  const from=portPosition(pending), to=match || canvasPoint(event.clientX,event.clientY);
+  if (!from) return;
+  const previous=$("canvas-world").querySelector(".snap-target");
+  if (previous!==match?.button) {
+    previous?.classList.remove("snap-target");
+    match?.button.classList.add("snap-target");
+  }
+  let line=$("wire-preview");
+  if (!line) {
+    line=document.createElementNS("http://www.w3.org/2000/svg","path");
+    line.id="wire-preview";
+    $("wires").append(line);
+  }
+  line.setAttribute("d","M "+from.x+" "+from.y+" H "+to.x+" V "+to.y);
+  if (match) {
+    let hint=$("snap-label");
+    if (!hint) {
+      hint=document.createElement("div");
+      hint.id="snap-label";
+      document.body.append(hint);
+    }
+    if (previous!==match.button || !hint.textContent) hint.textContent=portDescription(match.button);
+    hint.style.left=Math.max(4,Math.min(event.clientX+16,innerWidth-hint.offsetWidth-8))+"px";
+    hint.style.top=Math.max(4,event.clientY-hint.offsetHeight-16)+"px";
+  } else $("snap-label")?.remove();
+  $("wire-hint").textContent=match ? "點選接點確認 · Esc 取消" :
+    (reconnect ? "選擇新接點" : "選擇接點或線段")+" · Esc 取消";
+}
+function resolveSnap(event,matches) {
+  const near=matches.filter(p=>p.d-matches[0].d<3);
+  if (near.length===1) return near[0].button.click();
+  $("port-options")?.remove();
+  const options=document.createElement("div");
+  options.id="port-options";
+  options.onkeydown=e=>{ if (e.key==="Escape") options.remove(); };
+  options.setAttribute("role","menu");
+  for (const {button} of near) {
+    const choice=document.createElement("button");
+    choice.textContent=portDescription(button);
+    choice.onclick=()=>{ options.remove(); button.click(); };
+    options.append(choice);
+  }
+  document.body.append(options);
+  positionMenu(options,event.clientX,event.clientY);
+}
+$("canvas").addEventListener("pointermove",previewConnection);
+$("canvas").addEventListener("pointerleave",()=>{
+  $("wire-preview")?.remove();
+  $("snap-label")?.remove();
+  $("canvas-world").querySelector(".snap-target")?.classList.remove("snap-target");
+});
+document.addEventListener("pointerdown",event=>{
+  if (!event.target.closest("#port-options")) $("port-options")?.remove();
+},true);
+// Hit testing in screen pixels keeps small ports usable at low zoom.
+$("canvas").addEventListener("pointerdown",event=>{
+  if (event.button!==0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const direct=event.target.closest(".port");
+  if (direct?.matches(".wire-end,.active,.incompatible")) return;
+  const matches=nearestPorts(event);
+  if (!matches.length || (direct && matches.length===1 && matches[0].button===direct)) return;
+  if (!pending && !direct && event.target.closest(".node") && matches[0].d>6) return;
+  if (!pending && !direct && event.target.closest(".wire-hit")) return;
+  event.stopPropagation();
+  const canvas=$("canvas");
+  const done=e=>{
+    canvas.removeEventListener("pointerup",done);
+    canvas.removeEventListener("pointercancel",done);
+    if (e.type==="pointercancel" || Math.hypot(e.clientX-event.clientX,e.clientY-event.clientY)>6) return;
+    resolveSnap(e,matches);
+    suppressNextClick();
+  };
+  canvas.setPointerCapture(event.pointerId);
+  canvas.addEventListener("pointerup",done);
+  canvas.addEventListener("pointercancel",done);
+},true);
+function suppressNextClick() {
+  const cancel=e=>{ if (e.isTrusted) e.stopImmediatePropagation(); };
+  $("canvas").addEventListener("click",cancel,true);
+  setTimeout(()=>$("canvas").removeEventListener("click",cancel,true),100);
+}
+function addHandles(wire) {
+  for (const side of ["from","to"]) {
+    if (side==="to" && wire.branch) continue;
+    const b=$("canvas-world").querySelectorAll(".port");
+    const button=[...b].find(el=>el.endpoint && samePort(el.endpoint,wire[side]));
+    if (!button) continue;
+    button.classList.add("wire-end");
+    button.title+=" · 拖曳重新連線";
+    button.onpointerdown=event=>{
+      if (event.button!==0) return;
+      event.stopPropagation();
+      let moving=false;
+      const move=e=>{
+        if (!moving && Math.hypot(e.clientX-event.clientX,e.clientY-event.clientY)>4) {
+          moving=true;
+          startReconnect(side);
+        }
+        if (moving) previewConnection(e);
+      };
+      const end=e=>{
+        document.removeEventListener("pointermove",move);
+        document.removeEventListener("pointerup",end);
+        document.removeEventListener("pointercancel",end);
+        if (!moving) return;
+        suppressNextClick();
+        const matches=nearestPorts(e);
+        if (e.type==="pointerup" && matches.length) resolveSnap(e,matches);
+        else { resetTools(); render(); }
+      };
+      document.addEventListener("pointermove",move);
+      document.addEventListener("pointerup",end);
+      document.addEventListener("pointercancel",end);
+    };
+  }
+}
+
 function drawWires() {
+  for (const b of $("canvas-world").querySelectorAll(".wire-end")) {
+    b.classList.remove("wire-end"); b.onpointerdown=null;
+    b.title=b.title.replace(" · 拖曳重新連線","");
+  }
+  const activeIndex=model.wires.indexOf(wireSelection);
+  const related=activeIndex<0 ? new Set() : dependentWires([activeIndex]);
+  if (activeIndex>=0 && !pending) addHandles(wireSelection);
   const svg = $("wires");
   svg.replaceChildren();
   function wirePoint(event) {
@@ -614,7 +826,8 @@ function drawWires() {
     path.setAttribute("d", pathData(route, index));
     path.setAttribute("class", `wire wire-domain-${wireDomain(wire)}${points ? "" : " wire-unrouted"}`);
     const title = document.createElementNS(ns, "title");
-    title.textContent = "拖曳線段調整位置；點擊後確認是否刪除連線";
+    title.textContent = "點選連線，拖曳調整線段，右鍵重新接線或刪除";
+    if (related.has(index)) path.classList.add(index===activeIndex ? "selected-wire" : "related-wire");
     path.append(title);
     const hitGroup = document.createElementNS(ns, "g");
     const hitTitle = document.createElementNS(ns, "title");
@@ -741,6 +954,7 @@ function drawWires() {
             }
             if (slidesOnParent) wire.branch.fraction = candidateFraction;
             wire.route = candidate;
+            remember("geometry");
           }
           else if (e.type !== "pointercancel") notify("無法在此位置放置線段，請避開元件並保留端點連接。", true);
           drawWires();
@@ -755,22 +969,21 @@ function drawWires() {
       if (dragged) { dragged = false; return; }
       if (pending) {
         if (!points) { notify("無法連接未成功繞線的線段。", true); return; }
+        if (reconnect) { notify("重新接線時請選擇元件接點。"); return; }
         connectToWire(index, points, wirePoint(event));
         return;
       }
-      const removed = dependentWires([index]);
-      const branches = [...removed].filter(i => i !== index).map(i => {
-        const w = model.wires[i]; return `${w.from.id}.${w.from.port} ↔ ${w.to.id}.${w.to.port}`;
-      });
-      const suffix = branches.length ? `\n也會刪除 ${branches.length} 條分支：\n${branches.join("\n")}` : "";
-      if (!confirm(`確定刪除連線 ${wire.from.id}.${wire.from.port} ↔ ${wire.to.id}.${wire.to.port}？${suffix}`)) return;
-      removeWires(removed);
-      render();
-      invalidate();
+      selectWire(wire);
     };
     for (const target of [path, hitGroup]) {
       if (points) target.addEventListener("pointerdown", pointerDown);
       target.addEventListener("click", click);
+      target.addEventListener("contextmenu",event=>{
+        event.preventDefault();
+        event.stopPropagation();
+        selectWire(wire);
+        positionMenu($("wire-menu"),event.clientX,event.clientY);
+      });
     }
     svg.append(path);
   }
@@ -838,8 +1051,9 @@ function reconnectedLayout(wire) {
 }
 
 function submitWire(wire, addedPortCount) {
-  const restored = !wire.branch && !addedPortCount && reconnectedLayout(wire);
-  const wires = restored ? restored.wires : [...model.wires, wire];
+  const change=reconnect;
+  const restored = !change && !wire.branch && !addedPortCount && reconnectedLayout(wire);
+  const wires = change ? reconnectWires(change,wire.to) : restored ? restored.wires : [...model.wires, wire];
   const components = model.components.map(part => ({...part}));
   if (addedPortCount) components.find(part => part.id === wire.to.id).nPorts = addedPortCount;
   const candidate = {...model, components, wires};
@@ -864,6 +1078,7 @@ function submitWire(wire, addedPortCount) {
       notify(error.message, true);
       return;
     }
+    resetTools();
     model.components = components;
     model.wires = wires;
     if (restored && restored.missing.size)
@@ -900,11 +1115,13 @@ function submitWire(wire, addedPortCount) {
 
 function connect(endpoint, addedPortCount) {
   if (!pending) {
+    resetTools();
     pending = endpoint;
-    $("wire-hint").textContent = "請選擇另一個端點或線段";
+    $("wire-hint").textContent = "選擇接點或線段 · Esc 取消";
   } else {
     const a = `${pending.id}.${pending.port}`, b = `${endpoint.id}.${endpoint.port}`;
-    const exists = model.wires.some(w => {
+    const exists = model.wires.some((w,i) => {
+      if (reconnect?.index===i) return false;
       const from = `${w.from.id}.${w.from.port}`, to = `${w.to.id}.${w.to.port}`;
       return (from === a && to === b) || (from === b && to === a);
     });
@@ -913,8 +1130,7 @@ function connect(endpoint, addedPortCount) {
     else {
       submitWire({from:pending, to:endpoint}, addedPortCount);
     }
-    pending = null;
-    $("wire-hint").textContent = "就緒";
+    resetTools();
   }
   render();
 }
@@ -1059,19 +1275,155 @@ function moveComponentRoutes(item, originalRoutes, originalWires) {
   }
 }
 
-function selectNode(item) {
-  selected=item.id;
+let wireSelection=null, reconnect=null, clipboardParts=null;
+const groupIds=new Set();
+function resetTools() {
+  wireSelection=null;
+  reconnect=null;
+  pending=null;
+  groupIds.clear();
+  $("wire-hint").textContent="就緒";
+  $("wire-menu").hidden=true;
+  $("component-menu").hidden=true;
+  clearPreview();
+}
+function pickedParts() {
+  return model.components.filter(p=>p.id===selected || groupIds.has(p.id));
+}
+function selectNode(item,toggle=false,keep=false) {
+  pending=null; reconnect=null;
+  clearPreview();
+  if (wireSelection) { wireSelection=null; drawWires(); }
+  for (const button of $("canvas-world").querySelectorAll(".port")) button.classList.remove("active","compatible","incompatible");
+  if (toggle) {
+    if (selected) groupIds.add(selected);
+    if (groupIds.has(item.id)) groupIds.delete(item.id);
+    else groupIds.add(item.id);
+    selected=[...groupIds].at(-1) ?? null;
+  } else {
+    if (!keep || !groupIds.has(item.id)) groupIds.clear();
+    selected=item.id;
+  }
+  paintSelection();
+}
+function paintSelection() {
   renderProperties();
-  for (const node of $("canvas-world").querySelectorAll(".node"))
-    node.classList.toggle("selected",node.dataset.componentId===item.id);
+  for (const node of $("canvas-world").querySelectorAll(".node")) {
+    const id=node.dataset.componentId;
+    node.classList.toggle("selected",id===selected || groupIds.has(id));
+  }
+  const n=pickedParts().length;
+  $("wire-hint").textContent=n>1 ? "已選取 "+n+" 個元件" : "就緒";
+}
+function copyParts() {
+  const components=pickedParts();
+  if (!components.length) return false;
+  const ids=new Set(components.map(p=>p.id)), wires=[], indices=new Map();
+  model.wires.forEach((w,i)=>{
+    if (!ids.has(w.from.id) || !ids.has(w.to.id)) return;
+    const wire=structuredClone(w);
+    if (wire.branch) {
+      if (indices.has(wire.branch.parent)) wire.branch.parent=indices.get(wire.branch.parent);
+      else { delete wire.branch; delete wire.route; }
+    }
+    indices.set(i,wires.length);
+    wires.push(wire);
+  });
+  clipboardParts=structuredClone({components,wires});
+  notify("已複製 "+components.length+" 個元件");
+  return true;
+}
+function pasteParts() {
+  if (!clipboardParts) return;
+  const candidate=structuredClone(model), {components,wires}=structuredClone(clipboardParts);
+  if (components.length+candidate.components.length>100 || wires.length+candidate.wires.length>300)
+    return notify("貼上後將超過模型大小限制。",true);
+  const rename=new Map();
+  let offset=120;
+  while (components.some(p=>model.components.some(q=>Math.abs(p.x+offset-q.x)<120 && Math.abs(p.y+offset-q.y)<84))) offset+=120;
+  for (const p of components) {
+    let i=2, id;
+    do { id=p.id.slice(0,35)+"_"+i++; } while (identifierInUse(candidate,id));
+    rename.set(p.id,id);
+    p.id=id; p.x+=offset; p.y+=offset;
+    if (Math.max(Math.abs(p.x),Math.abs(p.y))>positionLimit) return notify("貼上位置超出畫布範圍。",true);
+    candidate.components.push(p);
+  }
+  for (const p of components) {
+    for (const {key} of CircuitEngine.mediumFields[p.type] || [])
+      if (rename.has(p[key])) p[key]=rename.get(p[key]);
+    for (const key of Object.keys(p)) if (typeof p[key]==="string" && p[key].includes("@"))
+      p[key]=p[key].replace(/@(\w+)\./g,(match,id)=>rename.has(id) ? "@"+rename.get(id)+"." : match);
+  }
+  const base=candidate.wires.length;
+  for (const w of wires) {
+    for (const e of [w.from,w.to]) e.id=rename.get(e.id);
+    if (w.branch) w.branch.parent+=base;
+    if (w.route) for (const point of w.route) { point.x+=offset; point.y+=offset; }
+    candidate.wires.push(w);
+  }
+  try { CircuitEngine.generate(candidate); }
+  catch(e) { return notify("無法貼上，請確認介質與參數。"+e.message,true); }
+  resetTools();
+  model.components=candidate.components;
+  model.wires=candidate.wires;
+  selected=components[0].id;
+  if (components.length>1) for (const p of components) groupIds.add(p.id);
+  render(); invalidate();
+  const canvas=$("canvas");
+  if (components.some(p=>p.x*view.scale+view.x<0 || (p.x+120)*view.scale+view.x>canvas.clientWidth ||
+      p.y*view.scale+view.y<0 || (p.y+72)*view.scale+view.y>canvas.clientHeight)) fitView();
+}
+function renamePart() {
+  const input=$("property-id");
+  if (input && !input.readOnly) { input.focus(); input.select(); }
+}
+function rotateParts(delta) {
+  for (const part of pickedParts()) {
+    if (!["medium","waterMedium"].includes(part.type))
+      part.rotation=((part.rotation || 0)+delta+360)%360;
+  }
+  render(); remember("geometry");
+}
+function boxSelect(event) {
+  const canvas=$("canvas"), box=document.createElement("div");
+  const rect=canvas.getBoundingClientRect();
+  box.className="selection-box";
+  canvas.append(box);
+  canvas.setPointerCapture(event.pointerId);
+  resetTools();
+  const move=e=>{
+    const left=Math.min(event.clientX,e.clientX), top=Math.min(event.clientY,e.clientY);
+    const w=Math.abs(event.clientX-e.clientX), h=Math.abs(event.clientY-e.clientY);
+    Object.assign(box.style,{left:left-rect.left+"px",top:top-rect.top+"px",width:w+"px",height:h+"px"});
+    groupIds.clear();
+    for (const p of model.components) {
+      const x=(p.x+60)*view.scale+view.x+rect.left, y=(p.y+36)*view.scale+view.y+rect.top;
+      if (x>=left && x<=left+w && y>=top && y<=top+h) groupIds.add(p.id);
+    }
+    for (const node of canvas.querySelectorAll(".node")) node.classList.toggle("selected",groupIds.has(node.dataset.componentId));
+  };
+  const end=e=>{
+    move(e);
+    panned=true;
+    selected=[...groupIds].at(-1) ?? null;
+    box.remove();
+    canvas.removeEventListener("pointermove",move);
+    canvas.removeEventListener("pointerup",end);
+    canvas.removeEventListener("pointercancel",end);
+    paintSelection();
+  };
+  canvas.addEventListener("pointermove",move);
+  canvas.addEventListener("pointerup",end);
+  canvas.addEventListener("pointercancel",end);
 }
 
 function makeNode(item) {
   const def = definitions[item.type];
   const node = document.createElement("div");
-  node.className = "node" + (item.id === selected ? " selected" : "");
+  node.className = "node" + (item.id === selected || groupIds.has(item.id) ? " selected" : "");
   node.dataset.componentId = item.id;
-  if (!["medium","waterMedium"].includes(item.type)) {
+  {
     node.setAttribute("aria-haspopup","menu");
     node.setAttribute("aria-controls","component-menu");
     node.tabIndex=0;
@@ -1118,6 +1470,7 @@ function makeNode(item) {
     button.append(label);
     button.addEventListener("pointerdown", event => event.stopPropagation());
     button.addEventListener("click", event => { event.stopPropagation(); chooseConnection(item, port); });
+    decoratePort(button,item,port);
     node.append(button);
   }
   const pendingPart = pending && model.components.find(part => part.id === pending.id);
@@ -1136,12 +1489,15 @@ function makeNode(item) {
       event.stopPropagation();
       connect({id:item.id, port:next}, count + 1);
     });
+    decoratePort(button,item,next);
     node.append(button);
   }
   node.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    selectNode(item);
+    if (event.ctrlKey || event.metaKey) { selectNode(item,true); return; }
+    selectNode(item,false,true);
+    const others=pickedParts().filter(p=>p!==item).map(p=>({p,x:p.x,y:p.y}));
     const startX = event.clientX, startY = event.clientY, x = item.x, y = item.y;
     let originalRoutes, originalWires;
     let moved = false;
@@ -1164,7 +1520,20 @@ function makeNode(item) {
       if (item.x === nextX && item.y === nextY) return;
       item.x = nextX;
       item.y = nextY;
-      moveComponentRoutes(item, originalRoutes, originalWires);
+      if (others.length) {
+        for (const other of others) {
+          other.p.x=other.x+nextX-x;
+          other.p.y=other.y+nextY-y;
+          const el=[...$("canvas-world").querySelectorAll(".node")].find(n=>n.dataset.componentId===other.p.id);
+          el.style.left=other.p.x+"px"; el.style.top=other.p.y+"px";
+        }
+        model.wires.forEach((w,i)=>{
+          const a=groupIds.has(w.from.id), b=groupIds.has(w.to.id);
+          if (a && b && originalWires[i].route)
+            w.route=originalWires[i].route.map(p=>({x:p.x+nextX-x,y:p.y+nextY-y}));
+          else if (a || b) delete w.route;
+        });
+      } else moveComponentRoutes(item, originalRoutes, originalWires);
       node.style.left = item.x + "px";
       node.style.top = item.y + "px";
       drawWires();
@@ -1174,7 +1543,7 @@ function makeNode(item) {
       node.removeEventListener("pointerup", end);
       node.removeEventListener("pointercancel", end);
       if (Math.abs(item.x) >= positionLimit - WireRouter.gridSize || Math.abs(item.y) >= positionLimit - WireRouter.gridSize) notify("元件已達畫布座標上限。", true);
-      // Position and route changes do not alter the simulation equations.
+      if (moved) remember("geometry");
     }
   });
   return node;
@@ -1416,10 +1785,11 @@ function bindNumber(input, item, field, valid, message, optional = false) {
     else item[field] = value;
     updateBoundValues(model, item);
     render(false);
-    invalidate();
+    invalidate(event.type==="input" ? input : null);
   };
   input.addEventListener("input", update);
   input.addEventListener("change", update);
+  input.addEventListener("blur",()=>{ editingField=null; });
 }
 
 function renderProperties() {
@@ -1951,6 +2321,9 @@ function buildPropertyFields() {
 
 function render(refreshProperties = true) {
   const canvas = $("canvas-world");
+  $("snap-label")?.remove();
+  isTarget=pending ? CircuitEngine.connectionTargets(model,pending,reconnect?.index) : null;
+  if (wireSelection && !model.wires.includes(wireSelection)) resetTools();
   canvas.querySelectorAll(".node").forEach(node => node.remove());
   const spec = CircuitEngine.tutorials.get(model.tutorial);
   for (const item of model.components) canvas.append(makeNode(item));
@@ -2011,6 +2384,7 @@ function addComponent(type, x, y) {
     notify(`無法新增元件：${error.message}`, true);
     return;
   }
+  resetTools();
   model.components = candidate.components;
   selected = component.id;
   render();
@@ -2201,6 +2575,7 @@ function installModel(sample) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
     return;
   }
+  resetTools();
   model = {...sample, components: layout.components, wires: layout.wires};
   exampleLayouts.set(model, JSON.stringify(layoutSnapshot()));
   if (sample.parameters && !sample.parameterDescriptions) {
@@ -3068,6 +3443,7 @@ $("canvas").addEventListener("drop", event => {
 let panned = false;
 $("canvas").addEventListener("pointerdown", event => {
   if (event.button !== 0 || event.target !== $("canvas")) return;
+  if (event.shiftKey) { boxSelect(event); return; }
   const canvas = $("canvas"), startX = event.clientX, startY = event.clientY, x = view.x, y = view.y;
   panned = false;
   canvas.setPointerCapture(event.pointerId);
@@ -3103,40 +3479,95 @@ for (const [id, factor] of [["zoom-in", 1.25], ["zoom-out", 1 / 1.25]]) {
 }
 $("fit-view").addEventListener("click", fitView);
 
-function layoutSnapshot() {
+function layoutSnapshot() { return geometryOf(model); }
+function geometryOf(data) {
   return {
-    components: model.components.map(({id, type, x, y, rotation}) => ({id, type, x, y, rotation})),
-    wires: structuredClone(model.wires)
+    components: data.components.map(({id, type, x, y, rotation}) => ({id, type, x, y, rotation})),
+    wires: structuredClone(data.wires)
   };
 }
 
-function restoreLayout(snapshot) {
-  const geometry = new Map(snapshot.components.map(part => [part.id, part]));
-  for (const part of model.components) {
-    const saved = geometry.get(part.id);
-    part.x = saved.x; part.y = saved.y;
-    if (saved.rotation === undefined) delete part.rotation;
-    else part.rotation = saved.rotation;
-  }
-  model.wires = structuredClone(snapshot.wires);
-  pending = null; $("wire-hint").textContent = "就緒";
-  render(); fitView();
+// Only model data is retained. Solver output stays outside the history.
+let checkpoint=null, restoringHistory=false, checkTimer, editingField=null;
+function historyState() {
+  return {data:structuredClone(model), selected, geometry:exampleLayouts.get(model),
+    detached:structuredClone(disconnectedLayout())};
 }
-
-function changeLayoutHistory(redo = false) {
-  const source = redo ? layoutRedo : layoutUndo, destination = redo ? layoutUndo : layoutRedo;
-  const entry = source.at(-1);
-  if (!entry) { notify(redo ? "沒有可重做的自動布局。" : "沒有可復原的自動布局。"); return; }
-  const expected = redo ? entry.before : entry.after;
-  if (entry.model !== model || JSON.stringify(layoutSnapshot()) !== JSON.stringify(expected)) {
-    layoutUndo.length = 0; layoutRedo.length = 0;
-    notify("畫布結構或線路已變更，無法安全復原自動布局；布局歷史已清除。", true);
+function refreshHistory() {
+  $("undo").disabled=!modelUndo.length;
+  $("redo").disabled=!modelRedo.length;
+}
+function remember(kind="edit",field=null) {
+  if (restoringHistory) return;
+  if (checkpoint && JSON.stringify(checkpoint.data)===JSON.stringify(model)) return;
+  const after=historyState();
+  if (checkpoint) {
+    if (field && editingField===field && modelUndo.length) modelUndo.at(-1).after=after;
+    else modelUndo.push({before:checkpoint,after,kind});
+    if (modelUndo.length>50) modelUndo.shift();
+    modelRedo.length=0;
+  }
+  editingField=field;
+  checkpoint=after;
+  refreshHistory();
+}
+function changeModelHistory(redo=false) {
+  if (simulationController || document.querySelector("dialog[open]")) return;
+  const source=redo ? modelRedo : modelUndo, destination=redo ? modelUndo : modelRedo;
+  const entry=source.at(-1);
+  if (!entry) return;
+  const saved=redo ? entry.after : entry.before;
+  const previous=redo ? entry.before : entry.after;
+  const visual=entry.kind==="geometry" || entry.kind==="layout";
+  if (visual && JSON.stringify(layoutSnapshot())!==JSON.stringify(geometryOf(previous.data))) {
+    notify("畫布已變更，無法安全復原。",true);
     return;
   }
-  source.pop();
-  restoreLayout(redo ? entry.after : entry.before);
-  destination.push(entry);
-  notify(redo ? "已重做自動布局。" : "已復原自動布局。");
+  stopLayoutAnimation();
+  editingField=null;
+  resetTools();
+  restoringHistory=true;
+  try {
+    if (visual) {
+      const coords=new Map(saved.data.components.map(p=>[p.id,p]));
+      for (const part of model.components) {
+        const p=coords.get(part.id);
+        part.x=p.x; part.y=p.y;
+        if (p.rotation===undefined) delete part.rotation;
+        else part.rotation=p.rotation;
+      }
+      model.wires=structuredClone(saved.data.wires);
+    } else {
+      model=structuredClone(saved.data);
+      inspectorDraft.clear();
+      syncSimulationTime(true);
+    }
+    if (saved.geometry) exampleLayouts.set(model,saved.geometry);
+    if (saved.detached) disconnected.set(model.wires,structuredClone(saved.detached));
+    selected=saved.selected;
+    if (!$("parameters").hidden) openParameters();
+    render();
+    if (entry.kind==="layout" || previous.data.tutorial!==saved.data.tutorial) fitView();
+    if (!visual && entry.kind!=="description") invalidate();
+    source.pop();
+    destination.push(entry);
+    checkpoint=historyState();
+    refreshHistory();
+  } finally { restoringHistory=false; }
+}
+$("undo").onclick=()=>changeModelHistory();
+$("redo").onclick=()=>changeModelHistory(true);
+function scheduleCheck() {
+  clearTimeout(checkTimer);
+  $("issue-count").hidden=true;
+  checkTimer=setTimeout(()=>{
+    if (!model.components.length) return;
+    const issues=CircuitEngine.checkModel(model);
+    const count=issues.filter(i=>i.level!=="info").length;
+    $("issue-count").textContent=count;
+    $("issue-count").hidden=!count;
+    $("issue-count").classList.toggle("errors",issues.some(i=>i.level==="error"));
+  },400);
 }
 
 function animateLayout(oldPositions, oldWires, oldTransform) {
@@ -3178,6 +3609,7 @@ $("canvas").addEventListener("pointerdown", stopLayoutAnimation, true);
 function optimizeLayout() {
   if (!model.components.length) { notify("請先新增元件再優化布局。"); return; }
   const before = layoutSnapshot();
+  checkpoint=historyState();
   const oldPositions = new Map(model.components.map(part => [part.id, {x: part.x, y: part.y}]));
   const oldWires = [...$("wires").querySelectorAll(":scope > .wire, :scope > .medium-link, :scope > circle")]
     .map(child => child.cloneNode(true));
@@ -3206,22 +3638,21 @@ function optimizeLayout() {
     notify("無法找到不重疊的正交線路；原布局及手動線路未變更，請調整元件後重試。", true);
     return;
   }
-  const previous = layoutUndo.at(-1);
+  const previous = modelUndo.at(-1);
   const geometry = JSON.stringify(before);
   const autoRouted = exampleLayouts.get(model) === geometry ||
-    (previous?.model === model && JSON.stringify(previous.after) === geometry);
+    (previous?.kind==="layout" && JSON.stringify(geometryOf(previous.after.data))===geometry);
   if (!autoRouted && model.wires.some(wire => wire.route) &&
       !confirm("一鍵優化布局會取代手動線路位置，可使用 Ctrl+Z 復原。確定繼續？")) return;
   const {components, wires} = layout;
   const routes = layout.routes;
   const ambiguous = WireRouter.crossings(wires, routes).ambiguous;
+  resetTools();
   model.components = components;
   model.wires = wires.map((wire, index) => ({...wire, route: routes[index].map(point => ({...point}))}));
   pending = null; $("wire-hint").textContent = "就緒";
   render(); fitView();
-  layoutUndo.push({model, before, after: layoutSnapshot()});
-  if (layoutUndo.length > 50) layoutUndo.shift();
-  layoutRedo.length = 0;
+  remember("layout");
   animateLayout(oldPositions, oldWires, oldTransform);
   notify(ambiguous ? "布局已更新；部分線路重疊或交叉位置過近，請依畫布警告手動調整。" :
     "布局已更新；模型連接與模擬結果保持不變。", ambiguous);
@@ -3230,41 +3661,49 @@ $("optimize-layout").addEventListener("click", optimizeLayout);
 $("canvas").addEventListener("click", event => {
   if (panned) { panned = false; return; }
   if (event.target === $("canvas")) {
-    selected = null; pending = null; $("wire-hint").textContent = "就緒"; render();
+    selected=null; resetTools(); render();
   }
 });
 function removeSelected() {
+  if (wireSelection) return deleteWire();
   if (!selected) return;
-  const selectedPart = model.components.find(item => item.id === selected);
-  if (selectedPart && ["medium", "waterMedium"].includes(selectedPart.type) &&
-      [...CircuitEngine.resolveMedia(model).values()].some(links => Object.values(links).includes(selected))) {
+  const ids=new Set(pickedParts().map(p=>p.id));
+  if (pickedParts().some(p=>["medium","waterMedium"].includes(p.type)) &&
+      [...CircuitEngine.resolveMedia(model)].some(([id,links])=>!ids.has(id) && Object.values(links).some(m=>ids.has(m)))) {
     notify("此介質仍在使用中，請先在「介質設定」改用其他介質，或移除使用它的元件。", true);
     return;
   }
   const removed = dependentWires(model.wires.map((wire, index) =>
-    wire.from.id === selected || wire.to.id === selected ? index : -1).filter(index => index >= 0));
-  const candidate = {...model, components:model.components.filter(item => item.id !== selected),
+    ids.has(wire.from.id) || ids.has(wire.to.id) ? index : -1).filter(index => index >= 0));
+  const candidate = {...model, components:model.components.filter(item => !ids.has(item.id)),
     wires:remainingWires(model.wires, removed)};
   try { CircuitEngine.generate(candidate); }
   catch (error) {
     notify(`無法刪除元件：${error.message}`, true);
     return;
   }
-  propertyStates.get(model)?.delete(selected);
+  for (const id of ids) propertyStates.get(model)?.delete(id);
+  resetTools();
   model.components = candidate.components;
   model.wires = candidate.wires;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 }
 $("delete").addEventListener("click", removeSelected);
 document.addEventListener("keydown", event => {
-  if (simulationController || !$("parameters").hidden) return;
+  if (simulationController) return;
   const editable = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) ||
     document.activeElement.isContentEditable;
   const canvasActive = !$("modeling").hidden && !$("model-view").hidden && !document.querySelector("dialog[open]");
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && !editable && canvasActive &&
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !editable && (canvasActive || !$("solver").hidden || !$("parameters").hidden) && !document.querySelector("dialog[open]") &&
       (event.key.toLowerCase() === "z" || (!event.shiftKey && event.key.toLowerCase() === "y"))) {
     event.preventDefault();
-    changeLayoutHistory(event.shiftKey || event.key.toLowerCase() === "y");
+    if (!$("parameters").hidden) {
+      if (!applyParameters()) return;
+      inspectorDraft.clear();
+      changeModelHistory(event.shiftKey || event.key.toLowerCase() === "y");
+      openParameters();
+      renderProperties();
+    } else changeModelHistory(event.shiftKey || event.key.toLowerCase() === "y");
     return;
   }
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a" &&
@@ -3273,13 +3712,23 @@ document.addEventListener("keydown", event => {
     optimizeLayout();
     return;
   }
+  if (canvasActive && !editable && !event.altKey) {
+    const key=event.key.toLowerCase();
+    const action=(event.ctrlKey || event.metaKey) ?
+      ({c:copyParts,v:pasteParts,d:()=>copyParts() && pasteParts()})[key] :
+      ({r:()=>rotateParts(event.shiftKey ? -90 : 90),f2:renamePart})[key];
+    if (!wireSelection && action && (selected || key==="v" && clipboardParts)) {
+      event.preventDefault(); action(); return;
+    }
+  }
   if (canvasActive && !editable && (event.key === "Delete" || event.key === "Backspace")) {
     event.preventDefault(); removeSelected();
   }
-  if (event.key === "Escape") { pending = null; $("wire-hint").textContent = "就緒"; render(); }
+  if (event.key === "Escape" && canvasActive) { resetTools(); selected=null; render(); }
 });
 $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
+  resetTools();
   propertyStates.delete(model);
   if (model.tutorial) { delete model.tutorial; model.stopTime = 1; syncSimulationTime(); }
   model.components = []; model.wires = []; delete model.parameters; delete model.parameterDescriptions;
@@ -3601,7 +4050,7 @@ function applyParameters() {
     else delete model.parameterDescriptions;
     if (JSON.stringify(model.components) === JSON.stringify(candidate.components) &&
         Object.keys(parameters).length === Object.keys(model.parameters || {}).length &&
-        Object.entries(parameters).every(([name,value]) => model.parameters?.[name] === value)) return true;
+        Object.entries(parameters).every(([name,value]) => model.parameters?.[name] === value)) { remember("description"); return true; }
     model.components = candidate.components;
     if (Object.keys(parameters).length) model.parameters = parameters;
     else delete model.parameters;
@@ -3709,6 +4158,7 @@ function showModelCheck(issues,dynamic=false) {
   $("check-summary").textContent=dynamic?
     `${issues.filter(i=>i.metrics).length} 項全期分析 · ${errors+warnings} 項需確認`:count+"　"+(errors || warnings ?
     `${errors} 項需修正 · ${warnings} 項請確認` : "未發現阻擋模擬的問題");
+  const sections=new Map();
   for (const [level,text] of Object.entries(levels)) for (const issue of issues) {
     if (issue.level!==level) continue;
     const row=document.createElement("div"), content=document.createElement("div");
@@ -3753,7 +4203,22 @@ function showModelCheck(issues,dynamic=false) {
       button.onclick=()=>locateIssue(issue);
       row.append(button);
     }
-    list.append(row);
+    if (dynamic) list.append(row);
+    else {
+      const name=issue.paths && level==="info" ? "流體迴路分析" : text;
+      if (!sections.has(name)) {
+        const group=document.createElement("details");
+        group.className="check-group";
+        group.open=level!=="info";
+        group.append(document.createElement("summary"));
+        list.append(group);
+        sections.set(name,group);
+      }
+      const group=sections.get(name);
+      group.append(row);
+      group.firstChild.textContent=name+"（"+(group.childElementCount-1)+"）";
+      tag.hidden=true;
+    }
   }
   $("check-run").hidden=dynamic || errors>0;
   $("check-run").textContent=warnings ? "確認並執行模擬" : "執行模擬";
@@ -4005,6 +4470,7 @@ $("load").addEventListener("change", async event => {
     for (const part of candidate.components)
       if (part.rotation === undefined) part.rotation = defaultRotation(part.type);
     const {adjusted, rerouted} = alignImportedModel(candidate);
+    resetTools();
     model = candidate; selected = null; pending = null; $("wire-hint").textContent = "就緒"; syncSimulationTime();
     activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
     render(); fitView(); invalidate();
@@ -4026,7 +4492,7 @@ function saveSheet() {
     primary:primaryTabs.find(([,panel])=>!$(panel).hidden)[0],
     mode:$("model-view").hidden?"tab-code-view":"tab-model-view",
     options:displayOptions.map(id=>$(id).checked),
-    undo:layoutUndo.slice(),redo:layoutRedo.slice(),unit:$("duration-unit").value,
+    undo:modelUndo.slice(),redo:modelRedo.slice(),unit:$("duration-unit").value,
     // Keep incomplete formulas and invalid rows editable without committing them.
     draft:editing ? {rows:[...$("parameter-rows").rows],fields:new Map(inspectorDraft),
       scroll:$("parameters").scrollTop} : null,
@@ -4052,8 +4518,13 @@ function restoreSheet(saved) {
   selected=saved?.selected ?? null;
   pending=null;
   $("wire-hint").textContent="就緒";
-  layoutUndo.splice(0,layoutUndo.length,...(saved?.undo ?? []));
-  layoutRedo.splice(0,layoutRedo.length,...(saved?.redo ?? []));
+  modelUndo.splice(0,modelUndo.length,...(saved?.undo ?? []));
+  modelRedo.splice(0,modelRedo.length,...(saved?.redo ?? []));
+  resetTools();
+  editingField=null;
+  checkpoint=historyState();
+  refreshHistory();
+  scheduleCheck();
   Object.assign(view,saved?.view ?? {x:0,y:0,scale:1});
   fitOnShow=false;
   if (saved) $("duration-unit").value=saved.unit;
@@ -4196,17 +4667,25 @@ function openComponentMenu(event,item,node) {
     $("wire-hint").textContent="就緒";
     render(false);
   }
-  selectNode(item);
+  selectNode(item,false,true);
+  const multi=pickedParts().length>1;
+  $("rename-part").disabled=multi || item.type==="stateGraphRoot";
+  $("describe-part").disabled=multi;
+  $("paste-part").disabled=!clipboardParts;
+  $("turn-left").disabled=$("turn-right").disabled=!pickedParts().some(p=>!["medium","waterMedium"].includes(p.type));
   rotationTarget=item;
   positionMenu(componentMenu,event.clientX || box.right,event.clientY || box.top);
 }
-for (const [id,delta] of [["turn-left",-90],["turn-right",90]]) {
+for (const [id,action] of Object.entries({
+  "turn-left":()=>rotateParts(-90),"turn-right":()=>rotateParts(90),
+  "copy-part":copyParts,"paste-part":pasteParts,"duplicate-part":()=>copyParts() && pasteParts(),
+  "rename-part":renamePart,"describe-part":p=>showComponentPreview(p.type),"delete-part":removeSelected
+})) {
   $(id).onclick=()=>{
     const item=rotationTarget;
     hideComponentMenu();
     if (simulationController || !model.components.includes(item)) return;
-    item.rotation=((item.rotation || 0)+delta+360)%360;
-    render();
+    action(item);
   };
 }
 function hideCaseMenu() {
@@ -4233,7 +4712,10 @@ for (const [id,action] of [["rename-case",renameSheet],["copy-case",copySheet],[
     }
   };
 }
-for (const [menu,hide] of [[caseMenu,hideCaseMenu],[componentMenu,hideComponentMenu]]) {
+$("replace-start").onclick=()=>startReconnect("from");
+$("replace-end").onclick=()=>startReconnect("to");
+$("drop-wire").onclick=()=>{ $("wire-menu").hidden=true; deleteWire(); };
+for (const [menu,hide] of [[caseMenu,hideCaseMenu],[componentMenu,hideComponentMenu],[$("wire-menu"),()=>{$("wire-menu").hidden=true;}]]) {
   document.addEventListener("pointerdown",event=>{
     if (!menu.hidden && !menu.contains(event.target)) hide();
   },true);

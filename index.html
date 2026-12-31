@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-36">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-37">
 </head>
 <body>
   <header class="topbar">
@@ -48,10 +48,10 @@
       </section>
       <section id="modeling" role="tabpanel" aria-labelledby="tab-modeling">
         <div class="modeling-toolbar">
-          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="一鍵優化布局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 一鍵優化布局</button></div>
-          <div class="canvas-tools"><button id="check-model" class="button subtle" aria-haspopup="dialog" aria-controls="check-dialog">✓ 智慧建模檢查</button><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
+          <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button class="icon-button" id="undo" title="復原 (Ctrl+Z)" aria-label="復原" disabled>↶</button><button class="icon-button" id="redo" title="重做 (Ctrl+Y)" aria-label="重做" disabled>↷</button><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="一鍵優化布局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 一鍵優化布局</button></div>
+          <div class="canvas-tools"><button id="check-model" class="button subtle" aria-haspopup="dialog" aria-controls="check-dialog">檢查 <span id="issue-count" hidden></span></button><button id="delete" class="icon-button" title="刪除選取的元件或連線">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
-        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、電力、氣象或控制訊號連線；介質關聯開啟時以灰色虛線顯示（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
+        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>Ctrl 多選 · Shift 拖曳框選 · 右鍵操作</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
@@ -131,9 +131,20 @@
       <div id="sheet-tabs" role="tablist" aria-label="Case 分頁"></div>
       <button id="add-sheet" type="button" title="新增 Case" aria-label="新增 Case">＋</button>
     </nav>
-    <div id="component-menu" role="menu" aria-label="旋轉元件" hidden>
+    <div id="wire-menu" role="menu" aria-label="連線操作" hidden>
+      <button role="menuitem" id="replace-start">重新連接起點</button>
+      <button role="menuitem" id="replace-end">重新連接終點</button>
+      <button role="menuitem" id="drop-wire">刪除連線</button>
+    </div>
+    <div id="component-menu" role="menu" aria-label="元件操作" hidden>
+      <button role="menuitem" id="copy-part">複製 <kbd>Ctrl+C</kbd></button>
+      <button role="menuitem" id="paste-part">貼上 <kbd>Ctrl+V</kbd></button>
+      <button role="menuitem" id="duplicate-part">建立副本 <kbd>Ctrl+D</kbd></button>
       <button role="menuitem" id="turn-left">↶ 向左旋轉 90°</button>
       <button role="menuitem" id="turn-right">↷ 向右旋轉 90°</button>
+      <button role="menuitem" id="rename-part">重新命名 <kbd>F2</kbd></button>
+      <button role="menuitem" id="describe-part">元件說明</button>
+      <button role="menuitem" id="delete-part">刪除 <kbd>Del</kbd></button>
     </div>
     <div id="case-menu" role="menu" aria-label="Case 操作" hidden>
       <button role="menuitem" id="rename-case">重新命名</button>
@@ -253,7 +264,7 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-33"></script><script src="./engine.js?v=20261231-36"></script>
+  <script src="./studio-parts.js?v=20261231-33"></script><script src="./engine.js?v=20261231-37"></script>
   <script src="./router.js?v=20261230-4"></script>
   <script src="./layout.js?v=20261231-12"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
@@ -261,6 +272,6 @@
   <script src="./tutorials.js?v=20261231-33"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-36"></script>
+  <script src="./app.js?v=20261231-37"></script>
 </body>
 </html>

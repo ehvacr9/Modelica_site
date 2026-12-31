@@ -701,7 +701,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const issues=engine.checkModel(current);
       assert(prior===engine.generate(current,true),"智慧檢查不應變動模型方程式");
       $("check-model").click();
-      assert($("check-dialog").open && $("check-items").children.length===issues.length && !$("check-run").hidden,"範例檢查報告不完整");
+      assert($("check-dialog").open && $("check-items").querySelectorAll(".check-row").length===issues.length && !$("check-items").querySelector(".check-group[open]") && !$("check-run").hidden,"範例檢查報告不完整");
       $("check-dialog").close();
       assert(!issues.some(i=>i.level!=="info"),JSON.stringify(issues));
       const code = app.eval("CircuitEngine.generate(model,true)");
@@ -714,6 +714,8 @@ document.getElementById("app").addEventListener("load", async event => {
       try {
         app.confirm = () => true;
         $("wires").querySelectorAll(".wire")[index].dispatchEvent(new app.MouseEvent("click", {bubbles:true}));
+        assert(app.eval("model.wires.length")===snapshot.wires.length && $("wires").querySelector(".selected-wire"),"點選連線應只選取");
+        $("delete").click();
         assert(app.eval("model.wires.length") === snapshot.wires.length - removed.length, "主線及分支應一起拆除");
         for (const i of removed.reverse()) {
           const wire = snapshot.wires[i];
