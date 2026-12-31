@@ -156,9 +156,153 @@ const PumpPreview=(()=>{
     }
   }
 
-  function build(data,paths) {
+  // A one-zone thermal network describes a lumped envelope, not individual walls.
+  function roomNetwork(data) {
+    const byType=type=>data.components.find(p=>p.type===type);
+    const room=byType("mixingVolume"), wall=byType("thermalConductor");
+    const outside=byType("fixedTemperature"), gain=byType("fixedHeatFlow");
+    if(!room || !wall || !outside || !gain || data.components.length!==4+Number(!!byType("medium")) || data.wires.length!==3) return;
+    const connected=(a,b)=>data.wires.some(({from,to})=>
+      (from.id===a.id && to.id===b.id)||(from.id===b.id && to.id===a.id));
+    if(!connected(wall,outside) || !connected(wall,room) || !connected(gain,room)) return;
+    const read=p=>{
+      try {return CircuitEngine.evaluateParameter(data,p.value);}
+      catch {return NaN;}
+    };
+    return {room,wall,outside,gain,volume:read(room),temperature:read(outside)-273.15,conductance:read(wall),power:read(gain)};
+  }
+
+  function furnish(x,y) {
+    // Work surface, steel frame, drawers and computer.
+    const wood=0xd49c63;
+    for(const s of [-1,1]) {
+      box(x+s*.93,y,.42,.09,.76,.76,iron);
+      box(x+s*.93,y,.12,.13,.86,.09,dark);
+    }
+    box(x,y,.79,2.2,.94,.095,wood);
+    box(x+.66,y,.43,.44,.71,.65,0xe6e8e6);
+    for(let i=0;i<3;i++) box(x+.66,y-.37,.25+i*.19,.22,.032,.025,iron);
+    box(x,y+.18,.86,.4,.24,.04,iron);
+    box(x,y+.22,1.1,.08,.06,.44,dark);
+    box(x,y+.2,1.33,1.01,.09,.58,dark);
+    box(x,y+.15,1.33,.94,.015,.5,0x3984aa);
+    box(x-.24,y+.14,1.35,.37,.012,.37,0x99d7dd);
+    for(let i=0;i<4;i++) box(x+.18,y+.14,1.45-i*.08,.33-i*.045,.012,.027,0xe5f1fb);
+    box(x,y-.2,.86,.7,.25,.04,0x506478);
+    shaft(x-.73,y-.11,.95,2,.22,.092,0xf5f4ed,16);
+    // Task chair.
+    y-=1.02;
+    shaft(x,y,.29,2,.39,.05,iron);
+    for(let i=0;i<5;i++) shaft(x+.26*cos(i*tau/5),y+.26*sin(i*tau/5),.125,2,.14,.066,dark,10);
+    shaft(x,y,.175,2,.045,.31,dark,16);
+    box(x,y,.51,.7,.62,.14,0x167c86);
+    box(x,y-.29,.85,.68,.12,.67,0x258e97);
+    box(x,y-.37,.77,.07,.055,.58,iron);
+    for(const s of [-1,1]) box(x+s*.36,y,.7,.065,.48,.062,iron);
+  }
+
+  function planter(x,y) {
+    turn(x,y,0,2,[[.06,.26],[.68,.37],[.72,.37],[.72,0]],0xfbf9ef);
+    shaft(x,y,.735,2,.04,.326,0x684736);
+    for(let i=0;i<17;i++) {
+      const angle=i*2.4, dx=cos(angle),dy=sin(angle), L=.24+.09*(i%5),h=1.94-.18*(i%5);
+      const a=[x,y,.7],b=[x+L*dx,y+L*dy,h],m=[x+.47*L*dx,y+.47*L*dy,h-.27];
+      faces.push([a,[m[0]-.115*dy,m[1]+.115*dx,m[2]],b,[m[0]+.115*dy,m[1]-.115*dx,m[2]], [0x256657,0x509963,0x67aa79][i%3]]);
+    }
+  }
+
+  function roomScene({room,wall,outside,gain,volume,temperature,conductance,power}) {
+    const snow=temperature<=0;
+    const white=0xf8f9f6,trim=0x49627a,oak=0xe7bd8b;
+    const fmt=n=>Number.isFinite(n)?String(Number(n.toFixed(2))):"—";
+    const metric=(p,n,unit)=>p.id+" · "+fmt(n)+" "+unit;
+    // The reference zone uses 10 × 6 × 3 m. Keep the height and footprint ratio
+    // when only a new volume is given, scaling all furnishings as schematic props.
+    const size=Number.isFinite(volume)&&volume>0 ? Math.sqrt(volume/180) : 1;
+    const scale=Math.max(.6,Math.min(2,size));
+    box(0,0,-.18,10.46,6.48,.42,trim);
+    box(0,0,.01,10.36,6.38,.11,0xb38b60);
+    for(let i=0;i<24;i++) {
+      const y=-2.875+.25*i;
+      const start=-5+(i%3)*.98;
+      for(let j=-1;j<4;j++) {
+        const left=Math.max(-5,start+j*3),right=Math.min(5,start+j*3+3);
+        if(right>left) box((left+right)/2,y,.065,right-left-.012,.24,.026,[oak,0xeac297,0xe5ba88,0xf2cea6][(i+j+4)%4]);
+      }
+    }
+    // Back wall with two recessed window openings and exterior glazing.
+    box(0,3.08,.47,10.36,.22,.94,white);
+    box(0,3.08,2.855,10.36,.22,.45,white);
+    for(const x of [-4.34,0,4.34]) box(x,3.08,1.78,x===0?1.4:1.68,.22,1.7,white);
+    for(const x of [-2.1,2.1]) {
+      box(x,3.09,1.78,2.84,.06,1.76,0xaad7ee);
+      box(x,3.05,1.24,2.84,.04,.62,snow?0xe1f5ff:0xb0d7bd);
+      for(const s of [-1,0,1]) box(x+s*1.4,2.98,1.78,.08,.16,1.82,trim);
+      for(const z of [.94,2.2,2.63]) box(x,2.98,z,2.9,.16,.069,trim);
+      box(x,2.89,.91,3.04,.4,.09,oak);
+    }
+    box(5.09,0,1.56,.24,6.36,3.04,0xe6eef0);
+    box(4.96,0,.18,.07,6,.18,trim);
+    box(0,2.95,.18,10,.07,.18,trim);
+    // Low cut edges expose the layers of the envelope.
+    for(const [offset,c] of [[-.08,white],[0,0xe4ad58],[.08,trim]]) {
+      box(0,-3.09+offset,.21,10.4,.08,.39,c);
+      box(-5.09+offset,0,.39,.08,6.22,.76,c);
+      box(5.09+offset,0,3.1,.08,6.39,.055,c);
+      box(0,3.08+offset,3.1,10.4,.08,.055,c);
+    }
+    // Door and framed prints.
+    box(4.94,-1.96,1.19,.085,1.39,2.31,trim);
+    box(4.87,-1.96,1.16,.07,1.23,2.16,0xc79566);
+    box(4.81,-2.37,1.13,.11,.2,.05,iron);
+    for(const y of [.18,1.52]) {
+      box(4.93,y,1.95,.09,1.02,1.25,trim);
+      box(4.87,y,1.95,.04,.94,1.17,white);
+      box(4.84,y,1.98,.025,.73,.9,y>1?0x6bb1ac:0xe4a768);
+      shaft(4.81,y,2.07,0,.035,.22,white);
+    }
+    box(.35,.87,.091,6.88,2.93,.03,0x819eae);
+    box(.35,.87,.112,6.72,2.77,.018,0xa6bcc5);
+    furnish(-1.45,1.63);
+    furnish(1.76,1.63);
+    planter(-4.19,2.09);
+    planter(4.02,2.14);
+
+    box(-6.78,0,-.18,3.1,6.48,.42,trim);
+    box(-6.78,0,.04,3.06,6.42,.12,snow?0xe2f3ff:0x93b574);
+    for(const [x,y,h] of [[-7.18,1.58,2.85],[-6.11,2.44,1.95],[-7.55,.2,1.52]]) {
+      shaft(x,y,.37,2,.58,.11,0x855337);
+      for(let i=0;i<3;i++) {
+        const r=h*(.28-i*.046);
+        turn(x,y,.22+h*(.1+i*.21),2,[[0,0],[0,r],[h*.45,0]],0x327965,10);
+        if(snow) turn(x,y,.22+h*(.17+i*.21),2,[[0,r*.92],[h*.4,0]],white,10);
+      }
+    }
+    // Heat input symbol, with downward arrows for heat removal.
+    box(-2,-1.85,.16,1.94,.88,.16,trim);
+    const heat=power<0?pipe:power>0?0xf67732:steel;
+    for(let i=-5;i<=5;i++) box(-2+i*.153,-1.85,.52,.108,.64,.63,heat);
+    if(Number.isFinite(power)&&power!==0) for(const x of [-2.56,-2,-1.44])
+      turn(x,-1.85,1.32,2,[[-.34,.046],[.1,.046],[.1,.145],[.36,0]].map(([z,r])=>[Math.sign(power)*z,r]),heat);
+    tags.push(["室外 "+metric(outside,temperature,"°C"),-6.65,-1.32,.12],
+      ["室內熱源 "+metric(gain,power,"W"),-2,-1.85,1.47],
+      ["外殼熱導 "+metric(wall,conductance,"W/K"),0,3,3.13],
+      ["室內空氣 "+metric(room,volume,"m³"),2.35,-2.48,.12]);
+    bounds=[];
+    for(const x of [-8.35,5.24]) for(const y of [-3.25,3.25])
+      for(const z of [-.39,3.15]) bounds.push([x*scale,y*scale,z]);
+    shadows.push([-1.55*scale,0,13.6*scale,6.6*scale]);
+    const vertices=new Set();
+    for(const f of faces) for(let i=0;i<4;i++) vertices.add(f[i]);
+    for(const p of vertices){p[0]*=scale;p[1]*=scale;}
+    for(const tag of tags){tag[1]*=scale;tag[2]*=scale;}
+  }
+
+  let roomMode=false;
+  function build(data,paths,network) {
     faces.length=tags.length=shadows.length=0;
     compact=data.components.length>60;
+    if(roomMode) return roomScene(network);
     const xs=[],ys=[];
     for (const part of data.components) { xs.push(part.x+60);ys.push(part.y+36); }
     for (const {route} of paths) for(const p of route) { xs.push(p.x);ys.push(p.y); }
@@ -218,7 +362,8 @@ const PumpPreview=(()=>{
     const ca=cos(yaw),sa=sin(yaw),cp=cos(pitch),sp=sin(pitch);
     const u=bounds.map(([x,y])=>x*ca-y*sa);
     const v=bounds.map(([x,y,z])=>(x*sa+y*ca)*sp+z*cp);
-    const left=Math.min(...u)-1.9,right=Math.max(...u)+1.9;
+    const pad=roomMode?1:1.9;
+    const left=Math.min(...u)-pad,right=Math.max(...u)+pad;
     const bottom=Math.min(...v)-2.5,top=Math.max(...v)+1.8;
     const scale=zoom*Math.min(w/Math.max(9,right-left),(h*.93)/Math.max(7,top-bottom));
     const ox=w/2-(left+right)*scale/2,oy=h/2+(top+bottom)*scale/2;
@@ -259,7 +404,7 @@ const PumpPreview=(()=>{
       const nx=y*k-z*j,ny=z*i-x*k,nz=x*j-y*i;
       const norm=Math.hypot(nx,ny,nz)*(nz<0?-1:1);
       if(!norm) continue;
-      const light=.48+.64*Math.max(0,(-.42*nx-.81*ny+.4*nz)/norm);
+      const light=(roomMode ? .76:.48)+(roomMode ? .31:.64)*Math.max(0,(-.42*nx-.81*ny+.4*nz)/norm);
       const shine=62*Math.pow(Math.max(0,(-.25*nx-.49*ny+.835*nz)/norm),24);
       const rgb=[color>>16,(color>>8)&255,color&255].map(v=>v*light+shine);
       triangle(a,b,c,rgb,pixels.data,depth,w,h);
@@ -307,15 +452,23 @@ const PumpPreview=(()=>{
   el("plant-reset").onclick=()=>{yaw=.49;pitch=.77;zoom=1;redraw();};
   el("plant-labels").onchange=redraw;
   new ResizeObserver(redraw).observe(canvas);
-  return (data,paths)=>{
+  let current;
+  el("room-mode").onchange=()=>show(...current);
+  function show(data,paths) {
+    current=[data,paths];
+    const network=roomNetwork(data);
+    el("room-option").hidden=!network;
+    roomMode=!!network && el("room-mode").checked;
+    el("plant-caption").querySelector("span").textContent=roomMode?"牆窗、家具及熱源外型為示意":"依畫布配置 · 非施工尺寸";
     ready=!!data.components.length;
     canvas.hidden=el("plant-controls").hidden=!ready;
     el("plant-empty").hidden=ready;
     el("plant-caption").hidden=!ready;
-    el("plant-title").textContent=[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
+    el("plant-title").textContent=roomMode?"單區房間 · 熱傳示意":[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
     if(ready) {
-      build(data,paths);
+      build(data,paths,network);
       redraw();
     }
-  };
+  }
+  return show;
 })();

@@ -93,6 +93,25 @@ document.getElementById("app").addEventListener("load", async event => {
     modelView();
   });
 
+  test("single-zone cutaway follows heat input and connectivity", () => {
+    app.loadSystem1();
+    $("tab-plant-view").click();
+    const snapshot=()=>{frame(0);return $("plant-canvas").toDataURL();};
+    const initial=snapshot();
+    assert(!$("room-option").hidden && $("room-mode").checked,"未顯示房間剖視");
+    $("room-mode").click();
+    assert(snapshot()!==initial && $("plant-title").textContent.includes("5 個元件"),"未恢復配置圖");
+    $("room-mode").click();
+    assert(snapshot()===initial,"剖視未恢復");
+    app.eval('model.parameters.QRooInt_flow="0[W]";render()');
+    assert(snapshot()!==initial,"熱源未更新");
+    app.eval("model.wires.pop();render()");
+    snapshot();
+    assert($("room-option").hidden,"拆線後仍顯示房間");
+    $("tab-model-view").click();
+    app.loadSystem1();
+  });
+
   test("tabs hide settings and initial controls are disabled", () => {
     assert($("result-sidebar").hidden && !$("model-settings").hidden, "建模頁不應顯示結果側欄");
     $("tab-plotting").click();
