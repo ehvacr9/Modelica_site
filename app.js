@@ -157,17 +157,18 @@ function clearResults() {
 
 // Only an installed example can own a preview. Keep provenance out of exported models.
 const previewExamples=new WeakMap();
-function previewStructure(data) {
+function previewSignature(data) {
   const endpoint=p=>[p.id,p.port];
   return JSON.stringify([
-    data.components.map(p=>[p.id,p.type]).sort(),
+    Object.entries(data.parameters ?? {}).sort(),
+    data.components.map(({x,y,rotation,...settings})=>[settings.id,Object.entries(settings).sort()]).sort(),
     data.wires.map(w=>[endpoint(w.from),endpoint(w.to)].sort()).sort()
   ]);
 }
 function refreshPreviewTab() {
   const tab=$("tab-plant-view"), example=previewExamples.get(model);
-  tab.disabled=!example || example.structure!==previewStructure(model);
-  tab.title=!tab.disabled?"查看範例示意圖":example?"元件或接線已變更，還原範例結構後即可查看":"僅支援指定的預設範例";
+  tab.disabled=!example || example!==previewSignature(model);
+  tab.title=!tab.disabled?"查看範例示意圖":example?"參數、元件或接線已變更，還原範例設定後即可查看":"僅支援指定的預設範例";
   return !tab.disabled;
 }
 
@@ -2652,7 +2653,7 @@ function installModel(sample,key=sample.tutorial) {
   resetTools();
   model = {...sample, components: layout.components, wires: layout.wires};
   if (/^(SpaceCooling\.System[123]|Boiler\.System[1-7]|Movers\.PumpsParallel)$/.test(key))
-    previewExamples.set(model,{structure:previewStructure(sample)});
+    previewExamples.set(model,previewSignature(model));
   exampleLayouts.set(model, JSON.stringify(layoutSnapshot()));
   if (sample.parameters && !sample.parameterDescriptions) {
     model.parameterDescriptions = Object.fromEntries(Object.keys(sample.parameters)
