@@ -582,7 +582,7 @@ const CircuitEngine = (() => {
   },0,604800);
   const closedLoop = "ChillerPlant.Guideline36.ClosedLoop";
   const controllerUrl = typeof document !== "undefined" && document.currentScript ?
-    new URL("./guideline36.mo?v=1", document.currentScript.src) : "./guideline36.mo";
+    new URL("./guideline36.mo?v=2", document.currentScript.src) : "./guideline36.mo";
   const plantClass = "Buildings.Examples.ChillerPlant.Guideline36.BaseClasses.Guideline36";
   // Include top-level component outputs and plant commands without writing every
   // internal controller signal at each 30-second scheduling event.

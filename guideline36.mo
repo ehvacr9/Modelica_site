@@ -21072,7 +21072,10 @@ block Studio4 "Chiller plant controller"
     final controllerType=conTypMinFloByp,
     final k=kMinFloBypCon,
     final Ti=TiMinFloBypCon,
-    final Td=TdMinFloBypCon,
+    // PI has no derivative block. Use PIDWithEnable's valid default for
+    // its unused Td input only. Keep every active derivative setting intact.
+    final Td=if conTypMinFloByp == Buildings.Controls.OBC.CDL.Types.SimpleController.PI and
+      TdMinFloBypCon < 100*Buildings.Controls.OBC.CDL.Constants.eps then 0.1 else TdMinFloBypCon,
     final yMax=yMaxFloBypCon,
     final yMin=yMinFloBypCon)
     "Controller for chilled water minimum flow bypass valve"
@@ -22899,6 +22902,10 @@ model Studio2 "Chiller plant model with Guideline36 controller"
     final chiMinCap={chiDesCap*0.1,chiDesCap*0.1},
     final have_WSE=false,
     final nSenChiWatPum=1,
+    // WSE is disabled. Bind the exact fallback values previously selected by OMC.
+    heaExcAppDes=2,
+    TOutWetDes=288.15,
+    VHeaExcDes_flow=0,
     final have_fixSpeConWatPum=true,
     final desConWatPumSpe={0,0.5,0.75},
     final towCelOnSet={0,2,2},
@@ -22960,6 +22967,8 @@ model Studio2 "Chiller plant model with Guideline36 controller"
     final k=0.9) "Constant cooling tower water level"
     annotation (Placement(transformation(extent={{-520,-10},{-500,10}})));
   Modelica.Fluid.Interfaces.FluidPort_b portCooCoiSup(
+    // Match the supply alias group's existing scale, leaving the return unchanged.
+    h_outflow(nominal=MediumW.h_default),
     redeclare package Medium =MediumW)
     "Cooling coil loop supply"
     annotation (Placement(transformation(extent={{190,-370},{210,-350}}),
