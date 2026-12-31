@@ -2958,7 +2958,7 @@ function syncAxes() {
   const ready = !!simulationResult;
   const empty = $("plot-empty");
   empty.querySelector("strong").textContent = ready ? "選擇 Y 軸變數" : "尚無繪圖資料";
-  empty.querySelector("p").textContent = ready ? "點選 Y 軸後，在右側變數工作區勾選曲線。" : "模擬完成後，即可自訂 X、Y 軸。";
+  empty.querySelector("p").textContent = ready ? "請在右側變數工作區展開元件，勾選要繪製的變數。" : "模擬完成後，即可自訂 X、Y 軸。";
   const y = [...currentPlot.y];
   const yLabel = y.length ? axisLabel(y[0])+(y.length>1 ? " 等 "+y.length+" 項" : "") : "選擇變數";
   for (const [id,label] of [["plot-x",ready ? axisLabel(currentPlot.x) : "時間 (s)"],["plot-y",yLabel]]) {
@@ -3471,18 +3471,10 @@ function showResults(raw, saved = null) {
     }
     activatePlot(selected);
     revealPlot();
-    syncVariableSelection();
-    drawSelectedVariables();
-    updateReplayControls();
-    return;
   }
-  const mixingVolume = model.components.find(item => item.type === "mixingVolume");
-  const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) :
-    model.tutorial ? ["senTRooAir1.T","supAirTem.T","bat.SOC","vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
-      .map(name => result.names.indexOf(name)).find(index => index >= 0) : -1;
-  const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
-  if (index >= 0) showVariable(index, false);
-  else { syncVariableSelection(); drawSelectedVariables(); }
+  syncVariableSelection();
+  drawSelectedVariables();
+  updateReplayControls();
   $("result-state").textContent = "模擬完成";
 }
 
@@ -4640,6 +4632,8 @@ async function startSimulation() {
   const controller = new AbortController();
   simulationController = controller;
   const previousPlots=simulationResult && savePlots();
+  // A new solve starts with blank Y axes. Restoring a Case keeps manual selections.
+  for (const plot of previousPlots?.items ?? []) plot.y=[];
   clearResults();
   document.querySelector("main").inert = true;
   document.querySelector(".topbar").inert = true;

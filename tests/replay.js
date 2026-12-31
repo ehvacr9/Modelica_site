@@ -49,6 +49,8 @@ document.getElementById("app").addEventListener("load", async event => {
       columns: [[0, 0.5, 0.5, 1], [0, 1, 2, 4], [1, 2, 3, 5], [0, 1, 2, 3],
         [0, 1, 2, 3], [0, 1, 2, 3], [1000, 1000, 1000, 1000], [0, 1, 2, 3], [0, 0, 0, 0]]});
     $("tab-plotting").click();
+    assert($("plot-area").hidden && !$("plot-empty").hidden && !doc.querySelector(".workspace-check:checked") && app.eval("currentPlot.x===simulationResult.timeIndex && currentPlot.y.size===0"),"求解後應保留時間軸且不預選 Y 軸");
+    chooseAxis("y",1);
     assert($("replay-progress").value === "10000", "初始應顯示完整曲線");
     assert(!$("plot-y-title"), "繪圖區不應顯示 Y 軸單位標題");
     assert([...$("plot-y-ticks").children].map(tick => tick.textContent).join(",") === "4,3,2,1,0", "縱軸刻度錯誤");
@@ -92,6 +94,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.showResults({names:["time","vol.T","theCon.Q_flow"],timeIndex:0,
       columns:[[0,1],[293.15,290],[1,2]]});
     $("tab-plotting").click();
+    chooseAxis("y",1);
     const all = $("select-all-variables"), rows = [...$("workspace-variables").querySelectorAll("[data-variable-row]")];
     const checks = rows.map(row => row.querySelector(".workspace-check"));
     const color = curveEditor();
@@ -125,6 +128,7 @@ document.getElementById("app").addEventListener("load", async event => {
 
   test("Y-axis shows only numeric ticks and units are listed in the workspace", () => {
     app.showResults({names: ["time", "unknown"], timeIndex: 0, columns: [[0, 1], [0, 0]]});
+    chooseAxis("y",1);
     assert(!$("plot-y-title"), "繪圖區不應顯示 Y 軸單位標題");
     assert($("workspace-table").querySelector("thead").textContent.includes("單位"), "變數工作區缺少單位欄");
     assert($("workspace-variables").querySelector("tr td:nth-child(3)").textContent === "s", "時間變數單位錯誤");
@@ -179,6 +183,7 @@ document.getElementById("app").addEventListener("load", async event => {
   test("axis ticks remain distinct for a small range around a large value", () => {
     app.showResults({names: ["time", "vol.T"], timeIndex: 0,
       columns: [[0, 1], [1000, 1000.0001]]});
+    chooseAxis("y",1);
     const ticks = [...$("plot-y-ticks").children].map(tick => tick.textContent);
     assert(new Set(ticks).size === 5 && Number(ticks[0]) > Number(ticks[4]), "刻度不應因四捨五入變成相同數值");
   });
@@ -235,6 +240,7 @@ document.getElementById("app").addEventListener("load", async event => {
   test("workspace height resizes by pointer, keyboard and touch without changing results", () => {
     const names = ["time", ...Array.from({length:50}, (_, i) => `x${i}`)];
     app.showResults({names, timeIndex:0, columns:names.map((_, i) => [0, i + 1])});
+    chooseAxis("y",1);
     $("tab-plotting").click();
     const handle = $("workspace-height-resizer"), wrap = $("workspace-table-wrap");
     const frame = app.frameElement, previousWidth = frame.style.width;
@@ -289,6 +295,7 @@ document.getElementById("app").addEventListener("load", async event => {
   test("last plotted curve can be hidden and restored", () => {
     app.showResults({names: ["time", "x"], timeIndex: 0, columns: [[0, 1], [1, 2]]});
     $("tab-plotting").click();
+    chooseAxis("y",1);
     const variable = doc.querySelector('[data-index="1"]');
     variable.click();
     assert($("plot-area").hidden && !$("plot-empty").hidden, "取消最後一條曲線後未顯示空圖");
@@ -301,6 +308,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.showResults({names:["time","vol.T","theCon.Q_flow","unknown","z"],
       timeIndex:0, columns:[[0,10],[0,2.00000004],[0,-1],[0,2.00000003],[0,2]]});
     $("tab-plotting").click();
+    chooseAxis("y",1);
     const body = $("workspace-variables"), all = $("select-all-variables");
     const order = () => [...body.querySelectorAll("[data-variable-row]")].map(row => Number(row.dataset.variableRow)).join(",");
     const sort = field => doc.querySelector(`.workspace-sort[data-sort="${field}"]`);
@@ -363,6 +371,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const names = ["time","vol.T","fan.P","fan.m_flow","cooCoi.port_b2.p","weaBus.HGloHor",
       "hex.CMin_flow","cooCoi.sta_a1.T","der(senTemSupAir.T)","fan.VMachine_flow","vol.unknown"];
     app.showResults({names,timeIndex:0,columns:names.map((_,i)=>[i,i+1])});
+    chooseAxis("y",1);
     $("tab-plotting").click();
     const rows = [...$("workspace-variables").querySelectorAll("[data-variable-row]")].sort((a,b)=>a.dataset.variableRow-b.dataset.variableRow);
     assert(rows.map(row=>row.cells[2].textContent).join("|") === "s|K|W|kg/s|Pa|W/m²|W/K|K|K/s|m³/s|—",
@@ -543,6 +552,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem2();
     app.showResults({names:["time","cooCoi.sta_a1.T","cooCoi.m1_flow","cooCoi.sta_b2.T"],
       timeIndex:0, columns:[[0,1],[289,280],[0,0],[277,278]]});
+    chooseAxis("y",1);
     assert($("plot-label").textContent.includes("停流") &&
       !/NaN|Infinity/.test($("plot-area").innerHTML), "全程停流圖表無效");
     assert(doc.querySelector('[data-variable-row="3"]').cells[1].textContent === "278", "缺流率不得自行補值");
@@ -616,6 +626,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const raw={names:["time","vol.T","flow","power"],columns:[[0,1,2],[290,291,292],[0,2,1],[0,30,12]],timeIndex:0};
     app.showResults(raw);
     $("tab-plotting").click();
+    chooseAxis("y",1);
     const tabs=()=>[...$("plot-tabs").querySelectorAll(".plot-tab")];
     const color=curveEditor;
     const firstColor=color().value;
