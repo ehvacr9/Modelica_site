@@ -574,7 +574,8 @@ const CircuitEngine = (() => {
   const renewables = "ChillerPlant.DataCenter.Renewables";
   tutorial(dataCenter,"資料中心冰水系統與連續時間控制",{
     QRoo_flow:"500000[W]",mAir_flow_nominal:"QRoo_flow/(1005[W*s/kg/K]*15[K])",
-    mCHW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*20[K])",mCW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*6[K])"
+    mCHW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*20[K])",mCW_flow_nominal:"2*QRoo_flow/(4200[W*s/kg/K]*6[K])",
+    towerHeatFlow:"-mCW_flow_nominal*4200[W*s/kg/K]*6[K]",coilUA:"mAir_flow_nominal*1006[W*s/kg/K]*5"
   },13046400,604800);
   tutorial(discrete,"資料中心冰水系統與離散時間控制",{
     ...tutorials.get(dataCenter).parameters,controlPeriod:"120[s]"
@@ -694,7 +695,8 @@ const CircuitEngine = (() => {
         if (type==="weatherReader") Object.assign(part,{pressureSource:"Parameter",
           weatherFile:"modelica://Buildings/Resources/weatherdata/USA_CA_San.Francisco.Intl.AP.724940_TMY3.mos"});
         if (type==="serverRoom") part.QRoo_flow="QRoo_flow";
-        if (type==="towerData") part.PFan_Q_flow_nominal="-6000/(mCW_flow_nominal*4200*6)";
+        if (type==="towerData") Object.assign(part,{Q_flow_nominal:"towerHeatFlow",PFan_Q_flow_nominal:"-6000/(mCW_flow_nominal*4200*6)"});
+        if (type==="dryCoil") part.UA_nominal="coilUA";
       }
       for (const field of mediumFields[type] || []) {
         const medium = types[type].fixedMedium ? "MediumW" : s[field.key.replace("medium","Medium").replace("Id","")];
@@ -898,6 +900,159 @@ const CircuitEngine = (() => {
     return {missing,conflicts};
   }
 
+  // These ratings belong to the component definitions, independently of the canvas/example.
+  const designUnits = {
+    m_flow_nominal:"kg/s",m1_flow_nominal:"kg/s",m2_flow_nominal:"kg/s",mChi_flow_nominal:"kg/s",
+    mCon_flow_nominal:"kg/s",m_flow:"kg/s",flow1:"kg/s",flow2:"kg/s",flow3:"kg/s",
+    Q_flow_nominal:"W",QRoo_flow:"W",UA_nominal:"W/K",dTChi:"K",T_a_nominal:"K",T_b_nominal:"K",
+    TCooIn_nominal:"K",TCooOut_nominal:"K",TAirInWB_nominal:"K"
+  };
+
+  function checkRatings(data,state,values,circuits,add) {
+    const waterCp=4184, airCp=1006; // J/(kg K), liquid water and dry-air estimates
+    // Carrier 19XR performance record used by electricEIR and the packaged plant.
+    const chiller={power:742000,cop:5.42};
+    const fmt=x=>Number.isFinite(x) ? +x.toPrecision(5) : "超出範圍";
+    const differs=(a,b)=>Math.max(a,b)>1.10*Math.min(a,b);
+    const rates=new Map(), towers=data.components.filter(p=>p.type==="towerData");
+    const constants=new Map(), towerData=towers.length===1 && values.get(towers[0]);
+    for (const p of data.components) {
+      const port={constant:"pin0",realConstant:"p"}[p.type];
+      if (port && values.has(p)) constants.set(state.find(p.id+"."+port),values.get(p)[p.type==="constant"?"k":"value"]);
+    }
+    for (const [p,v] of values) {
+      const warn=(title,detail)=>add("warning",p.id+" · "+title,detail,p);
+      const info=(title,detail)=>add("info",p.id+" · "+title,detail,p);
+      const rate=(port,value,derived=false)=>{
+        if (Number.isFinite(value) && value>0) rates.set(p.id+"."+port,{p,value,derived,domain:connectorDomain(p.type,port)});
+      };
+      const pair=(a,b,value,derived)=>{rate(a,value,derived);rate(b,value,derived);};
+      const t=p.type, q=v.Q_flow_nominal;
+      if (t==="yorkTower" && towerData) {
+        const {Q_flow_nominal:power,TCooOut_nominal:outlet,TCooIn_nominal:inlet}=towerData;
+        if (power<0 && outlet<inlet) pair("pin0","pin1",power/(outlet-inlet)/waterCp,true);
+      }
+      for (const field of ["m_flow_nominal","m1_flow_nominal","m2_flow_nominal","mChi_flow_nominal","mCon_flow_nominal"]) {
+        if (v[field]<=0) warn("額定流量應為正值",field+" 為 "+v[field]+" kg/s。請以正值設定設計流量，逆流請另核對端口方向。");
+      }
+      if (v.m_flow_nominal>0) {
+        for (const port of ports(p)) if (["air","water"].includes(connectorDomain(t,port))) rate(port,v.m_flow_nominal);
+      }
+      if ("m1_flow_nominal" in v) {
+        pair("pin0","pin1",v.m1_flow_nominal);
+        pair("pin2","pin3",v.m2_flow_nominal);
+      }
+      if (t==="junction" || t==="airMixer") {
+        // Junction nominal values can be signed or absolute branch sizing values.
+        const flows=[v.flow1,v.flow2,v.flow3].map(Math.abs);
+        flows.forEach((f,i)=>rate("pin"+i,f));
+        const [a,b,c]=flows.sort((x,y)=>y-x);
+        if (!c || a>1.1*(b+c)) warn("三通流量需確認","請核對各端口的額定流量。最大支路不宜超過其餘兩路合計的 110%，也請確認零流量端口。");
+      }
+      if (t==="outdoorFlow" || t==="returnFlow") rate(t==="outdoorFlow"?"pin1":"pin0",Math.abs(v.m_flow));
+      if (t==="waterSource" && (p.nPorts??1)===1) {
+        const m=p.useMassFlowInput===false ? v.massFlow : constants.get(state.find(p.id+".n"));
+        rate("p",Math.abs(m));
+      }
+      if (["airFan","temperatureSensor","heatRecovery"].includes(t)) pair("p","n",v.value);
+      if (t==="mixingVolume" && p.nPorts===2)
+        pair("fluid1","fluid2",v.mFlow??v.value*1.2*6/3600,v.mFlow===undefined);
+      if (t==="heatRecovery") pair("fluid1","fluid2",v.secondAirFlow);
+      if (t==="coolingCoil") {
+        pair("p","n",v.waterFlow);
+        pair("fluid1","fluid2",v.value);
+        if (p.useQFlowNominal!==false && v.waterFlow>0) {
+          const rise=-v.coolingCapacity/(waterCp*v.waterFlow), span=v.airTemperature-v.waterTemperature;
+          if (!(span>0) || rise>=span)
+            warn("盤管水側溫升與入口條件不符",`額定負荷推算水溫升約 ${fmt(rise)} K，進氣與進水溫差為 ${fmt(span)} K。請核對冷卻負荷、水流率與入口溫度。`);
+          else info("盤管水側溫升",`${fmt(-v.coolingCapacity/1000)} kW、${fmt(v.waterFlow)} kg/s 對應約 ${fmt(rise)} K。濕盤管空氣側含潛熱，未以純顯熱估算。`);
+        }
+      }
+      if (v.UA_nominal<=0) warn("額定熱導無效","請將 UA_nominal 設為正值，單位為 W/K。");
+      if (v.eps<0 || v.eps>1) warn("熱交換效率超出範圍","請將效率設在 0 到 1 之間。");
+      if (t==="radiator" || t==="towerData") {
+        const rad=t==="radiator", dt=rad?v.T_a_nominal-v.T_b_nominal:v.TCooIn_nominal-v.TCooOut_nominal;
+        if (rad ? !(q*dt>0) : !(q<0 && dt>0))
+          warn("額定容量與水溫差方向不符",`額定熱流率 ${fmt(q/1000)} kW，進水減出水為 ${fmt(dt)} K。`+
+            (rad?"散熱時熱流率與溫降均應為正，冷卻時均為負。":"冷卻塔排熱應採負熱流率，進水應比出水熱。"));
+        else {
+          const m=Math.abs(q/dt)/waterCp;
+          const extreme=Math.abs(dt)<0.1 || Math.abs(dt)>=100;
+          (extreme?warn:info)(extreme?"額定水溫差需確認":"額定水流量試算",
+            `${fmt(Math.abs(q)/1000)} kW、溫差 ${fmt(Math.abs(dt))} K 對應約 ${fmt(m)} kg/s。`+
+            (extreme?"請核對進出水溫度及流量單位。":""));
+          if (rad) pair("pin0","pin1",m,true);
+        }
+        if (!rad && v.TCooOut_nominal<=v.TAirInWB_nominal)
+          warn("冷卻塔逼近溫差不足","額定出水溫度應高於進氣濕球溫度，請核對出水與濕球設定。");
+      }
+      if (t==="boiler" || t==="heater" || t==="serverRoom") {
+        const room=t==="serverRoom", power=room?v.QRoo_flow:q;
+        if (!power || (t!=="heater" && power<0)) warn("額定熱量需確認",t==="heater"?"額定熱流率為零，請核對加熱或冷卻需求。":"請核對熱量大小、正負號與 W 單位。");
+        else if (v.m_flow_nominal>0) {
+          const dt=power/((room?airCp:waterCp)*v.m_flow_nominal);
+          const note=`${fmt(power/1000)} kW、${fmt(v.m_flow_nominal)} kg/s 對應約 ${fmt(dt)} K。`;
+          if (Math.abs(dt)>=100) warn(room?"機房溫升偏大":"水側溫差偏大",note+"請確認流量與容量單位。");
+          else info(room?"機房顯熱溫升":"額定水側溫差",note);
+        }
+      }
+      if (t==="electricEIR" && v.m1_flow_nominal>0 && v.m2_flow_nominal>0) {
+        const evap=chiller.power/waterCp/v.m2_flow_nominal, cond=chiller.power*(1+1/chiller.cop)/waterCp/v.m1_flow_nominal;
+        (Math.max(evap,cond)>=100 ? warn : info)("冰水主機額定溫差",`依 ${chiller.power/1000} kW、COP ${chiller.cop} 估算，冰水降溫約 ${fmt(evap)} K，冷卻水升溫約 ${fmt(cond)} K。請核對兩側流量。`);
+      }
+      if (t==="g36Plant") {
+        pair("pin1","pin2",v.mChi_flow_nominal);
+        if (v.dTChi<=0) warn("冰水溫差無效","供回水設計溫差應大於 0 K。");
+        const design=v.mChi_flow_nominal*v.dTChi*4198; // Guideline36.chiDesCap
+        if (v.dTChi>=100) warn("冰水溫差偏大","冰水供回水溫差達 100 K 以上，請核對是否誤填絕對溫度。");
+        if (v.dTChi>0 && design>0 && Math.abs(design-chiller.power)>10)
+          info("冰水機房設計基準",`控制器每台採用 ${fmt(design/1000)} kW，主機性能資料每台為 ${chiller.power/1000} kW。請核對額定流量與溫差。`);
+      }
+      const input=types[t].signals && Object.keys(types[t].signals).find(port=>types[t].connectors[port]==="m_flow_in");
+      const command=input && constants.get(state.find(p.id+"."+input));
+      const nominal=t==="airFan"?v.value:v.m_flow_nominal;
+      if (nominal>0 && Math.abs(command)>nominal*1.1)
+        warn("固定流量指令超過額定值",`指令為 ${fmt(command)} kg/s，額定為 ${fmt(nominal)} kg/s。請核對訊號來源與設備選型。`);
+    }
+    // A medium package may serve independent loops. Compare only uniquely paired
+    // equipment on a connected circuit, without summing parallel or standby units.
+    for (const group of circuits) {
+      const equipment=group.filter(({part,field})=>field.type==="waterMedium" &&
+        ["boiler","heater","radiator","electricEIR","yorkTower","g36Plant","economizer","dryCoil","coolingCoil"].includes(part.type));
+      const single=(...types)=>{
+        const hits=equipment.filter(x=>types.includes(x.part.type));
+        return hits.length===1 ? hits[0] : undefined;
+      };
+      function compare(source,capacity,load,required) {
+        if (!(capacity>0 && required>capacity*1.1)) return;
+        add("warning",source.id+" · 額定容量需確認",
+          `${source.id} 為 ${fmt(capacity/1000)} kW，${load.id} 的額定需求約 ${fmt(required/1000)} kW。請核對同時負載與設計工況。`,source);
+      }
+      const heat=single("boiler","heater")?.part, rad=single("radiator")?.part;
+      if (equipment.length===2 && heat && rad)
+        compare(heat,values.get(heat)?.Q_flow_nominal,rad,values.get(rad)?.Q_flow_nominal);
+      const chi=single("electricEIR"), tower=single("yorkTower")?.part, coil=single("coolingCoil")?.part;
+      if (equipment.length===2 && chi && chi.field.key==="medium2Id" && coil)
+        compare(chi.part,chiller.power,coil,-values.get(coil)?.coolingCapacity);
+      if (tower && towerData && chi?.field.key==="medium1Id" &&
+          equipment.every(x=>["yorkTower","electricEIR","economizer"].includes(x.part.type)))
+        compare(tower,-towerData.Q_flow_nominal,chi.part,chiller.power*(1+1/chiller.cop));
+    }
+    const seen=new Set();
+    for (const {from,to} of data.wires) {
+      const keys=[from,to].map(e=>e.id+"."+e.port);
+      if (keys.some(k=>state.degree.get(k)!==1)) continue;
+      const [a,b]=keys.map(k=>rates.get(k));
+      if (!a || !b || a.domain!==b.domain || !differs(a.value,b.value)) continue;
+      const key=JSON.stringify([a,b].map(x=>[x.p.id,x.value]).sort());
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const derived=a.derived || b.derived;
+      add(derived?"info":"warning",derived?"推算與設定流率相差超過 10%":"相連設備的額定流率相差超過 10%",
+        `${keys[0]} 約 ${fmt(a.value)} kg/s，${keys[1]} 約 ${fmt(b.value)} kg/s。請核對設計工況與共用參數。`,b.p,to.port);
+    }
+  }
+
   function checkModel(data) {
     try { return inspectModel(data); }
     catch (e) { return [{level:"error",title:"模型設定",detail:e.message}]; }
@@ -908,7 +1063,6 @@ const CircuitEngine = (() => {
     const add = (level,title,detail,part,port) => issues.push({level,title,detail,id:part?.id,port});
     const error = (title,detail,part,port) => add("error",title,detail,part,port);
     const warn = (title,detail,part) => add("warning",title,detail,part);
-    const parts = new Map(data.components.map(p=>[p.id,p]));
     if (!data.components.some(p=>!["medium","waterMedium","stateGraphRoot","towerData"].includes(p.type)))
       error("尚未建立可模擬的模型","從左側元件庫加入設備或載入範例。");
     const start = tutorials.get(data.tutorial)?.startTime ?? 0;
@@ -928,9 +1082,10 @@ const CircuitEngine = (() => {
     for (const group of conflicts) {
       error("同一線路有多個來源",group.map(e=>e.key).join("、")+"。請保留單一輸出或加入切換元件。",group[0].part,group[0].port);
     }
+    const circuits=[];
     try {
       for (const group of mediumCircuits(data)) {
-        try { resolveCircuit(data,group,new Map()); }
+        try { resolveCircuit(data,group,new Map()); circuits.push(group); }
         catch (e) { error("介質設定",e.message,group[0].part); }
       }
     } catch (e) { error("介質設定",e.message); }
@@ -943,7 +1098,7 @@ const CircuitEngine = (() => {
       }
     }
     if (context) {
-      const num = v => context.evaluate(v);
+      const values=new Map();
       const primaryFields = {
         airFan:["額定空氣流率","kg/s"],heatRecovery:["第一側額定流率","kg/s"],
         temperatureSensor:["額定空氣流率","kg/s"],coolingCoil:["額定空氣流率","kg/s"],
@@ -959,6 +1114,8 @@ const CircuitEngine = (() => {
           else temperatureNets.set(net,part.id);
         }
         const fields = [...(editableParameters[part.type]||[])];
+        const settings={}, firstFieldIssue=issues.length;
+        if (part.type==="realConstant") real("value","常數");
         function real(field,label,unit,min,max) { fields.push({field,label,unit,min,max,type:"real"}); }
         if (primaryFields[part.type]) real("value",...primaryFields[part.type]);
         if (part.type==="coolingCoil") {
@@ -980,45 +1137,21 @@ const CircuitEngine = (() => {
           let actual;
           try { actual=context.measure(value); }
           catch (e) { error(part.id+" · "+field.label,e.message,part); continue; }
+          settings[field.field]=actual.number;
           if (actual.number<field.min || actual.number>field.max)
             error(part.id+" · "+field.label,`請將數值設在 ${field.min} 至 ${field.max} 之間。`,part);
-          if (actual.unit && field.unit) {
+          const unit=field.unit || designUnits[field.field];
+          if (actual.unit && unit) {
             let expected;
-            try { expected=parseUnit(field.unit).powers; }
+            try { expected=parseUnit(unit).powers; }
             catch { continue; } // Some display-only units are not expression symbols.
             if (!sameUnit(actual.unit,expected))
-              warn(part.id+" · "+field.label,`目前代入 ${formatUnit(actual.unit)||"無因次"}，此欄預期 ${field.unit}。請核對參數單位。`,part);
+              warn(part.id+" · "+field.label,`目前代入 ${formatUnit(actual.unit)||"無因次"}，此欄預期 ${unit}。請核對參數單位。`,part);
           }
         }
-        if (part.type==="g36Plant" && !issues.some(i=>i.id===part.id && i.level==="error")) {
-          const read=key=>num(parameterSetting(part,fields.find(f=>f.field===key)));
-          const flow=read("mChi_flow_nominal"), delta=read("dTChi");
-          const design=flow*delta*4198/1000;
-          if (design>0 && Math.abs(design-742)>0.01)
-            add("info","冰水機房設計基準",`控制器每台採用 ${+design.toFixed(3)} kW，主機性能資料每台為 742 kW。範例可保留此設定，實際選型請核對額定流量與溫差。`,part);
-        }
+        if (!issues.slice(firstFieldIssue).some(i=>i.level==="error")) values.set(part,settings);
       }
-      // Compare unbranched fluid connections only, never across exchanger sides.
-      function flow(end) {
-        const p=parts.get(end.id);
-        if (!p || state.degree.get(end.id+"."+end.port)!==1) return;
-        const domain=connectorDomain(p.type,end.port);
-        if (domain!=="air" && domain!=="water") return;
-        const second=["fluid1","fluid2"].includes(end.port);
-        let v;
-        if (["airFan","temperatureSensor"].includes(p.type)) v=p.value;
-        if (p.type==="mixingVolume") v=p.mFlow;
-        if (p.type==="heatRecovery") v=second ? p.secondAirFlow??p.value : p.value;
-        if (p.type==="coolingCoil") v=second ? p.value : p.waterFlow;
-        if (v!==undefined) return {p,domain,value:num(v)};
-      }
-      if (!issues.some(i=>i.level==="error")) for (const wire of data.wires) {
-        const a=flow(wire.from), b=flow(wire.to);
-        if (!a || !b || a.domain!==b.domain || !(a.value>0 && b.value>0)) continue;
-        if (Math.max(a.value,b.value)>1.1*Math.min(a.value,b.value))
-          warn("相連設備的額定流率相差超過 10%",
-            `${a.p.id} 為 ${+a.value.toPrecision(6)} kg/s，${b.p.id} 為 ${+b.value.toPrecision(6)} kg/s。若設計流量相同，可共用一個參數。`,b.p);
-      }
+      checkRatings(data,state,values,circuits,add);
     }
     // Include generator constraints such as branch references, enums and dependencies.
     try { generate(data,true); }

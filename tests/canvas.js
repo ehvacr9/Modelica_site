@@ -697,7 +697,12 @@ document.getElementById("app").addEventListener("load", async event => {
     }
     for (const load of loaders) {
       load();
-      const issues=engine.checkModel(app.eval("model"));
+      const current=app.eval("model"), prior=engine.generate(current,true);
+      const issues=engine.checkModel(current);
+      assert(prior===engine.generate(current,true),"智慧檢查不應變動模型方程式");
+      $("check-model").click();
+      assert($("check-dialog").open && $("check-items").children.length===issues.length && !$("check-run").hidden,"範例檢查報告不完整");
+      $("check-dialog").close();
       assert(!issues.some(i=>i.level!=="info"),JSON.stringify(issues));
       const code = app.eval("CircuitEngine.generate(model,true)");
       inspect(true);

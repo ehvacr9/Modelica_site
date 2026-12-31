@@ -3291,6 +3291,7 @@ function setupParameterColumns() {
 setupParameterColumns();
 
 const exampleDescriptions = {
+  towerHeatFlow:"冷卻塔額定熱流率（排熱為負）",coilUA:"乾式盤管額定熱導",
   V:"房間體積", eps:"熱回收效率", TASup_nominal:"房間額定送風溫度",
   wASup_nominal:"額定送風濕度比（相對濕度 90%）", TRooSet:"室內設定溫度",
   TOut_nominal:"室外設計溫度", THeaRecLvg:"熱回收器出口空氣溫度",

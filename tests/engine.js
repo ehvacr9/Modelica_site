@@ -17,6 +17,65 @@ test("ClosedLoop export contains the same event blocks as the web run", async ()
   const other = CircuitEngine.createTutorial("Boiler.System1");
   assert(await CircuitEngine.executableModel(other) === CircuitEngine.generate(other), "不應影響其他範例");
 });
+test("registered flow-rated devices check all nominal sides without any example metadata",()=>{
+  let checked=0;
+  for (const [type,fields] of Object.entries(CircuitEngine.editableParameters)) {
+    for (const {field} of fields.filter(f=>/^m(1|2|Chi|Con)?_flow_nominal$/.test(f.field))) {
+      const data={components:[{id:"custom",type,[field]:0}],wires:[],stopTime:30};
+      assert(CircuitEngine.checkModel(data).some(i=>i.id==="custom" && i.detail.includes(field) &&
+        i.title.includes("額定流量")),type+"."+field);
+      checked++;
+    }
+  }
+  assert(checked>=20,"設備側別覆蓋不足");
+});
+test("custom equipment ratings use resolved defaults, units, circuit membership and actual component IDs",()=>{
+  const source={id:"myHeat",type:"heater",Q_flow_nominal:"size",m_flow_nominal:"rate"};
+  const load={id:"myRad",type:"radiator"};
+  const data={stopTime:20,parameters:{size:"1[kW]",rate:"0.1[kg/s]"},
+    components:[{type:"waterMedium",id:"water"},source,load],wires:[]};
+  const warnings=()=>CircuitEngine.checkModel(data).filter(i=>i.level==="warning");
+  assert(!warnings().length,"共用水介質不應跨迴路比較容量");
+  data.wires.push({from:{id:source.id,port:"pin1"},to:{id:load.id,port:"pin0"}});
+  assert(warnings().some(i=>i.id===source.id && i.detail.includes("myRad") && i.detail.includes("3 kW")),"未比較自建供暖迴路");
+  data.parameters.size="3[kW]";
+  assert(!warnings().length,"相等容量不應警告");
+  load.T_b_nominal=333.15;
+  assert(warnings().some(i=>i.id===load.id && i.title.includes("溫差")),"未偵測散熱器零溫差");
+  data.parameters.rate="0.001[kg/s]";
+  assert(warnings().some(i=>i.id===source.id && i.title.includes("溫差偏大")),"未偵測過小流量");
+  data.parameters.size="3[kg/s]";
+  assert(warnings().some(i=>i.detail.includes("核對參數單位")),"未檢查熱量單位");
+});
+test("ratings separate exchanger sides and skip branch comparisons",()=>{
+  const pump={type:"waterPump",id:"pump",m_flow_nominal:2};
+  const hx={type:"economizer",id:"ex",m1_flow_nominal:1,m2_flow_nominal:2};
+  const wire={from:{id:"pump",port:"pin1"},to:{id:"ex",port:"pin2"}};
+  const data={components:[pump,hx,{id:"water",type:"waterMedium"}],wires:[wire],stopTime:30};
+  const mismatch=()=>CircuitEngine.checkModel(data).some(i=>i.title.includes("相差超過"));
+  assert(!mismatch(),"不應跨側比較");
+  wire.to.port="pin0";
+  assert(mismatch(),"未檢查第一側");
+  data.wires.push({from:wire.from,to:{id:"ex",port:"pin2"}});
+  assert(!mismatch(),"分支不可逐一比較");
+});
+test("ratings flag invalid design inputs on edited examples without changing the model",()=>{
+  for (const [key,type,field,value,title] of [
+    ["SpaceCooling.System3","coolingCoil","waterFlow",0.01,"水側溫升"],
+    ["Boiler.System7","boiler","Q_flow_nominal",500,"額定容量"],
+    ["CDL.System5","waterProbe","m_flow_nominal",0,"額定流量"],
+    ["SimpleHouse.SimpleHouse6","pressureFan","m_flow_nominal",1,"相差超過"],
+    ["ChillerPlant.DataCenter.ContinuousTimeControl","towerData","TCooOut_nominal",280,"逼近溫差"],
+    ["ChillerPlant.DataCenter.DiscreteTimeControl","towerData","Q_flow_nominal",-500000,"額定容量"],
+    ["ChillerPlant.Guideline36.ClosedLoop","g36Plant","dTChi",0,"冰水溫差"]
+  ]) {
+    const model=CircuitEngine.createTutorial(key);
+    model.components.find(p=>p.type===type)[field]=value;
+    const snapshot=JSON.stringify(model), issues=CircuitEngine.checkModel(model);
+    assert(issues.some(i=>i.level==="warning" && i.title.includes(title)),key+" "+JSON.stringify(issues));
+    assert(snapshot===JSON.stringify(model),"不應改寫設計值");
+  }
+});
 test("preflight distinguishes competing temperatures from conflicting signal outputs",()=>{
   const data={stopTime:10,components:["a","b"].map(id=>({id,type:"fixedTemperature",value:290})),
     wires:[{from:{id:"a",port:"p"},to:{id:"b",port:"p"}}]};
@@ -96,6 +155,9 @@ test("editable data center preserves both loops, energy meters and controller", 
     assert(code.includes(token),token);
   data.parameters.QRoo_flow="450[kW]";
   const results = CircuitEngine.parameterResults(data);
+  assert(results.get("towerHeatFlow").number===-900000 && results.get("towerHeatFlow").unit==="W" &&
+    results.get("coilUA").number===450000/(1005*15)*1006*5 && results.get("coilUA").unit==="W/K",
+    "冷卻塔與乾盤管參數應保留物理單位並隨機房負載更新");
   for (const [name,value] of [["mAir_flow_nominal",450000/(1005*15)],["mCHW_flow_nominal",900000/(4200*20)],["mCW_flow_nominal",900000/(4200*6)]]) {
     const row = results.get(name);
     assert(row.unit==="kg/s" && row.number===value,name+" 未隨機房熱負載更新");
