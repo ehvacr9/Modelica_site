@@ -1353,7 +1353,7 @@ function attachParameterPicker(input, item, field) {
 
 // Display conversions only. Model literals, expressions and defaults stay in native units.
 const propertyUnits = new WeakMap();
-function engineeringUnits(item, key, unit, flowMedium) {
+function engineeringUnits(item, key, unit) {
   const choices = [{name:unit,scale:1,offset:0}];
   const add = (name,scale,offset=0,note="") => choices.push({name,scale,offset,note});
   if (unit==="K") {
@@ -1363,7 +1363,7 @@ function engineeringUnits(item, key, unit, flowMedium) {
     add("kg/h",1/3600);
     const fields = CircuitEngine.mediumFields[item.type];
     const side = key==="m2_flow_nominal" || (item.type==="coolingCoil" && key==="value") ? 1 : 0;
-    const medium = flowMedium ?? fields?.[side]?.type;
+    const medium = fields?.[side]?.type;
     if (medium) {
       const density = medium==="medium" ? 1.2 : 1000;
       const note = "依參考密度 "+density+" kg/m³ 換算，未校正溫壓。";
