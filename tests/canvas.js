@@ -1734,6 +1734,10 @@ document.getElementById("app").addEventListener("load", async event => {
     const menu = $("simulation-settings-menu");
     const toggle = $("simulation-settings-toggle");
     const panel = $("simulation-settings-panel");
+    const timeBox=toggle.getBoundingClientRect(), runBox=$("simulate").getBoundingClientRect();
+    assert(toggle.scrollWidth<=toggle.clientWidth && toggle.scrollHeight<=toggle.clientHeight &&
+      timeBox.right<=runBox.left && Math.abs(timeBox.top-runBox.top)<2,
+      "模擬時間按鈕應完整顯示，與執行模擬並排且不重疊");
     assert(menu && !menu.open && $("duration-label").textContent==="3 小時" && $("stop-time").value === "10800" &&
       $("stop-time").closest("#simulation-settings-panel") === panel &&
       !doc.querySelector("#model-settings .simulation-settings"),
