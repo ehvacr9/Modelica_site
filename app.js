@@ -126,13 +126,14 @@ function invalidate(field=null) {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  workspaceValues = [];
   updateAutoSpeedLabel();
   restorePlots();
   $("plot").onpointermove=null;
   if ($("axis-picker").open) $("axis-picker").close();
   $("solver-diagnostics").hidden = true;
   $("solver-messages").textContent = "";
-  $("result-notes").textContent = "數值為模擬結束值。";
+  $("result-notes").textContent = "數值隨重播進度更新。";
   currentPlot.progress = null;
   currentPlot.y = new Set();
   syncAxes();
@@ -3101,16 +3102,8 @@ function drawPlot(result, times, horizontal) {
   };
   currentPlot.progress = () => {
     hover.hidden=true;
-    let low = 0, high = times.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (times[mid] <= replayTime) low = mid + 1;
-      else high = mid;
-    }
+    const {low,last,ratio,atCursor}=replayCursor(times);
     shown=low;
-    const last = Math.max(0, low - 1);
-    const ratio = low < times.length ? (replayTime - times[last]) / (times[low] - times[last]) : 0;
-    const atCursor=(values,step)=>ratio && !step ? values[last]+ratio*(values[low]-values[last]) : values[last];
     const cx=scatter ? xs[last] : atCursor(xs,horizontal.step);
     for (const curve of curves) {
       const {line,marker,ys,points,mask,status}=curve;
@@ -3286,8 +3279,41 @@ function pauseReplay() {
   updateReplayControls();
 }
 
+// Use the last sample at an event timestamp, just like the plotted marker.
+function replayCursor(times) {
+  let low = 0, high = times.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (times[mid] <= replayTime) low = mid + 1;
+    else high = mid;
+  }
+  const last = Math.max(0, low - 1);
+  const ratio = low < times.length ? (replayTime - times[last]) / (times[low] - times[last]) : 0;
+  const atCursor=(values,step)=>ratio && !step ? values[last]+ratio*(values[low]-values[last]) : values[last];
+  return {low,last,ratio,atCursor};
+}
+
+let workspaceValues = [];
+function updateWorkspaceValues() {
+  const {columns,timeIndex}=simulationResult;
+  const {low,last,ratio,atCursor}=replayCursor(columns[timeIndex]);
+  for (const entry of workspaceValues) {
+    const {cell,values,step,stop}=entry;
+    const stopped=!!stop && (stop.mask[last] || (ratio>0 && stop.mask[low]));
+    const value=stopped ? null : atCursor(values,step);
+    if (entry.value===value) continue;
+    entry.value=value;
+    const text=stopped ? "停流" : String(Number(value.toPrecision(7)));
+    if (cell.textContent!==text) cell.textContent=text;
+    cell.classList.toggle("stopped",!!stopped);
+    cell.title=stopped ? stop.rate+" 接近零，無有效讀值" : String(value);
+  }
+}
+
 function redrawReplay() {
+  updateWorkspaceValues();
   updateReplayControls();
+  if (replayFrame===null && variableSort?.field==="value") sortWorkspace();
   for (const plot of plots) plot.progress?.();
 }
 
@@ -3314,7 +3340,10 @@ $("replay-play").addEventListener("click", () => {
   replayFrame = requestAnimationFrame(tick);
   redrawReplay();
 });
-$("replay-pause").addEventListener("click", pauseReplay);
+$("replay-pause").addEventListener("click", () => {
+  pauseReplay();
+  if (variableSort?.field==="value") sortWorkspace();
+});
 $("replay-progress").addEventListener("input", event => {
   if (!simulationResult) return;
   const times = simulationResult.columns[simulationResult.timeIndex];
@@ -3333,7 +3362,7 @@ function showResults(raw, saved = null) {
   $("alias-help").hidden = !/alias (?:set|variables)|aliasConflicts/i.test(raw.diagnostics || "");
   $("solver-diagnostics").open = saved?.diagnostics ?? false;
   $("solver-diagnostics").hidden = !raw.diagnostics;
-  $("result-notes").textContent = "顯示結束值。" +
+  $("result-notes").textContent = "數值隨重播進度更新。" +
     (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
     (result.sources.size ? "標記可查看欄位來源。" : "");
   if (model.tutorial==="ChillerPlant.Guideline36.ClosedLoop") $("result-notes").textContent += plantDemandNote(raw);
@@ -3344,7 +3373,8 @@ function showResults(raw, saved = null) {
   const categories = new Set();
   filter.disabled = false;
   $("workspace-table-wrap").scrollTop = 0;
-  replayTime = result.columns[result.timeIndex].at(-1);
+  workspaceValues = [];
+  replayTime = saved?.time ?? result.columns[result.timeIndex].at(-1);
   updateReplayControls();
   const body = $("workspace-variables");
   body.replaceChildren();
@@ -3387,15 +3417,8 @@ function showResults(raw, saved = null) {
       controls.append(tag);
     }
     nameCell.append(controls);
-    const value = result.columns[index].at(-1);
-    valueCell.textContent = Number(value.toPrecision(7)).toString();
-    valueCell.title = String(value);
     const stop = result.stopped.get(index);
-    if (stop?.mask.at(-1)) {
-      valueCell.className = "stopped";
-      valueCell.textContent = "停流";
-      valueCell.title = stop.rate + " 接近零，原始溫度 " + value + " K";
-    }
+    workspaceValues[index]={cell:valueCell,values:result.columns[index],step:result.steps?.has(name),stop};
     const unitCell = document.createElement("td");
     const extraUnit = result.units.get(name);
     const metadata = variableQuantity(name) || (extraUnit ? {unit:extraUnit,
@@ -3425,10 +3448,10 @@ function showResults(raw, saved = null) {
   }
   filter.replaceChildren(new Option("全部變數",""), ...[...categories].sort().map(label => new Option(label,label)));
   if (categories.has(category)) filter.value = category;
+  updateWorkspaceValues();
   sortWorkspace();
   if (saved) {
     filterWorkspace();
-    replayTime = saved.time ?? replayTime;
     const selected=currentPlot;
     for (const plot of plots) {
       if (plot===selected) continue;
@@ -3467,9 +3490,10 @@ function sortWorkspace() {
   rows.sort((a, b) => {
     const ai = Number(a.dataset.variableRow), bi = Number(b.dataset.variableRow);
     const av = field === "name" ? simulationResult.names[ai] :
-      field === "unit" ? a.cells[2].textContent : simulationResult.columns[ai].at(-1);
+      field === "unit" ? a.cells[2].textContent : workspaceValues[ai].value;
     const bv = field === "name" ? simulationResult.names[bi] :
-      field === "unit" ? b.cells[2].textContent : simulationResult.columns[bi].at(-1);
+      field === "unit" ? b.cells[2].textContent : workspaceValues[bi].value;
+    if (field==="value" && (av===null || bv===null) && av!==bv) return av===null ? 1 : -1;
     if (field === "unit" && (av === "—" || bv === "—") && av !== bv) return av === "—" ? 1 : -1;
     const comparison = field === "value" ? av - bv : collator.compare(av, bv);
     return comparison * direction || ai - bi;

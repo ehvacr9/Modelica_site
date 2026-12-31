@@ -43,7 +43,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(!$("model-settings").hidden && $("result-sidebar").hidden, "建模設定或側欄未恢復");
     app.loadSystem1();
   });
-  test("playing, speed, pause and seeking preserve final values", () => {
+  test("workspace values follow playback and seeking", () => {
     app.showResults({names: ["time", "vol.T", "x", "preHea.port.Q_flow", "der(vol.T)",
       "theCon.Q_flow", "theCon.G", "theCon.dT", "vol.heatPort.T"], timeIndex: 0,
       columns: [[0, 0.5, 0.5, 1], [0, 1, 2, 4], [1, 2, 3, 5], [0, 1, 2, 3],
@@ -52,11 +52,13 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("replay-progress").value === "10000", "初始應顯示完整曲線");
     assert(!$("plot-y-title"), "繪圖區不應顯示 Y 軸單位標題");
     assert([...$("plot-y-ticks").children].map(tick => tick.textContent).join(",") === "4,3,2,1,0", "縱軸刻度錯誤");
-    const finalValues = $("workspace-variables").textContent;
+    const value=i=>doc.querySelector('[data-variable-row="'+i+'"]').cells[1].textContent;
+    assert(value(1)==="4","初始應顯示結束值");
     $("replay-speed").value = "0.5";
     $("replay-play").click();
     assert($("replay-progress").value === "0", "播放應從頭開始");
     frame(1000); frame(1500);
+    assert(value(0)==="0.25" && value(1)==="0.5" && value(2)==="1.5","播放中未同步內插");
     assert($("replay-progress").value === "2500", "播放速度錯誤");
     assert($("plot").querySelector("polyline").getAttribute("points").split(" ").length === 2, "曲線應內插至目前時間");
     $("replay-pause").click();
@@ -70,7 +72,13 @@ document.getElementById("app").addEventListener("load", async event => {
     doc.querySelector('[data-index="2"]').click();
     assert($("plot").querySelectorAll("polyline").length === 1 &&
       !$("plot-label").textContent.includes("x"), "再次點選未移除曲線");
-    assert($("workspace-variables").textContent === finalValues, "工作區最終值不應變動");
+    assert(value(1)==="2" && value(2)==="3","同時間取事件後讀值");
+    input("replay-progress","7500");
+    assert(value(1)==="3","拖曳未更新");
+    input("replay-progress","0");
+    assert(value(1)==="0","倒退未更新");
+    input("replay-progress","10000");
+    assert(value(1)==="4","結束值錯誤");
   });
   test("curve checkboxes, select-all and custom colors stay synchronized across toggles and replay", () => {
     app.showResults({names:["time","vol.T","theCon.Q_flow"],timeIndex:0,
@@ -470,6 +478,14 @@ document.getElementById("app").addEventListener("load", async event => {
     app.showResults(raw);
     const row = i => doc.querySelector('[data-variable-row="' + i + '"]');
     assert(row(1).cells[1].textContent === "停流" && row(3).cells[1].textContent === "288", "雙流路誤判");
+    input("replay-progress","6250");
+    assert(row(1).cells[1].textContent==="302.5" && !row(1).cells[1].classList.contains("stopped"),"停流後未恢復溫度");
+    const sheet=app.saveSheet();
+    input("replay-progress","2500");
+    assert(row(1).cells[1].textContent==="停流","停流時間錯誤");
+    app.restoreSheet(sheet);
+    assert(row(1).cells[1].textContent==="302.5","Case 切換未還原進度讀值");
+    input("replay-progress","10000");
     $("result-filter").value = "含停流區段";
     $("result-filter").dispatchEvent(new app.Event("change"));
     assert(!row(1).hidden && row(3).hidden, "停流篩選未套用");
