@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-49">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-50">
 </head>
 <body>
   <header class="topbar">
@@ -87,9 +87,28 @@
         </div>
       </section>
       <section id="plotting" class="plotting-panel" role="tabpanel" aria-labelledby="tab-plotting" hidden>
-        <div class="panel-heading"><div><div class="eyebrow">模擬結果</div><h2>繪圖區</h2></div></div>
-        <div id="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>從右側變數工作區點選名稱以顯示曲線，再次點選可隱藏。</p></div>
-        <div id="plot-area" hidden><div id="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><output id="plot-hover" class="muted" hidden></output><div class="plot-chart"><div id="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg id="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div id="plot-range"></div></div></div></div>
+        <div class="plot-heading">
+          <h2>繪圖區</h2>
+          <select id="plot-style" aria-label="圖表類型" disabled><option value="line">折線圖</option><option value="scatter">散點圖</option></select>
+          <button id="plot-time" class="button subtle" disabled>回到時間軸</button>
+        </div>
+        <div class="plot-axes">
+          <button id="plot-x" aria-haspopup="dialog" disabled><b>X 軸</b><span>時間 (s)</span></button>
+          <button id="plot-swap" class="button subtle" aria-label="交換 X 軸與 Y 軸" title="交換 X 軸與 Y 軸" disabled>⇄</button>
+          <button id="plot-y" aria-haspopup="dialog" disabled><b>Y 軸</b><span>選擇變數</span></button>
+        </div>
+        <dialog id="axis-picker" aria-labelledby="axis-heading">
+          <h2 id="axis-heading">選擇變數</h2>
+          <input id="axis-search" type="search" placeholder="搜尋變數、元件或單位" aria-label="搜尋座標軸變數" autocomplete="off">
+          <div id="axis-options"></div>
+          <footer>
+            <button id="axis-clear" class="button subtle">清除選取</button>
+            <button id="axis-cancel" class="button subtle">取消</button>
+            <button id="axis-apply" class="button primary">套用</button>
+          </footer>
+        </dialog>
+        <div id="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>模擬完成後，可自訂 X、Y 軸，或從右側勾選 Y 軸變數。</p></div>
+        <div id="plot-area" hidden><div id="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><div class="plot-chart"><div id="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg id="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div id="plot-range"></div><div id="plot-x-caption"></div></div></div><output id="plot-hover" class="muted" hidden></output></div>
       </section>
     </section>
     <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
@@ -279,6 +298,6 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./app.js?v=20261231-49"></script>
+  <script src="./app.js?v=20261231-50"></script>
 </body>
 </html>

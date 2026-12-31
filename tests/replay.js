@@ -497,6 +497,79 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(doc.querySelector('[data-variable-row="3"]').cells[1].textContent === "278", "缺流率不得自行補值");
   });
 
+  function chooseAxis(axis,...indices) {
+    $("plot-"+axis).click();
+    assert($("axis-picker").open,"未開啟變數選擇");
+    if (axis==="y") $("axis-clear").click();
+    for (const index of indices) {
+      input("axis-search",app.eval("simulationResult.names["+index+"]"));
+      $("axis-options").querySelector('input[value="'+index+'"]').click();
+    }
+    $("axis-apply").click();
+  }
+
+  test("XY plots preserve simulation order, events, selections and Case state",()=>{
+    app.loadSystem1();
+    app.showResults({names:["time","vol.T","load","constant","u","v","w","second"],timeIndex:0,
+      columns:[[0,1,1,2],[0,1,2,4],[0,2,1,0],[7,7,7,7],[1,1,1,1],[3,3,3,3],[2,2,2,2],[0,1,3,4]]});
+    $("tab-plotting").click();
+    chooseAxis("x",2);
+    chooseAxis("y",1);
+    const points=()=>$("plot").querySelector("polyline").getAttribute("points").split(" ");
+    assert(points().map(p=>p.split(",")[0]).join()==="5,595,300,5","不可依 X 值排序");
+    input("replay-progress","2500");
+    assert(points().at(-1)==="300,158.75","需依時間同步內插兩軸");
+    input("replay-progress","5000");
+    assert($("plot").querySelector("circle").getAttribute("cx")==="300","重複事件應取最後狀態");
+    $("plot-swap").click();
+    assert(app.eval("plotX===1 && selectedVariables.has(2)"),"座標交換失敗");
+    $("plot-swap").click();
+    chooseAxis("y",1,7);
+    const colors=[...$("plot").querySelectorAll("polyline")].map(p=>p.getAttribute("stroke"));
+    assert($("plot-swap").disabled && new Set(colors).size===2,"多曲線應使用不同預設顏色");
+    $("plot-style").value="scatter";
+    $("plot-style").dispatchEvent(new app.Event("change"));
+    const dots=$("plot").querySelector("path").getAttribute("d");
+    assert((dots.match(/M/g)||[]).length===3 && !dots.includes("L"),"散點圖不應連線或提前顯示");
+    $("raw-results").click();
+    assert(app.eval("plotX===2 && selectedVariables.size===2"),"原始值切換遺失座標");
+    const saved=app.saveSheet();
+    app.clearResults();
+    assert($("plot-x").disabled && $("plot-y").disabled,"清除結果未重設軸");
+    app.restoreSheet(saved);
+    assert(app.eval("plotX===2 && selectedVariables.size===2") && $("plot-style").value==="scatter","Case 未還原座標");
+    chooseAxis("x",3);
+    assert($("plot").querySelector("circle").getAttribute("cx")==="300","固定 X 應置中");
+    $("plot-time").click();
+    assert(app.eval("plotX===simulationResult.timeIndex") && $("plot-time").disabled,"時間軸還原失敗");
+    app.loadSystem1();
+  });
+
+  test("mover axes use the flow, pressure or speed command unit",()=>{
+    app.installModel(app.eval('CircuitEngine.createTutorial("Movers.StaticReset")'));
+    assert(app.variableQuantity("fan1.motSpe.y")?.unit==="1","轉速比單位錯誤");
+    app.installModel(app.eval('CircuitEngine.createTutorial("VAVCO2.VAVSystemCTControl")'));
+    assert(app.variableQuantity("fan32.motSpe.y")?.unit==="Pa","風壓單位錯誤");
+    app.loadSystem2();
+    assert(app.variableQuantity("fan.motSpe.y")?.unit==="kg/s","質量流率單位錯誤");
+  });
+
+  test("stopped X samples leave breaks and do not distort Y statistics",()=>{
+    app.loadSystem2();
+    app.showResults({names:["time","cooCoi.sta_a1.T","cooCoi.m1_flow","heat"],
+      timeIndex:0,columns:[[0,1,2],[298,200,300],[1,0,1],[1,9999,3]]});
+    $("tab-plotting").click();
+    chooseAxis("x",1);
+    chooseAxis("y",3);
+    const path=$("plot").querySelector("path").getAttribute("d");
+    assert((path.match(/M/g)||[]).length===2 && $("plot-label").textContent.includes("樣本平均 2.000"),"X 停流應斷線且排除 Y 樣本");
+    $("plot-y").click();
+    $("axis-clear").click();
+    $("axis-cancel").click();
+    assert(app.eval("selectedVariables.has(3)"),"取消後選取應保持不變");
+    app.loadSystem1();
+  });
+
   test("recover verified fixed pump loop, drop it on edits and never overwrite real data", () => {
     const engine = app.eval("CircuitEngine"), view = app.eval("ResultView");
     const m = engine.createTutorial("SimpleHouse.SimpleHouse4");

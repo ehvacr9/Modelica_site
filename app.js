@@ -82,6 +82,7 @@ let selectedVariables = new Set();
 let variableSort = null;
 const curvePalette = ["#607bf3", "#e36a4a", "#27977c", "#a05cc5", "#c48a22", "#397da8"];
 const variableColors = new Map();
+let customColors = new Set();
 let replayTime = 0;
 let replayFrame = null;
 let replayLastFrame = null;
@@ -128,6 +129,11 @@ function invalidate(field=null) {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  plotX=null;
+  customColors.clear();
+  $("plot").onpointermove=null;
+  $("plot-style").value="line";
+  if ($("axis-picker").open) $("axis-picker").close();
   $("check-loads").disabled=true;
   $("check-loads").onclick=null;
   $("check-loads").textContent="負載與備援分析";
@@ -138,6 +144,7 @@ function clearResults() {
   $("result-notes").textContent = "數值為模擬結束值。";
   updateCurveProgress = null;
   selectedVariables = new Set();
+  syncAxes();
   variableColors.clear();
   $("select-all-variables").checked = false;
   $("select-all-variables").indeterminate = false;
@@ -2633,7 +2640,7 @@ const resultFields = [
   ["風機轉速比","1","yFan_actual yFan uFan"], ["盤管控制訊號","1","yCooCoi yHeaCoi uCoo uHea"],
   ["室內熱得密度","W/m²","qGai_flow[1] qGai_flow[2] qGai_flow[3]"],
   ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine p_rel dPRoo"],
-  ["質量流率","kg/s","m_flow m_flow_in m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
+  ["質量流率","kg/s","m_flow m_flow_in m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow"],
   ["體積流率","m³/s","VMachine_flow"], ["功率","W","P PFan"],
   ["熱傳率","W","Q_flow QFue_flow QWat_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
   ["熱容量流率","W/K","C1_flow C2_flow CMin_flow"], ["比焓","J/kg","h_outflow"],
@@ -2699,7 +2706,14 @@ function variableQuantity(name) {
   })[component.type];
   const xmlUnit = meterUnit || resultUnits.get(component.type + "." + parts.slice(1).join("."));
   const unit = xmlUnit?.replace("m3", "m³").replace("m2", "m²");
-  const metadata = (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
+  // The mover's ramp output inherits the control signal's physical quantity.
+  const mover = field==="motSpe.y" && definitions[component.type]?.modelicaClass.split(".").at(-1);
+  const moverSignal = mover && ({
+    SpeedControlled_y:{quantity:"轉速比",unit:"1"},
+    FlowControlled_dp:resultMetadata.get("dp"),
+    FlowControlled_m_flow:resultMetadata.get("m_flow")
+  })[mover];
+  const metadata = moverSignal || (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
     (component.type==="g36Plant" && plantReadings.get(field)) ||
     resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
   if (!metadata) return null;
@@ -2709,35 +2723,157 @@ function variableQuantity(name) {
 }
 
 let updateCurveProgress = null;
-function drawPlot(result, times) {
+let plotX = null;
+function axisLabel(index) {
+  const name = simulationResult.names[index];
+  if (index === simulationResult.timeIndex) return "時間 (s)";
+  const unit = variableQuantity(name)?.unit || simulationResult.units.get(name);
+  return unit ? name+" ("+unit+")" : name;
+}
+
+function syncAxes() {
+  const ready = !!simulationResult;
+  const y = [...selectedVariables];
+  const yLabel = y.length ? axisLabel(y[0])+(y.length>1 ? " 等 "+y.length+" 項" : "") : "選擇變數";
+  for (const [id,label] of [["plot-x",ready ? axisLabel(plotX) : "時間 (s)"],["plot-y",yLabel]]) {
+    $(id).disabled = !ready;
+    $(id).querySelector("span").textContent = label;
+    $(id).title = label;
+  }
+  $("plot-style").disabled = !ready;
+  $("plot-time").disabled = !ready || plotX===simulationResult.timeIndex;
+  $("plot-swap").disabled = !ready || y.length!==1 || plotX===y[0];
+  $("plot-swap").title = y.length===1 ? "交換 X 軸與 Y 軸" : "選取一個 Y 軸變數即可交換";
+}
+
+function openAxisPicker(axis) {
+  pauseReplay();
+  const dialog=$("axis-picker"), list=$("axis-options"), search=$("axis-search");
+  const multiple=axis==="Y";
+  const draft=new Set(multiple ? selectedVariables : [plotX]);
+  const rows=[...$("workspace-variables").rows];
+  $("axis-heading").textContent="選擇 "+axis+" 軸變數"+(multiple ? "（可複選）" : "");
+  $("axis-clear").hidden=!multiple;
+  search.value="";
+  function renderOptions() {
+    const words=search.value.trim().toLowerCase().split(/\s+/);
+    const matches=rows.filter(row=>words.every(w=>row.dataset.search.includes(w)));
+    const selected=row=>draft.has(Number(row.dataset.variableRow));
+    if (draft.size) matches.sort((a,b)=>Number(selected(b))-Number(selected(a)));
+    list.replaceChildren();
+    list.scrollTop=0;
+    if (!matches.length) list.textContent="找不到符合的變數";
+    let start=0;
+    function more() {
+      const end=Math.min(matches.length,start+120);
+      for (;start<end;start++) {
+        const index=Number(matches[start].dataset.variableRow);
+        const label=document.createElement("label"), input=document.createElement("input");
+        input.type=multiple ? "checkbox" : "radio";
+        input.name="axis-choice";
+        input.value=index;
+        input.checked=draft.has(index);
+        input.onchange=()=>{
+          if (!multiple) draft.clear();
+          if (input.checked) draft.add(index);
+          else draft.delete(index);
+          count();
+        };
+        label.append(input,axisLabel(index));
+        list.append(label);
+      }
+      if (start<matches.length) {
+        const button=document.createElement("button");
+        button.className="button subtle";
+        button.textContent="顯示更多（剩餘 "+(matches.length-start)+"）";
+        button.onclick=()=>{button.remove();more();};
+        list.append(button);
+      }
+    }
+    more();
+  }
+  function count() {
+    $("axis-apply").textContent=multiple ? "套用 ("+draft.size+")" : "套用";
+  }
+  count();
+  renderOptions();
+  search.oninput=renderOptions;
+  $("axis-clear").onclick=()=>{draft.clear();count();renderOptions();};
+  $("axis-cancel").onclick=()=>dialog.close();
+  $("axis-apply").onclick=()=>{
+    if (multiple) selectedVariables=draft;
+    else plotX=[...draft][0];
+    dialog.close();
+    syncVariableSelection();
+    drawSelectedVariables();
+  };
+  dialog.onclose=()=>{
+    if (dialog.open) return;
+    list.replaceChildren();
+    search.oninput=$("axis-clear").onclick=$("axis-apply").onclick=$("axis-cancel").onclick=null;
+  };
+  dialog.showModal();
+  search.focus();
+}
+$("axis-picker").addEventListener("keydown",event=>event.stopPropagation());
+$("plot-x").onclick=()=>openAxisPicker("X");
+$("plot-y").onclick=()=>openAxisPicker("Y");
+$("plot-swap").onclick=()=>{
+  const y=[...selectedVariables][0];
+  selectedVariables=new Set([plotX]);
+  plotX=y;
+  syncVariableSelection();
+  drawSelectedVariables();
+};
+$("plot-time").onclick=()=>{
+  plotX=simulationResult.timeIndex;
+  drawSelectedVariables();
+};
+$("plot-style").onchange=drawSelectedVariables;
+
+// Both coordinates use the same output row, including repeated event times.
+// Playback always advances in simulation time, even when X reverses direction.
+function sampleStats(values, mask) {
+  let min=Infinity, max=-Infinity, total=0, count=0;
+  for (let i=0;i<values.length;i++) {
+    if (mask?.[i]) continue;
+    const value=values[i];
+    min=Math.min(min,value);
+    max=Math.max(max,value);
+    total+=value;
+    count++;
+  }
+  return {min,max,mean:total/count};
+}
+
+function axisTicks(values) {
+  for (let precision=5; precision<=17; precision++) {
+    const labels=values.map(value=>Number(value.toPrecision(precision)).toString());
+    if (new Set(labels).size===values.length || precision===17) return labels;
+  }
+}
+
+function drawPlot(result, times, horizontal) {
   const svg = $("plot");
   svg.replaceChildren();
-  const minT = times[0], maxT = times.at(-1);
+  const isTime=plotX===simulationResult.timeIndex;
+  const scatter=$("plot-style").value==="scatter";
   const hover = $("plot-hover");
   hover.hidden = true;
   svg.onpointerleave = () => { hover.hidden = true; };
-  svg.onpointermove = event => {
-    const rect = svg.getBoundingClientRect();
-    const t = minT + ((event.clientX - rect.left) * 600 / rect.width - 5) / 590 * spanT;
-    const next = times.findIndex(time => time > t);
-    const i = next < 0 ? times.length-1 : next-1;
-    const stopped = result.filter(s => s.mask && (s.mask[i] || (t > times[i] && s.mask[next])));
-    hover.hidden = t < minT || t > replayTime || !stopped.length;
-    if (!hover.hidden) hover.textContent = stopped.map(s => s.variable).join("、") + " 停流，端口溫度與衍生溫差不具代表性。";
-  };
+  const minX=Number.isFinite(horizontal.min) ? horizontal.min : 0;
+  const maxX=Number.isFinite(horizontal.max) ? horizontal.max : 1;
+  const padX=minX===maxX ? Math.max(Math.abs(minX)*0.05,1) : 0;
+  const left=minX-padX, right=maxX+padX;
   const visible = result.filter(series => Number.isFinite(series.min));
   const minV = visible.length ? Math.min(...visible.map(series => series.min)) : 0;
   const maxV = visible.length ? Math.max(...visible.map(series => series.max)) : 1;
   const padding = minV === maxV ? Math.max(Math.abs(minV) * 0.05, 1) : 0;
   const bottomV = minV - padding, topV = maxV + padding;
-  const spanT = maxT - minT || 1, spanV = topV - bottomV;
+  const spanV = topV - bottomV;
   $("plot-y-ticks").replaceChildren();
   const tickValues = Array.from({length: 5}, (_, i) => topV - i * spanV / 4);
-  let tickLabels;
-  for (let precision = 4; precision <= 17; precision++) {
-    tickLabels = tickValues.map(value => Number(value.toPrecision(precision)).toString());
-    if (new Set(tickLabels).size === tickValues.length) break;
-  }
+  const tickLabels=axisTicks(tickValues);
   for (let i = 0; i <= 4; i++) {
     const y = 10 + i * 42.5;
     const tick = document.createElement("span");
@@ -2750,15 +2886,16 @@ function drawPlot(result, times) {
     line.setAttribute("stroke", "#eef1f6"); svg.append(line);
   }
   $("plot-label").replaceChildren();
-  const x = t => (t - minT) / spanT * 590 + 5;
+  const x = value => (value-left)/(right-left)*590+5;
   const y = v => 180 - (v - bottomV) / spanV * 170;
-  const xs = times.map(x);
+  const xs = Array.from(horizontal.values,x);
   const curves = result.map((series, index) => {
     const color = series.color || curvePalette[index % curvePalette.length];
-    const line = document.createElementNS(svg.namespaceURI, series.mask ? "path" : "polyline");
+    const line = document.createElementNS(svg.namespaceURI, scatter || series.mask ? "path" : "polyline");
     line.setAttribute("fill", "none");
     line.setAttribute("stroke", color);
-    line.setAttribute("stroke-width", "2.5");
+    line.setAttribute("stroke-width", scatter ? "3.5" : "2.5");
+    if (scatter) line.setAttribute("stroke-linecap","round");
     line.setAttribute("vector-effect", "non-scaling-stroke");
     const marker = document.createElementNS(svg.namespaceURI, "circle");
     marker.setAttribute("r", "3");
@@ -2777,55 +2914,94 @@ function drawPlot(result, times) {
       legend.append(status);
     }
     $("plot-label").append(legend);
-    const ys = series.values.map(y);
-    const points = ys.map((v, i) => (series.step && i && ys[i-1] !== v ? xs[i] + "," + ys[i-1] + " " : "") + xs[i] + "," + v);
+    const ys = Array.from(series.values,y);
+    const points = ys.map((v,i)=>{
+      if (series.mask?.[i]) return "";
+      const point=xs[i]+","+v;
+      if (scatter) return "M"+point+"h0";
+      const start = !i || series.mask?.[i-1];
+      let edge="";
+      if (!start && (horizontal.step || series.step)) {
+        const px=horizontal.step ? xs[i-1] : xs[i];
+        const py=series.step ? ys[i-1] : ys[i];
+        if (px!==xs[i-1] || py!==ys[i-1]) edge=px+","+py+" ";
+      }
+      return (series.mask ? start ? "M" : "L" : "")+edge+point;
+    });
     return {line, marker, ys, points, step:series.step, mask:series.mask, status};
   });
-  // All series share a time axis. Keep the last sample at duplicate event times.
+  let shown=0;
+  svg.onpointermove=event=>{
+    const rect=svg.getBoundingClientRect();
+    const px=event.clientX-rect.left, py=event.clientY-rect.top;
+    const sx=rect.width/600, sy=rect.height/190;
+    let closest=24**2, text="";
+    for (const [k,curve] of curves.entries()) {
+      for (let i=shown-1;i>=0;i--) {
+        if (curve.mask?.[i]) continue;
+        const dx=xs[i]*sx-px;
+        if (dx*dx>=closest) continue;
+        const distance=dx*dx+(curve.ys[i]*sy-py)**2;
+        if (distance>=closest) continue;
+        closest=distance;
+        text=horizontal.label+" = "+Number(horizontal.values[i].toPrecision(7))+" · "+
+          result[k].variable+" = "+Number(result[k].values[i].toPrecision(7))+
+          (isTime ? "" : " · t = "+Number(times[i].toPrecision(7))+" s");
+      }
+    }
+    if (isTime) {
+      const t=left+(px/sx-5)/590*(right-left);
+      const next=times.findIndex(time=>time>t);
+      const i=next<0 ? times.length-1 : next-1;
+      const stopped=result.filter(s=>s.mask && (s.mask[i] || (t>times[i] && s.mask[next])));
+      if (t>=times[0] && t<=replayTime && stopped.length) text=stopped.map(s=>s.variable).join("、")+" 停流，端口溫度與衍生溫差不具代表性。";
+    }
+    hover.textContent=text;
+    hover.hidden=!text;
+  };
   updateCurveProgress = () => {
+    hover.hidden=true;
     let low = 0, high = times.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
       if (times[mid] <= replayTime) low = mid + 1;
       else high = mid;
     }
+    shown=low;
     const last = Math.max(0, low - 1);
     const ratio = low < times.length ? (replayTime - times[last]) / (times[low] - times[last]) : 0;
-    const cx = x(replayTime);
+    const atCursor=(values,step)=>ratio && !step ? values[last]+ratio*(values[low]-values[last]) : values[last];
+    const cx=scatter ? xs[last] : atCursor(xs,horizontal.step);
     for (const curve of curves) {
-      const {line, marker, ys, points, mask, status} = curve;
-      if (mask) {
-        // Never interpolate between opposite sides of a stopped interval.
-        if (curve.count !== low) {
-          curve.count = low;
-          curve.prefix = points.slice(0,low).map((point,i) => mask[i] ? "" :
-            (i === 0 || mask[i-1] ? "M" : "L") + point).join(" ");
-        }
-        const stopped = mask[last] || (ratio > 0 && mask[low]);
-        const cy = ratio ? ys[last] + ratio * (ys[low] - ys[last]) : ys[last];
-        line.setAttribute("d",curve.prefix + (stopped || !ratio ? "" : " L" + cx + "," + cy));
-        marker.style.display = stopped ? "none" : "";
-        marker.setAttribute("cx",cx);
-        marker.setAttribute("cy",cy);
-        status.textContent = stopped ? " · 停流" : " · 斷線處為停流";
-        continue;
+      const {line,marker,ys,points,mask,status}=curve;
+      if (curve.count!==low) {
+        curve.count=low;
+        curve.prefix=points.slice(0,low).join(" ");
+        if (scatter) line.setAttribute("d",curve.prefix);
       }
-      if (curve.count !== low) {
-        curve.count = low;
-        curve.prefix = points.slice(0, low).join(" ");
+      const stopped=mask && (mask[last] || (ratio>0 && mask[low]));
+      const cy=scatter ? ys[last] : atCursor(ys,curve.step);
+      if (!scatter) {
+        const extra=stopped || low===times.length || (mask && !ratio) ? "" : (mask ? " L" : " ")+cx+","+cy;
+        line.setAttribute(mask ? "d" : "points",curve.prefix+extra);
       }
-      const cy = ratio && !curve.step ? ys[last] + ratio * (ys[low] - ys[last]) : ys[last];
-      line.setAttribute("points", low < times.length ? curve.prefix + " " + cx + "," + cy : curve.prefix);
-      marker.setAttribute("cx", cx);
-      marker.setAttribute("cy", cy);
+      marker.style.display=stopped ? "none" : "";
+      marker.setAttribute("cx",cx);
+      marker.setAttribute("cy",cy);
+      if (mask) status.textContent=stopped ? " · 停流" : scatter ? " · 已略過停流點" : " · 斷線處為停流";
     }
   };
   updateCurveProgress();
-  svg.setAttribute("aria-label", `${result.map(series => series.variable).join("、")}：隨時間變化圖`);
+  svg.setAttribute("aria-label",result.map(s=>s.variable).join("、")+" 對 "+horizontal.label+(scatter?" 散點圖":" 折線圖"));
   $("plot-range").replaceChildren();
-  for (const text of [`${minT.toPrecision(3)} s`, `時間 (s)`, `${maxT.toPrecision(3)} s`]) {
-    const span = document.createElement("span"); span.textContent = text; $("plot-range").append(span);
+  const horizontalTicks=Array.from({length:5},(_,i)=>left+(right-left)*i/4);
+  const labels=axisTicks(horizontalTicks);
+  for (const text of labels) {
+    const tick=document.createElement("span");
+    tick.textContent=text;
+    $("plot-range").append(tick);
   }
+  $("plot-x-caption").textContent=horizontal.label;
   $("plot-empty").hidden = true; $("plot-area").hidden = false;
 }
 
@@ -2839,8 +3015,24 @@ function showVariable(index, openPlotting = true) {
 }
 
 function syncVariableSelection() {
+  // Related outputs often repeat at the same offset in the palette.
+  // Keep explicit color choices and separate automatic colors where possible.
+  const used=new Set();
+  for (const i of selectedVariables) {
+    if (customColors.has(simulationResult.names[i])) used.add(variableColors.get(i));
+  }
+  for (const i of selectedVariables) {
+    if (customColors.has(simulationResult.names[i])) continue;
+    let color=variableColors.get(i);
+    if (used.has(color)) {
+      color=curvePalette.find(c=>!used.has(c)) || color;
+      variableColors.set(i,color);
+    }
+    used.add(color);
+  }
   document.querySelectorAll(".workspace-variable").forEach(button => {
     const selected = selectedVariables.has(Number(button.dataset.index));
+    if (selected) button.parentElement.querySelector(".workspace-color").value=variableColors.get(Number(button.dataset.index));
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
     button.title = `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
@@ -2890,31 +3082,28 @@ $("select-all-variables").addEventListener("change", event => {
 });
 
 function drawSelectedVariables() {
+  syncAxes();
+  $("plot-hover").hidden=true;
   updateCurveProgress = null;
   if (!simulationResult || selectedVariables.size === 0) {
     $("plot-label").replaceChildren();
     $("plot").replaceChildren();
+    $("plot").onpointermove=null;
     $("plot-empty").hidden = false;
     $("plot-area").hidden = true;
     return;
   }
-  const times = simulationResult.columns[simulationResult.timeIndex];
+  const {columns,names,timeIndex,steps,stopped}=simulationResult;
+  const xMask=stopped.get(plotX)?.mask;
+  const horizontal={values:columns[plotX],label:axisLabel(plotX),step:steps?.has(names[plotX]),
+    ...sampleStats(columns[plotX],xMask)};
   const series = [...selectedVariables].map(index => {
-    const values = simulationResult.columns[index];
-    const mask = simulationResult.stopped.get(index)?.mask;
-    const active = mask ? values.filter((_,i) => !mask[i]) : values;
-    return {
-      mask,
-      variable: simulationResult.names[index],
-      color: variableColors.get(index),
-      step: simulationResult.steps?.has(simulationResult.names[index]),
-      mean: active.reduce((sum,v) => sum + v,0) / active.length,
-      min: Math.min(...active),
-      max: Math.max(...active),
-      values
-    };
+    const values=columns[index], yMask=stopped.get(index)?.mask;
+    const mask=xMask && yMask ? xMask.map((v,i)=>v || yMask[i]) : xMask || yMask;
+    return {values,mask,variable:axisLabel(index),color:variableColors.get(index),
+      step:steps?.has(names[index]),...sampleStats(values,mask)};
   });
-  drawPlot(series, times);
+  drawPlot(series, columns[timeIndex], horizontal);
 }
 
 function updateReplayControls() {
@@ -2987,6 +3176,13 @@ function showResults(raw, switching = false, saved = null) {
   const colors = switching ? new Map(simulationResult.names.map((name,i) => [name,variableColors.get(i)])) : saved?.colors ?? new Map();
   const result = original ? {...raw, original:raw, sources:new Map(), units:new Map(), stopped:new Map()} :
     ResultView.prepare(raw, model);
+  const xName=switching ? simulationResult.names[plotX] : saved?.plotX;
+  const restoredX=result.names.indexOf(xName);
+  plotX=restoredX>=0 ? restoredX : result.timeIndex;
+  if (!switching) {
+    $("plot-style").value=saved?.plotStyle || "line";
+    customColors=new Set(saved?.customColors);
+  }
   simulationResult = result;
   if (!switching) {
     const checks=CircuitEngine.checkModel(model,raw);
@@ -3042,6 +3238,7 @@ function showResults(raw, switching = false, saved = null) {
     color.setAttribute("aria-label", `設定 ${name} 線條顏色`);
     color.title = `設定 ${name} 線條顏色`;
     const updateColor = () => {
+      customColors.add(name);
       variableColors.set(index, color.value);
       drawSelectedVariables();
     };
@@ -3112,7 +3309,7 @@ function showResults(raw, switching = false, saved = null) {
       .map(name => result.names.indexOf(name)).find(index => index >= 0) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);
-  else syncVariableSelection();
+  else { syncVariableSelection(); drawSelectedVariables(); }
   $("result-state").textContent = "模擬完成";
 }
 
@@ -4221,6 +4418,8 @@ function showModelCheck(issues,dynamic=false) {
         $("check-dialog").close();
         pauseReplay();
         const {names,columns,timeIndex}=simulationResult;
+        plotX=timeIndex;
+        $("plot-style").value="line";
         selectedVariables=new Set(issue.metrics.fields.map(f=>names.indexOf(f)).filter(i=>i>=0));
         replayTime=columns[timeIndex][0]+issue.metrics.at;
         syncVariableSelection();
@@ -4532,6 +4731,7 @@ function saveSheet() {
     failed:$("compiler-status").classList.contains("error"),
     result:simulationResult && {
       raw:simulationResult.original,rawMode:$("raw-results").checked,
+      plotX:simulationResult.names[plotX],plotStyle:$("plot-style").value,customColors:[...customColors],
       selection:[...selectedVariables].map(i=>simulationResult.names[i]),
       colors:new Map(simulationResult.names.map((name,i)=>[name,variableColors.get(i)])),
       time:replayTime,speed:$("replay-speed").value,sort:variableSort,

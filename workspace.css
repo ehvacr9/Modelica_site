@@ -818,3 +818,40 @@ h3 { font-size: 14px; margin: 9px 0; }
 #canvas .port.wire-end { cursor: grab; }
 #canvas .port.snap-target { outline-color: #0c9445; background: #ddfce8; }
 #snap-label { position: fixed; z-index: 105; pointer-events: none; padding: 5px 9px; border-radius: 5px; background: #163b59; color: white; font-size: 12px; max-width: 80vw; overflow-wrap: anywhere; }
+
+/* Result axes and variable picker */
+.plot-heading, .plot-axes, #axis-picker footer { display:flex; gap:8px; align-items:center; }
+.plot-heading { flex-wrap:wrap; }
+.plot-heading h2, #axis-clear { margin:0 auto 0 0; }
+#plot-style { width:auto; font-size:13px; padding:6px 10px; }
+.plot-axes { margin-top:14px; }
+.plot-axes button[aria-haspopup] { flex:1; min-width:0; display:flex; align-items:center; gap:9px; text-align:left; padding:10px; color:#163b5a; background:#f7fbff; border:1px solid #c6d9e9; border-radius:6px; font-size:13px; cursor:pointer; }
+.plot-axes button[aria-haspopup]:enabled:hover { border-color:#0876c9; }
+.plot-axes b { color:#0067b7; white-space:nowrap; }
+.plot-axes span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.plot-axes button[aria-haspopup]::after { content:"▾"; margin-left:auto; }
+#plot-swap { font-size:18px; line-height:1; }
+#axis-picker { width:min(470px,94vw); padding:18px; border:1px solid #c6d9e9; border-radius:10px; background:white; color:#173752; }
+#axis-picker::backdrop { background:#14233944; }
+#axis-search { width:100%; margin:12px 0; }
+#axis-options { height:min(45vh,370px); overflow:auto; margin-bottom:12px; border-block:1px solid #dfe6ef; }
+#axis-options label { display:flex; align-items:center; gap:9px; padding:9px 6px; font-size:13px; overflow-wrap:anywhere; cursor:pointer; }
+#axis-options input { flex:none; width:16px; height:16px; margin:0; }
+#axis-options label:hover, #axis-options label:has(:checked) { background:#eaf4ff; }
+#axis-picker footer { flex-wrap:wrap; }
+#plot-hover { overflow-wrap:anywhere; font-size:12px; color:#244b6d; }
+#plot-area #plot-label { font-size:12px; }
+#plot-area #plot-range { display:grid; grid-template-columns:1fr 2fr 2fr 2fr 1fr; margin:6px 0 0; font-size:11px; text-align:center; color:#526174; }
+#plot-range span { min-width:0; overflow-wrap:anywhere; }
+#plot-range span:first-child { text-align:left; }
+#plot-range span:last-child { text-align:right; }
+#plot-x-caption { text-align:center; margin:8px 0; font-size:13px; color:#274866; overflow-wrap:anywhere; }
+#plot-area .plot-graph { overflow:hidden; }
+.plotting-panel #plot-area #plot, #plot-area #plot-y-ticks { height:clamp(230px,42vh,500px); }
+#plot { cursor:crosshair; }
+#plotting { container-type:inline-size; overflow:auto; }
+@container (max-width: 510px) {
+  .plot-axes { display:grid; grid-template-columns:minmax(0,1fr) auto; }
+  #plot-swap { grid-area:1/2/3/3; }
+  #plot-range span:nth-child(even) { visibility:hidden; }
+}
