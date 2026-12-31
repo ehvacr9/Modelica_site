@@ -1986,6 +1986,49 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally {app.confirm=confirm;app.prompt=prompt;}
   });
 
+  test("Case context actions, independent copies and drag order",()=>{
+    const tabs=()=>[...doc.querySelectorAll('#sheet-tabs [role="tab"]')];
+    const open=tab=>tab.dispatchEvent(new app.MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:40,clientY:app.innerHeight-10}));
+    const confirm=app.confirm, prompt=app.prompt;
+    try {
+      const first=tabs()[0];
+      app.loadSystem1();
+      const original=app.eval("model");
+      app.showResults({names:["time","vol.T"],columns:[[0,10800],[291,295]],timeIndex:0});
+      $("model-parameters").click();
+      const formula=$("parameter-rows").rows[0].querySelectorAll("textarea")[1];
+      formula.value="6*";
+      open(first);
+      assert(!$("case-menu").hidden && $("delete-case").disabled && $("case-menu").getBoundingClientRect().bottom<=app.innerHeight,"選單應留在視窗內並保留最後一個 Case");
+      $("copy-case").click();
+      const second=tabs()[1], copy=app.eval("model");
+      assert(second.textContent===first.textContent+" (2)" && copy!==original && copy.components[0]!==original.components[0] &&
+        app.eval("simulationResult.columns[1][1]===295"),"副本應有獨立元件與原結果");
+      const clone=$("parameter-rows").rows[0].querySelectorAll("textarea")[1];
+      assert(clone!==formula && clone.value==="6*","未複製參數草稿");
+      clone.value="250[m^3]";
+      $("tab-modeling").click();
+      assert(copy.parameters.V==="250[m^3]" && !app.eval("simulationResult"),"修改副本應清除副本的舊結果");
+      app.prompt=()=>"原始模型";
+      open(first); $("rename-case").click();
+      assert(first.textContent==="原始模型" && app.eval("model")===copy,"右鍵應作用於指定分頁");
+      open(first); $("copy-case").click();
+      const third=tabs()[1];
+      assert(third!==second && tabs()[2]===second && app.eval("simulationResult.columns[1][1]===295"),"副本應緊鄰來源");
+      const transfer=new app.DataTransfer();
+      const drag=(target,type,x)=>target.dispatchEvent(new app.DragEvent(type,{dataTransfer:transfer,clientX:x,bubbles:true,cancelable:true}));
+      drag(third,"dragstart",0);
+      const x=second.getBoundingClientRect().right;
+      drag(second,"dragover",x);
+      drag(second,"drop",x);
+      assert(tabs()[2]===third && app.eval("sheets[2]===activeSheet") && !$("sheet-tabs").querySelector(".dragging"),"分頁順序與作用中 Case 不一致");
+      app.confirm=()=>true;
+      open(second); $("delete-case").click();
+      open(third); $("delete-case").click();
+      assert(tabs().length===1 && app.eval("model")===original && formula.value==="6*" && app.eval("simulationResult.columns[1][1]===295"),"原始草稿及結果應保持不變");
+    } finally {app.confirm=confirm;app.prompt=prompt;}
+  });
+
   let failures = 0;
   for (const [name, run] of tests) {
     try { await run(); output.textContent += `PASS ${name}\n`; }

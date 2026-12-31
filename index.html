@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-25">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-26">
 </head>
 <body>
   <header class="topbar">
@@ -129,6 +129,11 @@
       <div id="sheet-tabs" role="tablist" aria-label="Case 分頁"></div>
       <button id="add-sheet" type="button" title="新增 Case" aria-label="新增 Case">＋</button>
     </nav>
+    <div id="case-menu" role="menu" aria-label="Case 操作" hidden>
+      <button role="menuitem" id="rename-case">重新命名</button>
+      <button role="menuitem" id="copy-case">複製</button>
+      <button role="menuitem" id="delete-case">刪除</button>
+    </div>
   </main>
   <dialog id="check-dialog" class="modules-dialog" aria-labelledby="check-title" aria-describedby="check-summary">
     <h2 id="check-title">智慧建模檢查</h2>
@@ -250,6 +255,6 @@
   <script src="./tutorials.js?v=20261231-20"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-24"></script>
+  <script src="./app.js?v=20261231-26"></script>
 </body>
 </html>

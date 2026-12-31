@@ -311,6 +311,22 @@ body {
 .sheet-bar .sheet-close { width: 28px; padding: 0; font-size: 16px; }
 .sheet-bar .sheet-close:hover { color: #a51a1a; background: #ffe6e6; }
 #add-sheet { flex: none; width: 34px; padding: 0; font-size: 21px; line-height: 1; border-radius: 5px; }
+.sheet-item.dragging { opacity: .5; }
+.sheet-item.insert-before { box-shadow: inset 3px 0 #0078d4; }
+.sheet-item.insert-after { box-shadow: inset -3px 0 #0078d4; }
+#case-menu {
+  position: fixed; z-index: 100; width: 148px; padding: 4px;
+  background: white; border: 1px solid #cbd3dc; border-radius: 7px;
+  box-shadow: 0 4px 16px #142b4526;
+}
+#case-menu button {
+  display: block; width: 100%; text-align: left; padding: 8px 12px;
+  border: 0; background: transparent; color: #24364b; cursor: pointer;
+  font: inherit; font-size: 13px; border-radius: 4px;
+}
+#case-menu button:is(:hover,:focus-visible):enabled { background: #eaf4ff; }
+#case-menu #delete-case:enabled { color: #af2929; }
+#case-menu button:disabled { opacity: .45; cursor: default; }
 .topbar {
   height: 58px;
   padding: 0 16px;

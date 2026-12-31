@@ -3933,7 +3933,10 @@ function restoreSheet(saved) {
   $("parameter-rows").replaceChildren();
   if (saved?.draft) {
     for (const [item,fields] of saved.draft.fields) inspectorDraft.set(item,fields);
-    $("parameter-rows").append(...saved.draft.rows);
+    for (const row of saved.draft.rows) {
+      if (Array.isArray(row)) addParameterRow(...row);
+      else $("parameter-rows").append(row);
+    }
   }
   $("canvas-world").querySelectorAll(".node").forEach(node=>node.remove());
   displayOptions.forEach((id,i)=>{
@@ -3978,7 +3981,7 @@ function updateSheetTabs() {
     const current=sheet===activeSheet;
     sheet.item.classList.toggle("current",current);
     sheet.tab.textContent=sheet.name;
-    sheet.tab.title=sheet.name+"（雙擊或按 F2 重新命名）";
+    sheet.tab.title=sheet.name+"（右鍵顯示操作，拖曳排序，雙擊或按 F2 重新命名）";
     sheet.tab.setAttribute("aria-selected",String(current));
     sheet.tab.tabIndex=current?0:-1;
     sheet.close.hidden=sheets.length===1;
@@ -4018,22 +4021,147 @@ function closeSheet(sheet) {
   } else updateSheetTabs();
 }
 
-function addSheet() {
+function copySheet(source) {
+  const state=source===activeSheet?saveSheet():source.saved;
+  const {draft,result}=state;
+  // Clone history and inspector keys together with their corresponding model.
+  // Raw solver output is read-only. Each new run replaces it for that Case.
+  const saved=structuredClone({...state,
+    draft:draft && {...draft,rows:draft.rows.map(row=>[...row.querySelectorAll("textarea")].map(f=>f.value))},
+    result:result && {...result,raw:null}
+  });
+  if (result) saved.result.raw=result.raw;
+  if (exampleLayouts.has(state.model)) exampleLayouts.set(saved.model,exampleLayouts.get(state.model));
+  if (propertyStates.has(state.model)) propertyStates.set(saved.model,structuredClone(propertyStates.get(state.model)));
+  let name, number=2;
+  do {
+    const suffix=" ("+(number++)+")";
+    name=source.name.slice(0,40-suffix.length)+suffix;
+  } while (sheets.some(s=>s.name===name));
+  addSheet(name,saved,sheets.indexOf(source)+1);
+}
+
+const caseMenu=$("case-menu"), sheetStrip=$("sheet-tabs");
+let menuSheet=null, draggedSheet=null;
+function hideCaseMenu() {
+  menuSheet?.tab.setAttribute("aria-expanded","false");
+  menuSheet=null;
+  caseMenu.hidden=true;
+}
+function openCaseMenu(sheet,x,y) {
   if (simulationController) return;
-  let name;
-  do { name="Case "+(++sheetSequence); } while (sheets.some(s=>s.name===name));
+  hideCaseMenu();
+  menuSheet=sheet;
+  sheet.tab.setAttribute("aria-expanded","true");
+  $("delete-case").disabled=sheets.length===1;
+  caseMenu.hidden=false;
+  caseMenu.style.left=Math.max(4,Math.min(x,innerWidth-caseMenu.offsetWidth-8))+"px";
+  caseMenu.style.top=Math.max(4,Math.min(y,innerHeight-caseMenu.offsetHeight-8))+"px";
+  $("rename-case").focus({preventScroll:true});
+}
+for (const [id,action] of [["rename-case",renameSheet],["copy-case",copySheet],["delete-case",closeSheet]]) {
+  $(id).onclick=()=>{
+    const target=menuSheet;
+    hideCaseMenu();
+    if (target) {
+      target.tab.focus({preventScroll:true});
+      action(target);
+    }
+  };
+}
+document.addEventListener("pointerdown",event=>{
+  if (menuSheet && !caseMenu.contains(event.target)) hideCaseMenu();
+},true);
+window.addEventListener("resize",hideCaseMenu);
+window.addEventListener("blur",hideCaseMenu);
+caseMenu.onkeydown=event=>{
+  event.stopPropagation();
+  if (event.key==="Escape" || event.key==="Tab") {
+    const target=menuSheet;
+    hideCaseMenu();
+    target?.tab.focus({preventScroll:true});
+  } else if (event.key==="ArrowDown" || event.key==="ArrowUp") {
+    event.preventDefault();
+    const items=[...caseMenu.querySelectorAll("button:enabled")];
+    items[(items.indexOf(document.activeElement)+(event.key==="ArrowUp"?-1:1)+items.length)%items.length].focus();
+  }
+};
+
+function clearSheetMarker() {
+  for (const {item} of sheets) item.classList.remove("insert-before","insert-after");
+}
+function endSheetDrag() {
+  draggedSheet?.item.classList.remove("dragging");
+  draggedSheet=null;
+  clearSheetMarker();
+}
+function insertionIndex(x) {
+  const index=sheets.findIndex(({item})=>{
+    const rect=item.getBoundingClientRect();
+    return x<rect.left+rect.width/2;
+  });
+  return index<0?sheets.length:index;
+}
+sheetStrip.ondragover=event=>{
+  if (!draggedSheet) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect="move";
+  const rect=sheetStrip.getBoundingClientRect();
+  if (event.clientX<rect.left+24) sheetStrip.scrollLeft-=24;
+  if (event.clientX>rect.right-24) sheetStrip.scrollLeft+=24;
+  const index=insertionIndex(event.clientX);
+  clearSheetMarker();
+  if (index===sheets.length) sheets.at(-1).item.classList.add("insert-after");
+  else sheets[index].item.classList.add("insert-before");
+};
+sheetStrip.ondrop=event=>{
+  if (!draggedSheet) return;
+  event.preventDefault();
+  const sheet=draggedSheet, from=sheets.indexOf(sheet), slot=insertionIndex(event.clientX);
+  const to=slot>from?slot-1:slot;
+  endSheetDrag();
+  if (from===to) return;
+  sheets.splice(from,1);
+  sheets.splice(to,0,sheet);
+  sheetStrip.insertBefore(sheet.item,sheets[to+1]?.item ?? null);
+  updateSheetTabs();
+};
+
+function addSheet(name,saved=null,index=sheets.length) {
+  if (simulationController) return;
+  if (!name) {
+    do { name="Case "+(++sheetSequence); } while (sheets.some(s=>s.name===name));
+  }
   const item=document.createElement("div"), tab=document.createElement("button"), close=document.createElement("button");
-  const sheet={name,item,tab,close};
+  const sheet={name,item,tab,close,saved};
   item.className="sheet-item";
   item.setAttribute("role","presentation");
   tab.type=close.type="button";
   tab.setAttribute("role","tab");
   tab.setAttribute("aria-controls","sheet-workspace");
+  tab.setAttribute("aria-haspopup","menu");
+  tab.setAttribute("aria-expanded","false");
+  item.oncontextmenu=event=>{
+    event.preventDefault();
+    openCaseMenu(sheet,event.clientX,event.clientY);
+  };
+  tab.draggable=true;
+  tab.ondragstart=event=>{
+    hideCaseMenu();
+    draggedSheet=sheet;
+    event.dataTransfer.effectAllowed="move";
+    event.dataTransfer.setData("application/x-modelica-case",sheet.name);
+    item.classList.add("dragging");
+  };
+  tab.ondragend=endSheetDrag;
   tab.onclick=()=>selectSheet(sheet);
   tab.ondblclick=()=>renameSheet(sheet);
   tab.onkeydown=event=>{
     const i=sheets.indexOf(sheet);
-    if (event.key==="F2") renameSheet(sheet);
+    if (event.key==="ContextMenu" || (event.shiftKey && event.key==="F10")) {
+      const box=tab.getBoundingClientRect();
+      openCaseMenu(sheet,box.left,box.top);
+    } else if (event.key==="F2") renameSheet(sheet);
     else if (event.key==="Home") selectSheet(sheets[0]);
     else if (event.key==="End") selectSheet(sheets.at(-1));
     else if (event.key==="ArrowRight" || event.key==="ArrowLeft")
@@ -4046,13 +4174,13 @@ function addSheet() {
   close.textContent="×";
   close.onclick=()=>closeSheet(sheet);
   item.append(tab,close);
-  $("sheet-tabs").append(item);
-  sheets.push(sheet);
+  sheetStrip.insertBefore(item,sheets[index]?.item ?? null);
+  sheets.splice(index,0,sheet);
   if (activeSheet) selectSheet(sheet);
   else {
     activeSheet=sheet;
     updateSheetTabs();
   }
 }
-$("add-sheet").onclick=addSheet;
+$("add-sheet").onclick=()=>addSheet();
 addSheet();
