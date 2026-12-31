@@ -187,7 +187,14 @@ function activateTab(tabId, choices, restoring=false) {
       renderProperties();
     }
     $("model-settings").hidden = tabId === "tab-plotting";
-    $("result-sidebar").hidden = tabId !== "tab-plotting";
+    const resultsVisible = tabId === "tab-plotting";
+    if ($("result-sidebar").hidden === resultsVisible) {
+      $("result-sidebar").hidden = !resultsVisible;
+      if (!panelWidths.has("--inspector-width")) {
+        $("sheet-workspace").style.removeProperty("--inspector-width");
+        resizeInspector(0);
+      }
+    }
     if (tabId !== "tab-plotting") pauseReplay();
   }
   if (choices === viewTabs) {
@@ -2686,6 +2693,31 @@ function plantDemandNote(result) {
   return ` 啟動後 ${elapsed} 秒，機房需求峰值 ${kw.toFixed(2)} kW，達控制設計容量 ${(kw/ratio[peak]).toFixed(2)} kW 的 ${(ratio[peak]*100).toFixed(2)}%。此比例不代表冷卻水塔負載率。${detail}`;
 }
 
+const resultLabels=new Map([
+    ["TRoo","室內溫度"],["TOut","室外溫度"],["TSup","送風溫度"],["TSupSet","送風溫度設定值"],
+    ["TSet","溫度設定值"],["QEva_flow","蒸發器熱傳率"],["QCon_flow","冷凝器熱傳率"],
+    ["m_flow_nominal","額定質量流率"],["dp_nominal","額定壓差"]
+  ]);
+function resultDescription(name, metadata) {
+  const note=model.parameterDescriptions?.[name];
+  if (typeof note==="string" && note.trim()) return note;
+  if (name==="time") return "模擬時間";
+  const field=name.slice(name.indexOf(".")+1);
+  const label=resultLabels.get(field);
+  if (label) return label;
+  const quantity=metadata?.quantity;
+  if (!quantity || quantity===metadata.unit) {
+    if (field==="I.y") return "積分項輸出";
+    if (field==="P.y") return "比例項輸出";
+    if (field==="D.y") return "微分項輸出";
+    if (field==="y" || field.endsWith(".y")) return "輸出訊號";
+    if (field==="u" || field.endsWith(".u")) return "輸入訊號";
+    return "—";
+  }
+  const port=field.match(/^(port_[ab][12]?|ports\[\d+\])\./);
+  return port ? port[1]+" 端口"+quantity : quantity;
+}
+
 function variableQuantity(name) {
   if (name === "time") return {quantity: "時間", unit: "s"};
   const derivative = /^der\((.+)\)$/.exec(name);
@@ -2718,7 +2750,7 @@ function variableQuantity(name) {
 
 // A Case shares one result table and replay clock across all its plots.
 function newPlot(id, x) {
-  return {id, x, y:new Set(), style:"line", colors:new Map(), custom:new Set()};
+  return {id, x, y:new Set(), colors:new Map(), custom:new Set()};
 }
 let currentPlot=newPlot(1,null);
 let plots=[currentPlot], nextPlot=2;
@@ -2733,7 +2765,7 @@ function savePlots() {
   return {
     active:currentPlot.id, nextPlot,
     items:plots.map(p=>({
-      id:p.id,style:p.style,x:names[p.x],y:[...p.y].map(i=>names[i]),
+      id:p.id,x:names[p.x],y:[...p.y].map(i=>names[i]),
       colors:[...p.colors].map(([i,color])=>[names[i],color]), custom:[...p.custom]
     }))
   };
@@ -2745,7 +2777,6 @@ function restorePlots(saved) {
     const indices=new Map(simulationResult.names.map((name,i)=>[name,i]));
     plots=saved.items.map(item=>{
       const p=newPlot(item.id,indices.get(item.x) ?? time);
-      p.style=item.style;
       for (const name of item.y) if (indices.has(name)) p.y.add(indices.get(name));
       for (const [name,color] of item.colors) if (indices.has(name)) p.colors.set(indices.get(name),color);
       p.custom=new Set(item.custom.filter(name=>indices.has(name)));
@@ -2841,7 +2872,6 @@ function createPlotCard(plot) {
   card.addEventListener("click",()=>activatePlot(plot),true);
   card.addEventListener("change",()=>activatePlot(plot),true);
   const field=name=>card.querySelector('[data-field="'+name+'"]');
-  field("plot-style").value=plot.style;
   bindPlotControls(field);
   stack.append(card);
 }
@@ -2884,7 +2914,6 @@ function syncAxes() {
     $(id).querySelector("span").textContent = label;
     $(id).title = label;
   }
-  $("plot-style").disabled = !ready;
   $("plot-swap").disabled = !ready || y.length!==1 || currentPlot.x===y[0];
   $("plot-swap").title = y.length===1 ? "交換 X 軸與 Y 軸" : "選取一個 Y 軸變數即可交換";
 }
@@ -2969,7 +2998,6 @@ function bindPlotControls(field) {
     syncVariableSelection();
     drawSelectedVariables();
   };
-  field("plot-style").onchange=()=>{currentPlot.style=field("plot-style").value;drawSelectedVariables();};
 }
 
 // Both coordinates use the same output row, including repeated event times.
@@ -2996,7 +3024,6 @@ function drawPlot(result, times, horizontal) {
   const svg = $("plot");
   svg.replaceChildren();
   const isTime=currentPlot.x===simulationResult.timeIndex;
-  const scatter=currentPlot.style==="scatter";
   const hover = $("plot-hover");
   hover.hidden = true;
   svg.onpointerleave = () => { hover.hidden = true; };
@@ -3030,11 +3057,10 @@ function drawPlot(result, times, horizontal) {
   const xs = Array.from(horizontal.values,x);
   const curves = result.map((series, index) => {
     const color = series.color || curvePalette[index % curvePalette.length];
-    const line = document.createElementNS(svg.namespaceURI, scatter || series.mask ? "path" : "polyline");
+    const line = document.createElementNS(svg.namespaceURI, series.mask ? "path" : "polyline");
     line.setAttribute("fill", "none");
     line.setAttribute("stroke", color);
-    line.setAttribute("stroke-width", scatter ? "3.5" : "2.5");
-    if (scatter) line.setAttribute("stroke-linecap","round");
+    line.setAttribute("stroke-width", "2.5");
     line.setAttribute("vector-effect", "non-scaling-stroke");
     const marker = document.createElementNS(svg.namespaceURI, "circle");
     marker.setAttribute("r", "3");
@@ -3052,7 +3078,6 @@ function drawPlot(result, times, horizontal) {
     const points = ys.map((v,i)=>{
       if (series.mask?.[i]) return "";
       const point=xs[i]+","+v;
-      if (scatter) return "M"+point+"h0";
       const start = !i || series.mask?.[i-1];
       let edge="";
       if (!start && (horizontal.step || series.step)) {
@@ -3097,20 +3122,17 @@ function drawPlot(result, times, horizontal) {
     hover.hidden=true;
     const {low,last,ratio,atCursor}=replayCursor(times);
     shown=low;
-    const cx=scatter ? xs[last] : atCursor(xs,horizontal.step);
+    const cx=atCursor(xs,horizontal.step);
     for (const curve of curves) {
       const {line,marker,ys,points,mask}=curve;
       if (curve.count!==low) {
         curve.count=low;
         curve.prefix=points.slice(0,low).join(" ");
-        if (scatter) line.setAttribute("d",curve.prefix);
       }
       const stopped=mask && (mask[last] || (ratio>0 && mask[low]));
-      const cy=scatter ? ys[last] : atCursor(ys,curve.step);
-      if (!scatter) {
-        const extra=stopped || low===times.length || (mask && !ratio) ? "" : (mask ? " L" : " ")+cx+","+cy;
-        line.setAttribute(mask ? "d" : "points",curve.prefix+extra);
-      }
+      const cy=atCursor(ys,curve.step);
+      const extra=stopped || low===times.length || (mask && !ratio) ? "" : (mask ? " L" : " ")+cx+","+cy;
+      line.setAttribute(mask ? "d" : "points",curve.prefix+extra);
       marker.style.display=stopped ? "none" : "";
       marker.setAttribute("cx",cx);
       marker.setAttribute("cy",cy);
@@ -3122,7 +3144,7 @@ function drawPlot(result, times, horizontal) {
     }
   };
   currentPlot.progress();
-  svg.setAttribute("aria-label",result.map(s=>s.variable).join("、")+" 對 "+horizontal.label+(scatter?" 散點圖":" 折線圖"));
+  svg.setAttribute("aria-label",result.map(s=>s.variable).join("、")+" 對 "+horizontal.label+" 折線圖");
   $("plot-range").replaceChildren();
   const horizontalTicks=Array.from({length:5},(_,i)=>left+(right-left)*i/4);
   const labels=axisTicks(horizontalTicks);
@@ -3424,14 +3446,16 @@ function showResults(raw, saved = null) {
     workspaceValues[index].unit=metadata?.unit;
     unitCell.textContent = metadata ? metadata.unit : "—";
     unitCell.title = metadata ? metadata.quantity + "（" + metadata.unit + "）" : "未知單位";
+    const descriptionCell = document.createElement("td");
+    descriptionCell.textContent = resultDescription(name,metadata);
     const part = model.components.find(item => item.id === name.replace(/^der\(/,"").split(".")[0]);
     const labels = [metadata?.quantity || "未分類"];
     if (stop) labels.push("含停流區段");
     if (source) labels.push(index >= raw.names.length ? "補充欄位" : "來源說明");
     row.dataset.categories = labels.join("|");
     labels.forEach(label => categories.add(label));
-    row.dataset.search = [name, source, stop ? "停流" : "", definitions[part?.type]?.name, metadata?.quantity, metadata?.unit].join(" ").toLowerCase();
-    row.append(nameCell, valueCell, unitCell); body.append(row);
+    row.dataset.search = [name, descriptionCell.textContent, source, stop ? "停流" : "", definitions[part?.type]?.name, metadata?.quantity, metadata?.unit].join(" ").toLowerCase();
+    row.append(nameCell, valueCell, unitCell, descriptionCell); body.append(row);
   });
   $("workspace-count").textContent = String(result.names.length);
   $("workspace-empty").hidden = true;
@@ -3489,11 +3513,11 @@ function sortWorkspace() {
   rows.sort((a, b) => {
     const ai = Number(a.dataset.variableRow), bi = Number(b.dataset.variableRow);
     const av = field === "name" ? simulationResult.names[ai] :
-      field === "unit" ? a.cells[2].textContent : workspaceValues[ai].value;
+      field === "description" ? a.cells[3].textContent : field === "unit" ? a.cells[2].textContent : workspaceValues[ai].value;
     const bv = field === "name" ? simulationResult.names[bi] :
-      field === "unit" ? b.cells[2].textContent : workspaceValues[bi].value;
+      field === "description" ? b.cells[3].textContent : field === "unit" ? b.cells[2].textContent : workspaceValues[bi].value;
     if (field==="value" && (av===null || bv===null) && av!==bv) return av===null ? 1 : -1;
-    if (field === "unit" && (av === "—" || bv === "—") && av !== bv) return av === "—" ? 1 : -1;
+    if ((field === "unit" || field === "description") && (av === "—" || bv === "—") && av !== bv) return av === "—" ? 1 : -1;
     const comparison = field === "value" ? av - bv : collator.compare(av, bv);
     return comparison * direction || ai - bi;
   });
@@ -3507,9 +3531,9 @@ document.querySelectorAll(".workspace-sort").forEach(button => button.addEventLi
 }));
 
 function resizeWorkspaceColumns(boundary, delta) {
-  const columns = [$("workspace-name-column"), $("workspace-value-column"), $("workspace-unit-column")];
+  const columns = [$("workspace-name-column"), $("workspace-value-column"), $("workspace-unit-column"), $("workspace-description-column")];
   if (!Number.isInteger(boundary) || boundary < 0 || boundary >= columns.length - 1) return;
-  const minimums = [96, 48, 32];
+  const minimums = [96, 48, 44, 60];
   const leftWidth = columns[boundary].getBoundingClientRect().width;
   const rightWidth = columns[boundary + 1].getBoundingClientRect().width;
   if (leftWidth === 0 || rightWidth === 0) return;

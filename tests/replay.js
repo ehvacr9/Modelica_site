@@ -340,6 +340,13 @@ document.getElementById("app").addEventListener("load", async event => {
     const rows = [...$("workspace-variables").rows];
     assert(rows.map(row=>row.cells[2].textContent).join("|") === "s|K|W|kg/s|Pa|W/m²|W/K|K|K/s|m³/s|—",
       "流體、氣象及導數單位應符合模型定義");
+    assert(rows[0].cells[3].textContent==="模擬時間" && rows[1].cells[3].textContent==="溫度" && rows[3].cells[3].textContent==="質量流率","說明欄內容錯誤");
+    const desc=$("workspace-description-column");
+    const width=desc.getBoundingClientRect().width;
+    app.resizeWorkspaceColumns(2,4);
+    assert(desc.getBoundingClientRect().width<width,"說明欄寬未調整");
+    input("workspace-search","模擬時間");
+    assert(!rows[0].hidden && rows[1].hidden,"說明搜尋錯誤");
     const legend = $("plot-label").firstChild;
     input("replay-progress","3500");
     assert($("plot-label").firstChild === legend, "重播不需重建圖例");
@@ -550,15 +557,12 @@ document.getElementById("app").addEventListener("load", async event => {
     chooseAxis("y",1,7);
     const colors=[...$("plot").querySelectorAll("polyline")].map(p=>p.getAttribute("stroke"));
     assert($("plot-swap").disabled && new Set(colors).size===2,"多曲線應使用不同預設顏色");
-    $("plot-style").value="scatter";
-    $("plot-style").dispatchEvent(new app.Event("change"));
-    const dots=$("plot").querySelector("path").getAttribute("d");
-    assert((dots.match(/M/g)||[]).length===3 && !dots.includes("L"),"散點圖不應連線或提前顯示");
+    assert(!doc.querySelector('[data-field="plot-style"]'),"不應顯示圖表類型");
     const saved=app.saveSheet();
     app.clearResults();
     assert($("plot-x").disabled && $("plot-y").disabled,"清除結果未重設軸");
     app.restoreSheet(saved);
-    assert(app.eval("currentPlot.x===2 && currentPlot.y.size===2") && $("plot-style").value==="scatter","Case 未還原座標");
+    assert(app.eval("currentPlot.x===2 && currentPlot.y.size===2"),"Case 未還原座標");
     chooseAxis("x",3);
     assert($("plot").querySelector("circle").getAttribute("cx")==="300","固定 X 應置中");
     chooseAxis("x",app.eval("simulationResult.timeIndex"));
@@ -566,7 +570,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
   });
 
-  test("plots keep independent axes, colors, styles and selection across a solve",()=>{
+  test("plots keep independent axes, colors and selection across a solve",()=>{
     app.loadSystem1();
     const raw={names:["time","vol.T","flow","power"],columns:[[0,1,2],[290,291,292],[0,2,1],[0,30,12]],timeIndex:0};
     app.showResults(raw);
@@ -580,15 +584,13 @@ document.getElementById("app").addEventListener("load", async event => {
     chooseAxis("y",1,3);
     color().value="#123456";
     color().dispatchEvent(new app.Event("input"));
-    $("plot-style").value="scatter";
-    $("plot-style").dispatchEvent(new app.Event("change"));
     input("replay-progress","5000");
     assert([...$("plot-tabs").querySelectorAll(".plot-reading")].map(el=>el.textContent).join("|")==="291 K|291 K|30","各圖讀值應同步更新");
     tabs()[0].click();
-    assert(color().value===firstColor && $("plot-style").value==="line" && app.eval("currentPlot.x===simulationResult.timeIndex") &&
+    assert(color().value===firstColor && app.eval("currentPlot.x===simulationResult.timeIndex") &&
       $("plot").querySelectorAll("polyline").length===1 && $("replay-progress").value==="5000","Plot1 設定或重播位置遺失");
     tabs()[1].click();
-    assert(color().value==="#123456" && $("plot").querySelectorAll("path").length===2 &&
+    assert(color().value==="#123456" && $("plot").querySelectorAll("polyline").length===2 &&
       $("plot-x").textContent.includes("flow"),"Plot2 未恢復");
     const cards=()=>[...doc.querySelectorAll(".plot-card")];
     assert(cards().every(c=>c.querySelector("svg").childElementCount>0) && cards()[1].offsetTop>cards()[0].offsetTop,"兩張圖應上下同時顯示");
@@ -605,8 +607,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(tabs()[1]===source,"鍵盤排序錯誤");
     const saved=app.savePlots();
     app.showResults({...raw,names:["time","flow","vol.T","power"],columns:[raw.columns[0],raw.columns[2],raw.columns[1],raw.columns[3]]},{plots:saved});
-    assert(app.eval("currentPlot.id===2 && currentPlot.x===1 && currentPlot.y.has(2)") &&
-      $("plot-style").value==="scatter","重算後應依名稱找回座標");
+    assert(app.eval("currentPlot.id===2 && currentPlot.x===1 && currentPlot.y.has(2)"),"重算後應依名稱找回座標");
     $("add-plot").click();
     assert(app.eval("currentPlot.x===simulationResult.timeIndex"),"新圖應預設時間，不沿用上張圖的 X 軸");
     $("plot-tabs").querySelector(".selected .plot-close").click();
