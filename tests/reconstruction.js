@@ -543,6 +543,104 @@ document.getElementById("app").addEventListener("load", async event => {
       state().wires.length === before.wires.length, "替代元件未正確接回");
   });
 
+  // Expected air/water circuit counts are independent of component IDs and
+  // of the engine's grouping algorithm. Zero-port rooms have no fluid paths.
+  const circuits = {
+    "SpaceCooling.System1":[0,0], "SpaceCooling.System2":[1,1], "SpaceCooling.System3":[1,1],
+    "ChillerPlant.DataCenter.ContinuousTimeControl":[1,2],
+    "ChillerPlant.DataCenter.DiscreteTimeControl":[1,2],
+    "ChillerPlant.DataCenter.Renewables":[0,0],
+    "ChillerPlant.Guideline36.ClosedLoop":[1,1]
+  };
+  for (let i=1;i<=7;i++) circuits["Boiler.System"+i]=[0,i===1 ? 0 : 1];
+  for (let i=1;i<=6;i++) circuits["CDL.System"+i]=[0,1];
+  for (let i=0;i<=6;i++) circuits["SimpleHouse.SimpleHouse"+i]=[i===6 ? 1 : 0,i>=4 ? 1 : 0];
+
+  for (const [key,[air,water]] of Object.entries(circuits)) test(key+" engineering units and fluid paths",()=>{
+    const engine=app.eval("CircuitEngine");
+    const sample=key==="SpaceCooling.System1" ? app.system1Model() :
+      key==="SpaceCooling.System2" ? app.system2Model() : engine.createTutorial(key);
+    app.installModel(sample);
+    const before=state(), code=engine.generate(before,true);
+    assert(before.tutorial===sample.tutorial && before.components.length===sample.components.length,"載入模型不符");
+    const factors={"kg/h":3600,"kPa":1e-3,"bar":1e-5,"mH₂O":1/9806.65,"°C":1,"Δ°C":1,
+      "kW":1e-3,"MW":1e-6,"RT":1/3516.8528420667,"min":1/60,"h":1/3600,"kJ":1e-3,
+      "kWh":1/3600000,"g/kg":1000,"L":1000,"mm":1000,"°":180/Math.PI,"kW/K":0.001,"kJ/K":0.001,"%":100};
+    let checked=0;
+    for (const part of before.components) {
+      select(part.id);
+      for (const picker of $("properties").querySelectorAll(".property-unit")) {
+        const wrapper=picker.closest(".property-field");
+        if (wrapper.hidden) continue;
+        const input=wrapper.querySelector('input[role="combobox"]'), name=input.dataset.field;
+        field(name);
+        const native=picker.value, initial=input.value, value=part[name];
+        const setting=engine.editableParameters[part.type]?.find(s=>s.field===name);
+        const raw=value===undefined && setting ? engine.parameterSetting(part,setting) : value;
+        const number=raw===undefined ? undefined : engine.evaluateParameter(before,raw);
+        const reference=typeof value==="string" || (value===undefined && setting?.fallback);
+        for (const option of [...picker.options].slice(1)) {
+          const unit=option.value;
+          change(picker,unit);
+          const which=part.id+"."+name+" "+unit;
+          assert(picker.value===unit && input.getAttribute("aria-label").includes(unit),which+" 單位標示");
+          if (number===undefined) continue;
+          let factor=factors[unit];
+          if (unit==="L/min" || unit==="m³/h") {
+            const isAir=part.type==="coolingCoil" ? name==="value" : part.type==="dryCoil" ?
+              name==="m2_flow_nominal" : engine.mediumFields[part.type][0].type==="medium";
+            factor=(unit==="L/min" ? 60000 : 3600)/(isAir ? 1.2 : 1000);
+          }
+          const expected=number*factor-(unit==="°C" ? 273.15 : 0);
+          const output=input.nextElementSibling;
+          if (reference) assert(input.value===initial && !output.hidden,which+" 公式引用被覆寫");
+          const shown=reference ? output.textContent.replace(/^= /,"") :
+            value===undefined ? input.placeholder.replace(/^預設：/,"") : input.value;
+          assert(shown!=="" && Math.abs(Number(shown)-expected)<=Math.max(1,Math.abs(expected))*1e-6,
+            which+" 顯示 "+shown+"，預期 "+expected);
+          checked++;
+        }
+        change(picker,native);
+        assert(input.value===initial,part.id+"."+name+" 未還原");
+      }
+    }
+    assert(checked>0,"未檢查任何換算");
+    $("check-model").click();
+    try {
+      const rows=[...$("check-items").querySelectorAll(".check-row")].filter(r=>r.querySelector("details"));
+      assert(!$("check-run").hidden && rows.length===air+water &&
+        rows.filter(r=>r.textContent.includes("風路拓撲")).length===air &&
+        rows.filter(r=>r.textContent.includes("水路拓撲")).length===water,"迴路數不符");
+      const paths=rows.flatMap(row=>[...row.querySelectorAll("details p")].map(p=>p.textContent));
+      if (/^(Boiler\.System[3-7]|CDL\.)/.test(key)) {
+        assert(paths.some(p=>p.includes("pumRad") && p.includes("壓降 8 kPa")) &&
+          paths.some(p=>p.includes("spl2") && p.includes("壓降 6.75 kPa")),"三通兩個端口的壓降錯誤");
+      }
+      if (water===2) assert(paths.some(p=>p.includes("cooTow") && p.includes("壓降 104.51 kPa") &&
+        p.includes("升壓 130 kPa")),"冷卻塔性能資料或泵浦升壓未計入");
+      for (const row of rows) {
+        row.querySelector("summary").click();
+        assert(row.querySelector("details").open && !row.textContent.includes("未接"),"路徑未展開或有斷線");
+      }
+    } finally { $("check-dialog").close(); }
+    assert(JSON.stringify(before)===JSON.stringify(state()) && code===engine.generate(state(),true),"換算或檢查異動模型");
+  });
+
+  test("heat recovery inherited flow tracks edits in the chosen units",()=>{
+    app.loadSystem2();
+    select("hex");
+    const second=field("secondAirFlow");
+    change(second.closest(".property-field").querySelector(".property-unit"),"kg/h");
+    change(field("value"),0.5);
+    assert(second.value==="" && second.nextElementSibling.textContent==="= 1800","預設流量沒有同步");
+    change(second,900);
+    change(field("value"),0.6);
+    assert(second.nextElementSibling.hidden && second.value==="900","手動值應獨立");
+    change(second,"");
+    assert(!second.nextElementSibling.hidden && second.nextElementSibling.textContent==="= 2160" &&
+      state().components.find(p=>p.id==="hex").secondAirFlow===undefined,"清空後應恢復連動");
+  });
+
   test("five editable examples preserve solver input when displaying engineering units", () => {
     const engine=app.eval("CircuitEngine");
     for (const [key,type,property,unit,count] of [

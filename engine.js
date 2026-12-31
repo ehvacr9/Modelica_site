@@ -1118,7 +1118,7 @@ const CircuitEngine = (() => {
 
   // Build a bipartite graph of connector nets and equipment sides. Boundary
   // ports terminate paths independently, even when they share a medium.
-  function traceCircuits(circuits,state,values,rates,add) {
+  function traceCircuits(circuits,state,values,rates,towerData,add) {
     const references = new Set(["waterSink","outside","airBoundary","airSink","expansionVessel"]);
     const sources = new Set(["waterSource","outdoorFlow","returnFlow"]);
     const movers = new Set(["pressureFan","plantFan","pressurePump","condenserPump"]);
@@ -1178,12 +1178,19 @@ const CircuitEngine = (() => {
           const entering=node===net;
           if (node.label) steps.push(node.label);
           if (rate) flows.push(rate);
+          // Junction dp_nominal is signed relative to each port. Each
+          // arm belongs to exactly one path, including the starting arm.
+          if (p.type==="junction" || p.type==="airMixer") {
+            const key={pin0:"dpA",pin1:"dpB",pin2:"dpC"}[edge.port];
+            loss+=Math.abs(values.get(p)?.[key] ?? 0);
+          }
           if (entering && device.edges.length===2) {
             const sign=portSign(edge);
             if (direction && sign && direction!==sign) mixed=true;
             direction ||= sign;
             const v=values.get(p) || {};
             if (movers.has(p.type)) head+=v.dp_nominal || 0;
+            else if (p.type==="yorkTower") loss+=towerData?.dp_nominal ?? 0;
             else if (field.key!=="mediumId") {
               const side=field.key[6];
               loss+=v["dp"+side] ?? v["dp"+side+"_nominal"] ?? 0;
@@ -1333,7 +1340,7 @@ const CircuitEngine = (() => {
       if (nominal>0 && Math.abs(command)>nominal*1.1)
         warn("固定流量指令超過額定值",`指令為 ${fmt(command)} kg/s，額定為 ${fmt(nominal)} kg/s。請核對訊號來源與設備選型。`);
     }
-    traceCircuits(circuits,state,values,rates,add);
+    traceCircuits(circuits,state,values,rates,towerData,add);
     capacityChecks(data,values,circuits,add);
     const seen=new Set();
     for (const {from,to} of data.wires) {

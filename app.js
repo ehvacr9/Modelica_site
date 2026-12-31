@@ -3549,9 +3549,12 @@ function updateBoundValues(candidate, part) {
       output.className = "bound-value";
       input.after(output);
     }
-    output.hidden = typeof value !== "string";
+    const fallback = value===undefined && part &&
+      CircuitEngine.editableParameters[part.type]?.find(setting=>setting.field===key)?.fallback;
+    const source = fallback ? part[fallback] : value;
+    output.hidden = typeof source!=="string" && !(fallback && typeof source==="number");
     if (!output.hidden) {
-      try { output.textContent = "= " + displayParameter(displayProperty(input,CircuitEngine.evaluateParameter(candidate, value))); }
+      try { output.textContent = "= " + displayParameter(displayProperty(input,CircuitEngine.evaluateParameter(candidate, source))); }
       catch { output.textContent = "參數待確認"; }
     }
     if (!$("parameters").hidden && input.getAttribute("aria-expanded") === "true") input.dispatchEvent(new Event("refresh-options"));
