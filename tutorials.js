@@ -1,6 +1,6 @@
 const TutorialView = (() => {
   const labels = {
-    mAir:"額定空氣質量流率",QCoo:"額定冷卻能力",QHea:"額定加熱能力",TSupChi_nominal:"冰水出水溫度",dpAir:"各段風管額定壓降",
+    mAir:"額定空氣質量流率",QCoo:"額定冷卻能力",QHea:"額定加熱能力",TSupChi_nominal:"冰水出水溫度",
     occStart:"每日使用開始時間",occEnd:"每日使用結束時間",TOccHeaSetVal:"使用時段暖房設定",TOccCooSetVal:"使用時段冷房設定",
     TUnoHeaSetVal:"非使用時段暖房設定",TUnoCooSetVal:"非使用時段冷房設定",THot:"熱水供水溫度",TCold:"冰水供水溫度",pSup:"供水壓力",pRet:"回水壓力",
     ACHCor:"核心區換氣次數（次／小時）",ACHSou:"南區換氣次數（次／小時）",ACHEas:"東區換氣次數（次／小時）",ACHNor:"北區換氣次數（次／小時）",ACHWes:"西區換氣次數（次／小時）",
@@ -21,7 +21,6 @@ const TutorialView = (() => {
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水質量流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
   const path = key => key.startsWith("SingleZone.") ? "Buildings.Air.Systems."+key :
-    key.startsWith("AirHandlersFans.") ? "Buildings.Templates."+key :
     "Buildings.Examples." + (/^(ChillerPlant|FanCoils|VAVReheat)\./.test(key) ? "" : "Tutorial.") + key;
   function svg(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
@@ -105,7 +104,6 @@ const TutorialView = (() => {
       "SingleZone.VAV.Examples.Guideline36":"單區變風量系統採用 ASHRAE Guideline 36 控制。BESTEST 600 熱區搭配氣冷式冰水主機與外氣冷房，透過室溫及送風溫度調節風機、盤管與外氣風門。可比較風機、加熱、冷卻及泵浦的累積耗能。",
       "VAVReheat.ASHRAE2006":"五區辦公樓層含核心區與四個周邊區，模型計入建築外殼漏風及開門造成的區間氣流。空調箱利用外氣冷房，各區以變風量箱及再熱盤管調節溫度，採 ASHRAE 2006 控制。",
       "VAVReheat.Guideline36":"使用與 ASHRAE2006 相同的五區辦公樓層及再熱型變風量系統，改採 ASHRAE Guideline 36 控制順序。可在相同氣象及分區換氣條件下比較兩套控制方式。",
-      "AirHandlersFans.VAVMultiZone":"多區變風量空調箱設備範本。此處依官方 Validation.VAVMultiZone 建立兩區驗證系統，以風管阻力、室內外壓力邊界、冰熱水管路、中央監控及熱區訊號提供運轉條件。元件庫也可單獨加入空調箱與設計資料。目前可編輯及匯出，但網頁版無法展開兩區 CO₂ 訊號，桌面版 OpenModelica 1.27.1 無法展開盤管資料，均無法完成求解。",
       "FanCoils.FourPipe":"本例示範 ASHRAE Guideline 36（2021）風機盤管控制。三個相同的熱區會透過外殼與室外交換熱量，室內熱得隨時間改變。各區均設有送風機與冰水冷卻盤管，第一區只供冷，第二區以熱水盤管加熱，第三區採電熱。系統依使用時段切換使用、非使用、預熱及預冷模式，並依室溫與設定值的差距調整送風溫度及冷暖房輸出。",
       "ChillerPlant.Guideline36.ClosedLoop":"本例採用 ASHRAE Guideline 36 控制一次泵浦冰水系統，包含兩台相同的冰水主機、兩台共管變速冰水泵浦及兩台共管定速冷卻水泵浦。盤管入口混合 70% 的室內回風（28 °C）與 30% 外氣。控制器調節冰水閥，使送風維持在 18 °C，並依溫差持續時間與閥門開度，向機房提出供水溫度重設及啟動請求。",
       "ChillerPlant.DataCenter.DiscreteTimeControl":"本模型採用離散時間的微調與響應（Trim and Respond）邏輯控制資料中心冰水系統。控制器預設每 120 秒取樣一次，依送風溫度與設定值的偏差調整控制輸出。另一個 ContinuousTimeControl 範例則以 PI 控制器近似此邏輯，以縮短運算時間。",

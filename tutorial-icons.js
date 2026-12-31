@@ -241,8 +241,6 @@ const tutorialIcons = (() => {
     szController:icons.fcuControlWaterBased,ahuWeatherBus:icons.solarBus,ahuFeedback:icons.plantFeedback,
     ahuBoolean:[control,axis,ink("M35 49 H53 V22 H85")],ahuEnergy:[control,ink("M76 14 H43 L63 36 L43 58 H76")],
     mzFloor:floor,mzASHRAE2006:[...vav,ink("M28 6 H92")],mzGuideline36:[...vav,ink("M28 9 H40 L47 3 H63 L70 9 H92")],
-    vavTemplate:vav,ahuData:icons.towerData,ahuBus:icons.solarBus,ahuBAS:icons.towerData,ahuZoneSignals:floor,
-    ahuBoxSignals:[control,ink("M29 20 H90 V52 H29 Z M46 23 L69 49 M47 49 L68 23")],
     ahuPressure:[path("metal",disk),face("white","M34 36 A26 26 0 1 0 86 36 A26 26 0 1 0 34 36"),
       ink("M40 36 A20 20 0 0 1 80 36 M60 36 L71 20 M52 47 H68")],
     ahuResistance:[control,path("fan","M24 28 H96 V44 H24 Z"),path("metal","M38 20 L60 30 L82 20 V52 L60 42 L38 52 Z")],

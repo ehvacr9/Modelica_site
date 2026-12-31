@@ -66,8 +66,7 @@ const CircuitEngine = (() => {
     const fields=mediumFields[part?.type];
     if (!fields || !["air","water"].includes(connectorDomain(part.type,port))) return;
     if (types[part.type].packages) {
-      const name=connectorName(part.type,port,part);
-      return fields[connectorDomain(part.type,port)==="air" ? 0 : part.type==="vavTemplate" && name.includes("HeaWat") ? 2 : 1];
+      return fields[connectorDomain(part.type,port)==="air" ? 0 : 1];
     }
     if (types[part.type].fcu) return fields[Number(port.slice(3))>=9 ? 2 : Number(port.slice(3))>=6 ? 1 : 0];
     return fields[fields.length===2 && ["fluid1","fluid2","pin2","pin3"].includes(port) ? 1 : 0];
@@ -760,8 +759,7 @@ const CircuitEngine = (() => {
     tutorial("VAVReheat."+mode,title,{
       ACHCor:6,ACHSou:6,ACHEas:9,ACHNor:6,ACHWes:7,THot:"318.15[K]",TCold:"279.15[K]",pSup:"306000[Pa]",pRet:"300000[Pa]"
     },0,172800);
-  tutorial("AirHandlersFans.VAVMultiZone","多區空調箱設備範本（兩區驗證系統）",{mAir:"1[kg/s]",dpAir:"100[Pa]"},0,10000);
-  const isAhu = key=>/^(SingleZone|VAVReheat|AirHandlersFans)\./.test(key);
+  const isAhu = key=>/^(SingleZone|VAVReheat)\./.test(key);
   const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
     expTowTApp:"towerApproach",PHVAC:"hvacPower",PIT:"itPower"}));
   function tutorialGraph(key) {
@@ -1898,8 +1896,8 @@ const CircuitEngine = (() => {
       } else if (part.type === "waterSink") {
         modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId}${part.boundaryT === undefined ? "" : ", T="+part.boundaryT})`;
       }
-      const prefix = part.type==="stateGraphRoot" ? "inner " : part.type==="ahuData" ? "inner parameter " : part.type==="towerData" ? "parameter " : "";
-      lines.push(`  ${prefix}${classes.get(part) || definition.className} ${part.id}${part.type==="fcuGain"?"[3]":definition.array?"["+definition.array+"]":""}${modifier};`);
+      const prefix = part.type==="stateGraphRoot" ? "inner " : part.type==="towerData" ? "parameter " : "";
+      lines.push(`  ${prefix}${classes.get(part) || definition.className} ${part.id}${part.type==="fcuGain"?"[3]":""}${modifier};`);
     }
     lines.push("equation");
     for (const [index, wire] of data.wires.entries()) {
@@ -2133,15 +2131,6 @@ const CircuitEngine = (() => {
         let stage = 0;
         const compilerFailure = message => {
           // A source path in this diagnostic does not mean the package is missing.
-          if (data.components.some(p=>p.type==="vavTemplate") &&
-              /NFConnection\.checkBalance.*ppmCO2Set|uninstantiated component capFunFF/.test(message)) {
-            const detail = message.split("\n").find(line=>/NFConnection\.checkBalance.*ppmCO2Set|uninstantiated component capFunFF/.test(line));
-            const error = new Error("OpenModelica 無法展開多區空調箱的"+
-              (detail.includes("ppmCO2Set") ? "分區 CO₂ 設定訊號" : "盤管資料 capFunFF")+"。模型仍可編輯及匯出。\n"+detail);
-            error.diagnostics = message;
-            reject(error);
-            return;
-          }
           if (/non-linear equations within when-equations/i.test(message)) {
             const detail = message.split("\n").find(line=>/non-linear equations within when-equations/i.test(line));
             const error = new Error("OpenModelica 無法編譯事件迴路中的非線性 when 方程式。模型仍可編輯及匯出。\n"+detail);

@@ -20,7 +20,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 21 && groups.every(group => !group.open),
+    assert(groups.length === 20 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
     const plant = [...examples.querySelectorAll("details")].find(group=>group.firstElementChild.textContent==="ChillerPlant");
     assert(plant?.firstElementChild.textContent==="ChillerPlant" &&
@@ -301,7 +301,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.confirm = () => true;
     try {
       const buttons = [...doc.querySelectorAll("#example-library [data-tutorial]")];
-      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 30, "缺少教學範例");
+      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 29, "缺少教學範例");
       $("tab-modeling").click();
       $("tab-model-view").click();
       for (const button of buttons) {
@@ -640,11 +640,11 @@ document.getElementById("app").addEventListener("load", async event => {
       p.getAttribute("d") === wires[i].getAttribute("d")), "縮圖配線應符合建模畫布");
   }
 
-  test("all 32 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
+  test("all 31 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
     const engine = app.eval("CircuitEngine"), routing = app.eval("WireRouter");
     const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
       key => () => app.installModel(engine.createTutorial(key)))];
-    assert(loaders.length === 32, "應檢查全部範例");
+    assert(loaders.length === 31, "應檢查全部範例");
     function inspect(show) {
       $("toggle-port-names").checked = show;
       $("toggle-port-names").dispatchEvent(new app.Event("change"));

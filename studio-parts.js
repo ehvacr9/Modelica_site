@@ -13,7 +13,7 @@ const StudioParts = (() => {
       const [kind,connector] = token.split(":");
       const port = "pin" + i;
       connectors[port] = connector;
-      domains[port] = {h:"heat",w:"water",a:"air",b:"weather",q:"ahuBus",z:"terminalBus",d:"dc",c:"ac",i:"signal",o:"signal",
+      domains[port] = {h:"heat",w:"water",a:"air",b:"weather",d:"dc",c:"ac",i:"signal",o:"signal",
         I:"boolean",O:"boolean",j:"integer",J:"integer",g:"gains",G:"gains",v:"vector",V:"vector",l:"vector",L:"vector",s:"step",t:"transition"}[kind[0]];
       if ("iIoOjJvVgGlL".includes(kind[0])) signals[port] = "iIjvgl".includes(kind[0]) ? "input" : "output";
       if (kind.includes("?")) optional.push(port);
@@ -199,7 +199,6 @@ const StudioParts = (() => {
   add("fcuSetpoint","CDL 實數常數",logic,cdl+"Reals.Sources.Constant","o:y",{k:1});
   // Air-handling systems use the same top-level connectors as Buildings 14.
   const sz="Buildings.Air.Systems.SingleZone.VAV.", mz="Buildings.Examples.VAVReheat.BaseClasses.";
-  const tpl="Buildings.Templates.AirHandlersFans.", project=tpl+"Validation.UserProject.";
   const weatherClass="Buildings.BoundaryConditions.WeatherData.ReaderTMY3";
   const airWater={sides:["air","water"],packages:["MediumA","MediumW"]};
   add("szVav","單區變風量空調箱",equipment,sz+"ChillerDXHeatingEconomizer",
@@ -233,19 +232,6 @@ const StudioParts = (() => {
       " b:weaBus l:TRoo w:portHeaCoiSup w:portHeaCoiRet w:portCooCoiSup w:portCooCoiRet w:portHeaTerSup w:portHeaTerRet",
       {ACHSou:6,ACHEas:9,ACHNor:6,ACHWes:7,ACHCor:6,THeaWatInl_nominal:318.15},
       {...airWater,weather:{pin10:"input"},floor:true});
-  add("vavTemplate","多區變風量空調箱範本",equipment,tpl+"VAVMultiZone",
-    "a:port_Out a:port_Rel a:port_Sup a:port_Ret w:port_aHeaWat w:port_bHeaWat w:port_aChiWat w:port_bChiWat b:busWea q:bus z:busTer",{},
-    {sides:["air","water","water"],packages:["MediumAir","MediumChiWat","MediumHeaWat"],weather:{pin8:"input"},
-     fixed:["nZon=2",dynamics],reference:id=>"dat="+id("ahuData")+".VAV_1"});
-  add("ahuData","空調箱設計資料",equipment,project+"Data.AllSystems","",{},
-    {reference:id=>"VAV_1(cfg="+id("vavTemplate")+".cfg)"});
-  add("ahuBus","空調箱控制匯流排",logic,tpl+"Interfaces.Bus","q: i:pBui");
-  add("ahuBAS","中央監控訊號",logic,"Buildings.Templates.ZoneEquipment.Validation.UserProject.BASControlPoints",
-    "z:busTer",{},{fixed:["nZon=2"]});
-  add("ahuZoneSignals","熱區控制訊號",logic,"Buildings.Templates.ZoneEquipment.Validation.UserProject.ZoneControlPoints",
-    "z:bus",{},{array:2});
-  add("ahuBoxSignals","變風量箱控制訊號",logic,project+"VAVBoxControlPoints","z:bus",{},
-    {array:2,reference:id=>"each final stdVen="+id("ahuData")+".stdVen"});
   add("ahuPressure","室內絕對壓力感測器","感測器",fluid+"Sensors.Pressure","a:port o:p",{},air);
   add("ahuResistance","風管阻力",equipment,fluid+"FixedResistances.PressureDrop","a:port_a a:port_b",{m_flow_nominal:1,dp_nominal:100},air);
   for (const n of [2,3]) add("ahuAir"+n,"空氣壓力邊界（"+n+" 接口）","流體邊界",fluid+"Sources.Boundary_pT",
@@ -320,7 +306,7 @@ const StudioParts = (() => {
         ["con.yOutDam","hvac.uEco"],
         ["con.ySupFan","con.uSupFan_actual"]
       ];
-    } else if (spec.key.startsWith("VAVReheat.")) {
+    } else {
       put("hvac","mz"+spec.key.split(".")[1],3,2,{...Object.fromEntries(zones.map(z=>["ACH"+z,"ACH"+z])),THeaWatInl_nominal:"THot"});
       put("flo","mzFloor",6,2);
       put("weaDat","fcuWeather",4,0,{},180);
@@ -349,42 +335,6 @@ const StudioParts = (() => {
         ["weaDat.weaBus","flo.weaBus"],
         ["souCoo.ports[1]","hvac.portCooCoiSup"],
         ["sinCoo.ports[1]","hvac.portCooCoiRet"]
-      ];
-    } else {
-      put("datAll","ahuData",2,0);
-      put("VAV_1","vavTemplate",4,3);
-      put("bouOut","ahuAir2",0,3,{},90);
-      put("bouBui","ahuAir3",8,3);
-      put("bouHeaWat","ahuWater",3,5,{},0);
-      put("bouChiWat","ahuWater",5,5,{},0);
-      for (const [id,x,y,r] of [["res",2,3,270],["res1",6,3,270],["res2",2,4,90],["res3",6,4,90]])
-        put(id,"ahuResistance",x,y,{m_flow_nominal:"mAir",dp_nominal:"dpAir"},r);
-      put("weaDat","ahuWeather",1,2,{},90);
-      put("pBui","ahuPressure",8,1,{},90);
-      put("busAHU","ahuBus",6,1,{},90);
-      put("sigVAVBox","ahuBoxSignals",3,1,{},0);
-      put("sigBAS","ahuBAS",4,1,{},0);
-      put("sigZon","ahuZoneSignals",5,1,{},0);
-      links=[
-        ["bouHeaWat.ports[1]","VAV_1.port_aHeaWat"],
-        ["bouChiWat.ports[2]","VAV_1.port_bChiWat"],
-        ["VAV_1.port_bHeaWat","bouHeaWat.ports[2]"],
-        ["VAV_1.port_aChiWat","bouChiWat.ports[1]"],
-        ["bouOut.ports[1]","res.port_a"],
-        ["res.port_b","VAV_1.port_Out"],
-        ["VAV_1.port_Sup","res1.port_a"],
-        ["res1.port_b","bouBui.ports[1]"],
-        ["bouBui.ports[2]","pBui.port"],
-        ["weaDat.weaBus","VAV_1.busWea"],
-        ["busAHU","VAV_1.bus"],
-        ["VAV_1.port_Rel","res2.port_a"],
-        ["res2.port_b","bouOut.ports[2]"],
-        ["VAV_1.port_Ret","res3.port_b"],
-        ["res3.port_a","bouBui.ports[3]"],
-        ["pBui.p","busAHU.pBui"],
-        ["sigVAVBox.bus","VAV_1.busTer"],
-        ["sigBAS.busTer","VAV_1.busTer"],
-        ["sigZon.bus","VAV_1.busTer"]
       ];
     }
     function terminal(path) {
@@ -530,7 +480,7 @@ const StudioParts = (() => {
       if (def.medium) media[type] = [{key:"mediumId", type:def.medium==="air"?"medium":"waterMedium",
         label:def.medium==="air"?"空氣介質":"水介質"}];
       if (def.sides) media[type] = def.sides.map((side,i)=>({key:"medium"+(i+1)+"Id",
-        type:side==="air"?"medium":"waterMedium",label:def.packages ? ({MediumW:"水介質",MediumA:"空氣介質",MediumAir:"空氣介質",MediumChiWat:"冰水介質",MediumHeaWat:"熱水介質"})[def.packages[i]] : def.fcu?["空氣介質","冰水介質","熱水介質"][i]:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
+        type:side==="air"?"medium":"waterMedium",label:def.packages ? ({MediumW:"水介質",MediumA:"空氣介質"})[def.packages[i]] : def.fcu?["空氣介質","冰水介質","熱水介質"][i]:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
       fields[type] = Object.entries(def.fields).map(([field,value]) => ({
         field,label:type.startsWith("fcuWater") && field==="T"?"水溫 (K)":type==="fcuTimer"?"確認時間 (s)":type==="requestThreshold" && field==="h" ? "遲滯寬度" :
           field==="dp_nominal" && ["pressureFan","plantFan"].includes(type) ? "額定風壓 (Pa)" :

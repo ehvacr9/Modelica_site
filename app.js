@@ -61,7 +61,6 @@ for (const [type,part] of Object.entries(StudioParts.parts)) {
   definitions[type] = {name:part.name,modelicaClass:part.className,category:part.category};
   const ports = Object.values(part.connectors).filter(Boolean);
   componentInfo[type] = part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" :
-    type==="ahuData" ? "，提供多區空調箱範本的設計與運轉資料。" :
     type==="towerData" ? "，提供 YorkCalc 冷卻水塔的額定條件與風機功率資料。" : "，提供狀態機的共用根節點。");
 }
 const portNames = part => CircuitEngine.ports(part);
@@ -2026,9 +2025,9 @@ const propertyHelp = {
 function propertyField(item, label, control) {
   const key = control.dataset.field;
   let help = key === "value" ? mainFieldHelp[item.type] : propertyHelp[key];
-  if ((StudioParts.parts[item.type]?.fcu || item.type==='vavTemplate') && /^medium[123]Id$/.test(key)) {
+  if (StudioParts.parts[item.type]?.fcu && /^medium[123]Id$/.test(key)) {
     const side={medium1Id:"空氣 port_air",medium2Id:"冰水 port_CHW",medium3Id:"熱水 port_HW"}[key];
-    help=(item.type==="vavTemplate" ? side.split(" ")[0] : side)+" 迴路的介質。切換前會提示此側受影響的元件。";
+    help=side+" 迴路的介質。切換前會提示此側受影響的元件。";
   }
   if (!help && StudioParts.parts[item.type]?.fields && Object.hasOwn(StudioParts.parts[item.type].fields,key)) {
     help = key + " · " + label.textContent + "。留空使用預設值 " + StudioParts.parts[item.type].fields[key] + "。";

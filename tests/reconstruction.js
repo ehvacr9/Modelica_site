@@ -867,9 +867,15 @@ document.getElementById("app").addEventListener("load", async event => {
     const types = new Set();
     const examples = [...app.eval("CircuitEngine.tutorials.keys()")];
     const loadExample = key => () => app.installModel(app.eval("CircuitEngine.createTutorial(" + JSON.stringify(key) + ")"));
-    for (const load of [app.loadSystem1, app.loadSystem2, ...examples.map(loadExample)]) {
+    function loadStandaloneParts() {
+      app.loadSystem2();
+      const remaining = Object.keys(app.eval("definitions")).filter(type => !types.has(type));
+      remaining.forEach((type,i) => app.addComponent(type, i*240, -384));
+    }
+    for (const load of [app.loadSystem1, app.loadSystem2, ...examples.map(loadExample), loadStandaloneParts]) {
       load();
-      const original = app.eval("CircuitEngine.generate(model, true)");
+      const generate = () => app.eval(load === loadStandaloneParts ? "CircuitEngine.generate(model)" : "CircuitEngine.generate(model, true)");
+      const original = generate();
       for (const part of state().components) {
         if (types.has(part.type)) continue;
         types.add(part.type);
@@ -885,7 +891,7 @@ document.getElementById("app").addEventListener("load", async event => {
         assert($("properties").querySelector(".property-heading h2")?.textContent===app.eval("definitions")[part.type].name &&
           !$("properties").querySelector(".rotation-controls"),part.id+" 標題或旋轉選單錯誤");
       }
-      assert(app.eval("CircuitEngine.generate(model, true)") === original, "瀏覽元件不得改變模擬輸入");
+      assert(generate() === original, "瀏覽元件不得改變模擬輸入");
     }
     assert(Object.keys(app.eval("definitions")).every(type => types.has(type)), "未涵蓋全部元件");
   });
