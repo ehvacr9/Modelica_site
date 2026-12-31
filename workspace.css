@@ -224,14 +224,14 @@
 .readonly { font-size: 11px; font-weight: 500; color: #94a1b3; }
 .code-view pre { height: 390px; font-size: 13px; line-height: 1.8; }
 .plotting-panel .plot-empty { padding-top: 120px; }
-.plotting-panel #plot-area { padding-top: 30px; }
-.plotting-panel #plot { height: 310px; margin-top: 0; display: block; }
+#plotting [data-field="plot-area"] { padding-top: 30px; }
+#plotting [data-field="plot"] { height: 310px; margin-top: 0; display: block; }
 .plot-legend { max-height: 22vh; overflow: auto; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 7px 14px; margin-bottom: 12px; color: #526174; font-size: 12px; }
 .plot-series { display: inline-flex; align-items: center; gap: 5px; }
 .plot-series-swatch { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
 .plot-chart { display: flex; gap: 8px; min-width: 0; }
-#plot-y-ticks { position: relative; height: 310px; width: 76px; flex: 0 0 76px; color: #8291a4; font-size: 11px; text-align: right; }
-#plot-y-ticks span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
+[data-field="plot-y-ticks"] { position: relative; height: 310px; width: 76px; flex: 0 0 76px; color: #8291a4; font-size: 11px; text-align: right; }
+[data-field="plot-y-ticks"] span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
 .plot-graph { flex: 1; min-width: 0; }
 .replay-controls { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-top: 16px; color: #66778d; font-size: 13px; }
 .replay-controls select { border: 1px solid #e2e8f0; border-radius: 6px; padding: 7px; color: #526174; background: white; }
@@ -261,8 +261,8 @@
   .workspace-panel { margin-top: 16px; }
   .workspace-table-wrap { max-height: 180px; }
   .canvas { height: max(350px, 60vh); height: max(350px, 60dvh); }
-  .plotting-panel #plot { height: 220px; }
-  #plot-y-ticks { height: 220px; width: 64px; flex-basis: 64px; }
+  #plotting [data-field="plot"] { height: 220px; }
+  [data-field="plot-y-ticks"] { height: 220px; width: 64px; flex-basis: 64px; }
 }
 
 :root {
@@ -549,9 +549,9 @@ h3 { font-size: 14px; margin: 9px 0; }
 .view-tab.active { color: #005a9e; box-shadow: 0 1px 2px #00000020; }
 .code-view, .plotting-panel { min-height: 0; padding: 15px; }
 .plotting-panel .plot-empty { padding-top: 90px; }
-.plotting-panel #plot-area { padding-top: 16px; }
-.plotting-panel #plot { height: 250px; }
-#plot-y-ticks { height: 250px; }
+#plotting [data-field="plot-area"] { padding-top: 16px; }
+#plotting [data-field="plot"] { height: 250px; }
+[data-field="plot-y-ticks"] { height: 250px; }
 .properties-empty { height: 145px; font-size: 12px; }
 .properties-empty span { font-size: 28px; }
 .properties-empty strong { font-size: 13px; margin: 6px; }
@@ -811,7 +811,7 @@ h3 { font-size: 14px; margin: 9px 0; }
 .plot-heading, .plot-axes, #axis-picker footer { display:flex; gap:8px; align-items:center; }
 .plot-heading { flex-wrap:wrap; }
 .plot-nav { display:flex; align-items:center; gap:5px; max-width:100%; min-width:0; margin-right:auto; }
-#plot-tabs { position:relative; display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; }
+#plot-tabs { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
 .plot-tab, .plot-close, #add-plot { border:0; border-radius:5px; padding:8px 12px; color:#485f77; background:#f2f5f8; font-size:13px; cursor:pointer; white-space:nowrap; }
 .plot-tab[aria-pressed="true"], .plot-close { background:#e4f1ff; color:#0067b7; font-weight:600; }
 .plot-tab:has(+ .plot-close) { border-radius:5px 0 0 5px; }
@@ -820,14 +820,14 @@ h3 { font-size: 14px; margin: 9px 0; }
 .plot-nav button:enabled:hover { background:#d2e8fc; color:#064d87; }
 .plot-nav button:focus-visible { outline:2px solid #0876c9; outline-offset:-2px; }
 #axis-clear { margin:0 auto 0 0; }
-#plot-style { width:auto; font-size:13px; padding:6px 10px; }
+[data-field="plot-style"] { width:auto; font-size:13px; padding:6px 10px; }
 .plot-axes { margin-top:14px; }
 .plot-axes button[aria-haspopup] { flex:1; min-width:0; display:flex; align-items:center; gap:9px; text-align:left; padding:10px; color:#163b5a; background:#f7fbff; border:1px solid #c6d9e9; border-radius:6px; font-size:13px; cursor:pointer; }
 .plot-axes button[aria-haspopup]:enabled:hover { border-color:#0876c9; }
 .plot-axes b { color:#0067b7; white-space:nowrap; }
 .plot-axes span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 .plot-axes button[aria-haspopup]::after { content:"▾"; margin-left:auto; }
-#plot-swap { font-size:18px; line-height:1; }
+[data-field="plot-swap"] { font-size:18px; line-height:1; }
 #axis-picker { width:min(470px,94vw); padding:18px; border:1px solid #c6d9e9; border-radius:10px; background:white; color:#173752; }
 #axis-picker::backdrop { background:#14233944; }
 #axis-search { width:100%; margin:12px 0; }
@@ -836,19 +836,31 @@ h3 { font-size: 14px; margin: 9px 0; }
 #axis-options input { flex:none; width:16px; height:16px; margin:0; }
 #axis-options label:hover, #axis-options label:has(:checked) { background:#eaf4ff; }
 #axis-picker footer { flex-wrap:wrap; }
-#plot-hover { overflow-wrap:anywhere; font-size:12px; color:#244b6d; }
-#plot-area #plot-label { font-size:12px; }
-#plot-area #plot-range { display:grid; grid-template-columns:1fr 2fr 2fr 2fr 1fr; margin:6px 0 0; font-size:11px; text-align:center; color:#526174; }
-#plot-range span { min-width:0; overflow-wrap:anywhere; }
-#plot-range span:first-child { text-align:left; }
-#plot-range span:last-child { text-align:right; }
-#plot-x-caption { text-align:center; margin:8px 0; font-size:13px; color:#274866; overflow-wrap:anywhere; }
-#plot-area .plot-graph { overflow:hidden; }
-.plotting-panel #plot-area #plot, #plot-area #plot-y-ticks { height:clamp(230px,42vh,500px); }
-#plot { cursor:crosshair; }
+[data-field="plot-hover"] { overflow-wrap:anywhere; font-size:12px; color:#244b6d; }
+#plotting [data-field="plot-area"] [data-field="plot-label"] { font-size:12px; }
+#plotting [data-field="plot-area"] [data-field="plot-range"] { display:grid; grid-template-columns:1fr 2fr 2fr 2fr 1fr; margin:6px 0 0; font-size:11px; text-align:center; color:#526174; }
+#plotting [data-field="plot-range"] span { min-width:0; overflow-wrap:anywhere; }
+#plotting [data-field="plot-range"] span:first-child { text-align:left; }
+#plotting [data-field="plot-range"] span:last-child { text-align:right; }
+[data-field="plot-x-caption"] { text-align:center; margin:8px 0; font-size:13px; color:#274866; overflow-wrap:anywhere; }
+[data-field="plot-area"] .plot-graph { overflow:hidden; }
+#plotting [data-field="plot-area"] [data-field="plot"], #plotting [data-field="plot-area"] [data-field="plot-y-ticks"] { height:clamp(230px,42vh,500px); }
+[data-field="plot"] { cursor:crosshair; }
 #plotting { container-type:inline-size; overflow:auto; }
 @container (max-width: 510px) {
   .plot-axes { display:grid; grid-template-columns:minmax(0,1fr) auto; }
-  #plot-swap { grid-area:1/2/3/3; }
-  #plot-range span:nth-child(even) { visibility:hidden; }
+  [data-field="plot-swap"] { grid-area:1/2/3/3; }
+  #plotting [data-field="plot-range"] span:nth-child(even) { visibility:hidden; }
 }
+
+#plotting { background:#f5f7fa; padding:10px; max-height:100%; }
+.plot-card { background:white; border:1px solid #ccd7e2; border-radius:8px; padding:14px; }
+.plot-card.selected { border-color:#72afe4; }
+.plot-tab { cursor:grab; }
+.plot-tab::before { content:"⠿"; margin-right:7px; color:#65839c; }
+.plot-card.before { box-shadow:0 -4px #0876c9; }
+.plot-card.after { box-shadow:0 4px #0876c9; }
+#add-plot { width:100%; margin-top:12px; padding:10px; border:1px dashed #90b7d9; color:#075c9e; background:white; font-size:14px; }
+#add-plot:enabled:hover { background:#e4f1ff; }
+#plotting .plot-card [data-field="plot"] { width:100%; border:solid #e4e9f1; border-width:0 0 1px 1px; }
+.plot-card .plot-empty { padding:55px 0; }

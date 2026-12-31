@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-51">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-52">
 </head>
 <body>
   <header class="topbar">
@@ -87,19 +87,24 @@
         </div>
       </section>
       <section id="plotting" class="plotting-panel" role="tabpanel" aria-labelledby="tab-plotting" hidden>
+        <div id="plot-tabs"></div>
+        <button id="add-plot" type="button" disabled>＋ 新增繪圖區</button>
+        <template id="plot-template"><article class="plot-card">
         <div class="plot-heading">
           <div class="plot-nav" role="group" aria-label="繪圖區">
-            <div id="plot-tabs"></div>
-            <button id="add-plot" type="button" title="新增繪圖區" aria-label="新增繪圖區" disabled>＋</button>
+            <button type="button" class="plot-tab"></button><button type="button" class="plot-close">×</button>
           </div>
-          <select id="plot-style" aria-label="圖表類型" disabled><option value="line">折線圖</option><option value="scatter">散點圖</option></select>
-          <button id="plot-time" class="button subtle" disabled>回到時間軸</button>
+          <select data-field="plot-style" aria-label="圖表類型" disabled><option value="line">折線圖</option><option value="scatter">散點圖</option></select>
+          <button data-field="plot-time" class="button subtle" disabled>回到時間軸</button>
         </div>
         <div class="plot-axes">
-          <button id="plot-x" aria-haspopup="dialog" disabled><b>X 軸</b><span>時間 (s)</span></button>
-          <button id="plot-swap" class="button subtle" aria-label="交換 X 軸與 Y 軸" title="交換 X 軸與 Y 軸" disabled>⇄</button>
-          <button id="plot-y" aria-haspopup="dialog" disabled><b>Y 軸</b><span>選擇變數</span></button>
+          <button data-field="plot-x" aria-haspopup="dialog" disabled><b>X 軸</b><span>時間 (s)</span></button>
+          <button data-field="plot-swap" class="button subtle" aria-label="交換 X 軸與 Y 軸" title="交換 X 軸與 Y 軸" disabled>⇄</button>
+          <button data-field="plot-y" aria-haspopup="dialog" disabled><b>Y 軸</b><span>選擇變數</span></button>
         </div>
+        <div data-field="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>模擬完成後，可自訂 X、Y 軸，或從右側勾選 Y 軸變數。</p></div>
+        <div data-field="plot-area" hidden><div data-field="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><div class="plot-chart"><div data-field="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg data-field="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div data-field="plot-range"></div><div data-field="plot-x-caption"></div></div></div><output data-field="plot-hover" class="muted" hidden></output></div>
+        </article></template>
         <dialog id="axis-picker" aria-labelledby="axis-heading">
           <h2 id="axis-heading">選擇變數</h2>
           <input id="axis-search" type="search" placeholder="搜尋變數、元件或單位" aria-label="搜尋座標軸變數" autocomplete="off">
@@ -110,8 +115,6 @@
             <button id="axis-apply" class="button primary">套用</button>
           </footer>
         </dialog>
-        <div id="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>模擬完成後，可自訂 X、Y 軸，或從右側勾選 Y 軸變數。</p></div>
-        <div id="plot-area" hidden><div id="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><div class="plot-chart"><div id="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg id="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div id="plot-range"></div><div id="plot-x-caption"></div></div></div><output id="plot-hover" class="muted" hidden></output></div>
       </section>
     </section>
     <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
@@ -273,7 +276,7 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-48"></script><script src="./engine.js?v=20261231-51"></script>
+  <script src="./studio-parts.js?v=20261231-48"></script><script src="./engine.js?v=20261231-52"></script>
   <script src="./router.js?v=20261231-48"></script>
   <script src="./layout.js?v=20261231-48"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
@@ -282,6 +285,6 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./app.js?v=20261231-51"></script>
+  <script src="./app.js?v=20261231-52"></script>
 </body>
 </html>

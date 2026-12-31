@@ -132,7 +132,7 @@ function clearResults() {
   $("solver-diagnostics").hidden = true;
   $("solver-messages").textContent = "";
   $("result-notes").textContent = "數值為模擬結束值。";
-  updateCurveProgress = null;
+  currentPlot.progress = null;
   currentPlot.y = new Set();
   syncAxes();
   currentPlot.colors.clear();
@@ -2713,7 +2713,7 @@ function variableQuantity(name) {
   return {quantity: `${quantity.quantity}變化率`, unit: `${quantity.unit}/s`};
 }
 
-let updateCurveProgress = null;
+
 // A Case shares one result table and replay clock across all its plots.
 function newPlot(id, x) {
   return {id, x, y:new Set(), style:"line", colors:new Map(), custom:new Set()};
@@ -2759,59 +2759,108 @@ function restorePlots(saved) {
   renderPlotTabs();
 }
 
+const stack=$("plot-tabs");
+let draggedPlot;
 function activatePlot(plot) {
+  if (currentPlot===plot) return;
   currentPlot=plot;
-  renderPlotTabs(true);
+  markActivePlot();
   syncVariableSelection();
-  drawSelectedVariables();
 }
 
-function renderPlotTabs(focus=false) {
-  const tabs=$("plot-tabs");
-  tabs.replaceChildren();
-  $("plot-style").value=currentPlot.style;
-  $("add-plot").disabled=!simulationResult;
-  for (const plot of plots) {
-    const active=plot===currentPlot;
-    const tab=document.createElement("button");
-    tab.type="button";
-    tab.className="plot-tab";
-    tab.textContent="Plot"+plot.id;
-    tab.setAttribute("aria-pressed",String(active));
-    tab.onclick=()=>{ if (!active) activatePlot(plot); };
-    tabs.append(tab);
-    if (active && plots.length>1) {
-      const close=document.createElement("button");
-      close.type="button";
-      close.className="plot-close";
-      close.textContent="×";
-      close.title="移除 "+tab.textContent;
-      close.setAttribute("aria-label",close.title);
-      close.onclick=()=>{
-        if (plot.y.size && !confirm("移除 "+tab.textContent+"？模擬資料和其他圖表會保留。")) return;
-        const i=plots.indexOf(plot);
-        plots.splice(i,1);
-        activatePlot(plots[Math.min(i,plots.length-1)]);
-      };
-      tabs.append(close);
+function markActivePlot() {
+  for (const p of plots) {
+    const active=p===currentPlot;
+    p.card.classList.toggle("selected",active);
+    p.card.querySelector(".plot-tab").setAttribute("aria-pressed",String(active));
+    p.card.querySelector(".plot-close").hidden=!active || plots.length===1;
+    for (const field of p.card.querySelectorAll("[data-field]")) {
+      if (active) field.id=field.dataset.field;
+      else field.removeAttribute("id");
     }
-    if (active && focus) tab.focus({preventScroll:true});
   }
-  revealPlot();
+}
+
+function movePlot(plot,index) {
+  const from=plots.indexOf(plot);
+  if (index<0 || index>=plots.length || from===index) return;
+  plots.splice(from,1);
+  plots.splice(index,0,plot);
+  stack.insertBefore(plot.card,plots[index+1]?.card ?? null);
+  plot.card.querySelector(".plot-tab").focus({preventScroll:true});
+  plot.card.scrollIntoView({block:"nearest"});
+}
+
+function createPlotCard(plot) {
+  const card=plot.card=$("plot-template").content.firstElementChild.cloneNode(true);
+  const tab=card.querySelector(".plot-tab");
+  tab.textContent="Plot"+plot.id;
+  tab.title="上下拖曳排序，或按 Alt ＋ ↑ / ↓";
+  tab.draggable=true;
+  tab.onkeydown=e=>{
+    if (!e.altKey || !["ArrowUp","ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    movePlot(plot,plots.indexOf(plot)+(e.key==="ArrowUp"?-1:1));
+  };
+  tab.ondragstart=e=>{
+    draggedPlot=plot;
+    e.dataTransfer.setData("text/plain",tab.textContent);
+    e.dataTransfer.effectAllowed="move";
+  };
+  const clear=()=>card.classList.remove("before","after");
+  tab.ondragend=()=>{draggedPlot=null;plots.forEach(p=>p.card.classList.remove("before","after"));};
+  const below=e=>e.clientY>card.getBoundingClientRect().top+card.offsetHeight/2;
+  card.ondragover=e=>{
+    if (!draggedPlot || draggedPlot===plot) return;
+    e.preventDefault();
+    clear();
+    card.classList.add(below(e)?"after":"before");
+  };
+  card.ondragleave=clear;
+  card.ondrop=e=>{
+    clear();
+    if (!draggedPlot) return;
+    e.preventDefault();
+    const i=plots.indexOf(plot), from=plots.indexOf(draggedPlot);
+    movePlot(draggedPlot,i+Number(below(e))-Number(from<i));
+    draggedPlot=null;
+  };
+  const close=card.querySelector(".plot-close");
+  close.title="移除 "+tab.textContent;
+  close.setAttribute("aria-label",close.title);
+  close.onclick=()=>{
+    if (plot.y.size && !confirm("移除 "+tab.textContent+"？模擬資料和其他圖表會保留。")) return;
+    const i=plots.indexOf(plot);
+    plots.splice(i,1);
+    card.remove();
+    activatePlot(plots[Math.min(i,plots.length-1)]);
+    revealPlot();
+  };
+  card.addEventListener("click",()=>activatePlot(plot),true);
+  card.addEventListener("change",()=>activatePlot(plot),true);
+  const field=name=>card.querySelector('[data-field="'+name+'"]');
+  field("plot-style").value=plot.style;
+  bindPlotControls(field);
+  stack.append(card);
+}
+
+function renderPlotTabs() {
+  stack.replaceChildren();
+  $("add-plot").disabled=!simulationResult;
+  for (const plot of plots) createPlotCard(plot);
+  markActivePlot();
 }
 
 function revealPlot() {
-  const tabs=$("plot-tabs");
-  const active=tabs.querySelector('[aria-pressed="true"]');
-  if (!active) return;
-  if (active.offsetLeft < tabs.scrollLeft) tabs.scrollLeft=active.offsetLeft;
-  else if (active.offsetLeft+active.offsetWidth+30>tabs.clientWidth+tabs.scrollLeft)
-    tabs.scrollLeft=active.offsetLeft+active.offsetWidth+30-tabs.clientWidth;
+  currentPlot.card?.scrollIntoView({block:"nearest"});
 }
 $("add-plot").onclick=()=>{
   const plot=newPlot(nextPlot++,simulationResult.timeIndex);
   plots.push(plot);
+  createPlotCard(plot);
   activatePlot(plot);
+  drawSelectedVariables();
+  revealPlot();
 };
 renderPlotTabs();
 function axisLabel(index) {
@@ -2909,20 +2958,22 @@ function openAxisPicker(axis) {
   search.focus();
 }
 $("axis-picker").addEventListener("keydown",event=>event.stopPropagation());
-$("plot-x").onclick=()=>openAxisPicker("X");
-$("plot-y").onclick=()=>openAxisPicker("Y");
-$("plot-swap").onclick=()=>{
-  const y=[...currentPlot.y][0];
-  currentPlot.y=new Set([currentPlot.x]);
-  currentPlot.x=y;
-  syncVariableSelection();
-  drawSelectedVariables();
-};
-$("plot-time").onclick=()=>{
-  currentPlot.x=simulationResult.timeIndex;
-  drawSelectedVariables();
-};
-$("plot-style").onchange=()=>{currentPlot.style=$("plot-style").value;drawSelectedVariables();};
+function bindPlotControls(field) {
+  field("plot-x").onclick=()=>openAxisPicker("X");
+  field("plot-y").onclick=()=>openAxisPicker("Y");
+  field("plot-swap").onclick=()=>{
+    const y=[...currentPlot.y][0];
+    currentPlot.y=new Set([currentPlot.x]);
+    currentPlot.x=y;
+    syncVariableSelection();
+    drawSelectedVariables();
+  };
+  field("plot-time").onclick=()=>{
+    currentPlot.x=simulationResult.timeIndex;
+    drawSelectedVariables();
+  };
+  field("plot-style").onchange=()=>{currentPlot.style=field("plot-style").value;drawSelectedVariables();};
+}
 
 // Both coordinates use the same output row, including repeated event times.
 // Playback always advances in simulation time, even when X reverses direction.
@@ -3052,7 +3103,7 @@ function drawPlot(result, times, horizontal) {
     hover.textContent=text;
     hover.hidden=!text;
   };
-  updateCurveProgress = () => {
+  currentPlot.progress = () => {
     hover.hidden=true;
     let low = 0, high = times.length;
     while (low < high) {
@@ -3084,7 +3135,7 @@ function drawPlot(result, times, horizontal) {
       if (mask) status.textContent=stopped ? " · 停流" : scatter ? " · 已略過停流點" : " · 斷線處為停流";
     }
   };
-  updateCurveProgress();
+  currentPlot.progress();
   svg.setAttribute("aria-label",result.map(s=>s.variable).join("、")+" 對 "+horizontal.label+(scatter?" 散點圖":" 折線圖"));
   $("plot-range").replaceChildren();
   const horizontalTicks=Array.from({length:5},(_,i)=>left+(right-left)*i/4);
@@ -3177,7 +3228,7 @@ $("select-all-variables").addEventListener("change", event => {
 function drawSelectedVariables() {
   syncAxes();
   $("plot-hover").hidden=true;
-  updateCurveProgress = null;
+  currentPlot.progress = null;
   if (!simulationResult || currentPlot.y.size === 0) {
     $("plot-label").replaceChildren();
     $("plot").replaceChildren();
@@ -3225,7 +3276,7 @@ function pauseReplay() {
 
 function redrawReplay() {
   updateReplayControls();
-  updateCurveProgress?.();
+  for (const plot of plots) plot.progress?.();
 }
 
 $("replay-play").addEventListener("click", () => {
@@ -3365,6 +3416,14 @@ function showResults(raw, saved = null) {
   if (saved) {
     filterWorkspace();
     replayTime = saved.time ?? replayTime;
+    const selected=currentPlot;
+    for (const plot of plots) {
+      if (plot===selected) continue;
+      activatePlot(plot);
+      drawSelectedVariables();
+    }
+    activatePlot(selected);
+    revealPlot();
     syncVariableSelection();
     drawSelectedVariables();
     updateReplayControls();

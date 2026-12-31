@@ -552,17 +552,30 @@ document.getElementById("app").addEventListener("load", async event => {
     tabs()[1].click();
     assert(color().value==="#123456" && $("plot").querySelectorAll("path").length===2 &&
       $("plot-x").textContent.includes("flow"),"Plot2 未恢復");
+    const cards=()=>[...doc.querySelectorAll(".plot-card")];
+    assert(cards().every(c=>c.querySelector("svg").childElementCount>0) && cards()[1].offsetTop>cards()[0].offsetTop,"兩張圖應上下同時顯示");
+    assert(cards().every(c=>c.querySelector("svg").getBoundingClientRect().height===c.querySelector('[data-field="plot-y-ticks"]').getBoundingClientRect().height),"各圖高度應與刻度一致");
+    const dataTransfer=new app.DataTransfer();
+    const drag=(el,type)=>el.dispatchEvent(new app.DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,clientY:cards()[0].getBoundingClientRect().top+1}));
+    const source=tabs()[1];
+    drag(source,"dragstart");
+    drag(cards()[0],"dragover");
+    drag(cards()[0],"drop");
+    drag(source,"dragend");
+    assert(tabs()[0]===source && app.savePlots().items[0].id===2,"拖曳後順序錯誤");
+    source.dispatchEvent(new app.KeyboardEvent("keydown",{key:"ArrowDown",altKey:true}));
+    assert(tabs()[1]===source,"鍵盤排序錯誤");
     const saved=app.savePlots();
     app.showResults({...raw,names:["time","flow","vol.T","power"],columns:[raw.columns[0],raw.columns[2],raw.columns[1],raw.columns[3]]},{plots:saved});
     assert(app.eval("currentPlot.id===2 && currentPlot.x===1 && currentPlot.y.has(2)") &&
       $("plot-style").value==="scatter","重算後應依名稱找回座標");
     $("add-plot").click();
-    $("plot-tabs").querySelector(".plot-close").click();
+    $("plot-tabs").querySelector(".selected .plot-close").click();
     assert(tabs().length===2 && app.eval("currentPlot.id===2"),"移除後應顯示相鄰圖表");
     $("add-plot").click();
     assert(tabs()[2].textContent==="Plot4","編號不應撞名");
     app.loadSystem1();
-    assert(tabs().length===1 && $("add-plot").disabled && !$("plot-tabs").querySelector(".plot-close"),"模型修改後不應沿用舊圖");
+    assert(tabs().length===1 && $("add-plot").disabled && !$("plot-tabs").querySelector(".plot-close:not([hidden])"),"模型修改後不應沿用舊圖");
   });
 
   test("mover axes use the flow, pressure or speed command unit",()=>{
