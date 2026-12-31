@@ -198,6 +198,7 @@ function activateTab(tabId, choices, restoring=false) {
   if (choices === viewTabs) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
     if (tabId === "tab-code-view") updateCode();
+    if (tabId === "tab-plant-view") PumpPreview(model);
   }
   if ((tabId === "tab-modeling" || tabId === "tab-model-view") && !$("model-view").hidden) {
     if (fitOnShow) fitView();
@@ -207,7 +208,7 @@ function activateTab(tabId, choices, restoring=false) {
 }
 
 const primaryTabs = [["model-parameters", "parameters"], ["tab-modeling", "modeling"], ["tab-solver", "solver"], ["tab-plotting", "plotting"]];
-const viewTabs = [["tab-model-view", "model-view"], ["tab-code-view", "code-view"]];
+const viewTabs = [["tab-model-view", "model-view"], ["tab-code-view", "code-view"], ["tab-plant-view","plant-view"]];
 function wireTabs(choices) {
   for (const [id] of choices) {
     $(id).addEventListener("click", () => activateTab(id, choices));
@@ -2371,6 +2372,7 @@ function render(refreshProperties = true) {
   drawWires();
   if (refreshProperties) renderProperties();
   updateCode();
+  if (!$("plant-view").hidden) PumpPreview(model);
 }
 
 function appendComponent(candidate,type,x,y) {
@@ -4901,7 +4903,7 @@ function saveSheet() {
   return {
     model,...selectionState(),view:{...view},fitOnShow,
     primary:primaryTabs.find(([,panel])=>!$(panel).hidden)[0],
-    mode:$("model-view").hidden?"tab-code-view":"tab-model-view",
+    mode:viewTabs.find(([,panel])=>!$(panel).hidden)[0],
     options:displayOptions.map(id=>$(id).checked),
     undo:modelUndo.slice(),redo:modelRedo.slice(),unit:$("duration-unit").value,
     // Keep incomplete formulas and invalid rows editable without committing them.

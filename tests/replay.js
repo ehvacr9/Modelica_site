@@ -34,6 +34,25 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(["100", "500", "1000"].every(value =>
       [...$("replay-speed").options].some(option => option.value === value)), "缺少高速播放選項");
   });
+  test("parallel pump preview renders the connected model and rejects a broken circuit",()=>{
+    app.installModel(app.eval("CircuitEngine.createTutorial('Movers.PumpsParallel')"));
+    $("tab-plant-view").click();
+    const canvas=$("plant-canvas");
+    assert(!canvas.hidden && $("model-view").hidden && $("code-view").hidden,"3D 視圖切換失敗");
+    frame(0);
+    const initial=canvas.toDataURL();
+    $("plant-in").click();frame(1);
+    assert(initial!==canvas.toDataURL(),"立體預覽未縮放");
+    $("plant-reset").click();frame(2);
+    assert(initial===canvas.toDataURL(),"重設視角不一致");
+    const saved=app.saveSheet();
+    app.eval("model.wires.pop();render()");
+    assert(canvas.hidden && !$("plant-empty").hidden,"拆線後仍顯示完整水路");
+    assert(saved.mode==="tab-plant-view","Case 未記錄視圖");
+    $("tab-model-view").click();
+    app.loadSystem1();
+  });
+
   test("tabs hide settings and initial controls are disabled", () => {
     assert($("result-sidebar").hidden && !$("model-settings").hidden, "建模頁不應顯示結果側欄");
     $("tab-plotting").click();
