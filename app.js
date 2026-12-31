@@ -3030,7 +3030,25 @@ function drawPlot(result, times, horizontal) {
     swatch.title=label;
     const reading = document.createElement("strong");
     reading.className = "plot-reading";
-    legend.append(swatch, document.createTextNode(series.name), reading);
+    const picker=document.createElement("span");
+    picker.className="plot-style-picker";
+    const select=document.createElement("select");
+    select.setAttribute("aria-label","設定 "+series.name+" 線型");
+    select.title=series.name+" · "+label+"（點選更改線型）";
+    for (const [key,[text]] of lineStyles) {
+      const option=document.createElement("option");
+      option.label=text;
+      option.value=key;
+      select.add(option);
+    }
+    select.value=series.style;
+    select.onchange=()=>{
+      currentPlot.styles.set(series.name,select.value);
+      drawSelectedVariables();
+      $("plot-label").querySelectorAll(".plot-style-picker select")[index].focus({preventScroll:true});
+    };
+    picker.append(swatch,select);
+    legend.append(picker, document.createTextNode(series.name), reading);
     $("plot-label").append(legend);
     const ys = Array.from(series.values,y);
     const points = ys.map((v,i)=>{
@@ -3156,9 +3174,6 @@ function syncVariableSelection() {
   }
   document.querySelectorAll(".workspace-variable").forEach(button => {
     const index=Number(button.dataset.index);
-    const style=button.parentElement.querySelector(".workspace-line-style");
-    style.hidden=editingX || !currentPlot.y.has(index);
-    if (!style.hidden) style.value=currentPlot.styles.get(simulationResult.names[index]);
     const selected=editingX ? currentPlot.x===index : currentPlot.y.has(index);
     const check=button.parentElement.querySelector(".workspace-check");
     if (editingX && !selected) check.checked=false;
@@ -3382,15 +3397,7 @@ function showResults(raw, saved = null) {
     };
     color.addEventListener("input", updateColor);
     color.addEventListener("change", updateColor);
-    const style=document.createElement("select");
-    style.className="workspace-line-style";
-    style.setAttribute("aria-label","設定 "+name+" 線型");
-    for (const [key,[label]] of lineStyles) style.add(new Option(label,key));
-    style.onchange=()=>{
-      currentPlot.styles.set(name,style.value);
-      drawSelectedVariables();
-    };
-    controls.append(checkbox, color, button, style);
+    controls.append(checkbox, color, button);
     const source = result.sources.get(name);
     if (source) {
       const tag = document.createElement("span");

@@ -591,7 +591,9 @@ document.getElementById("app").addEventListener("load", async event => {
     chooseAxis("y",1,2,3,4);
     const styles=()=>[...$("plot").querySelectorAll("polyline")].map(l=>l.getAttribute("stroke-dasharray"));
     assert(new Set(styles()).size===4,"重疊曲線未自動區分線型");
-    const control=doc.querySelector('[data-variable-row="1"] .workspace-line-style');
+    assert(!$("workspace-variables").querySelector("select"),"變數工作區不應有線型選單");
+    const control=$("plot-label").querySelector(".plot-style-picker select");
+    assert(control.options.length===4 && control.options[0].label==="實線","圖例應提供四種線型");
     control.value="dashdot";
     control.dispatchEvent(new app.Event("change"));
     input("replay-progress","5000");
