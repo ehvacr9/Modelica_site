@@ -1436,6 +1436,9 @@ document.getElementById("app").addEventListener("load", async event => {
     const key = before < max ? "ArrowLeft" : "ArrowRight";
     separator.dispatchEvent(new app.KeyboardEvent("keydown", {key, bubbles:true}));
     const after = inspector.getBoundingClientRect().width;
+    const bar=doc.querySelector(".sheet-bar").getBoundingClientRect();
+    assert(Math.abs(bar.right-doc.querySelector(".workspace").getBoundingClientRect().right)<1 &&
+      Math.abs(bar.bottom-inspector.getBoundingClientRect().bottom)<1,"Case 列應跟隨中央工作區右緣，屬性欄維持全高");
     assert((key === "ArrowLeft" ? after > before : after < before) &&
       separator.getAttribute("aria-valuenow") === String(Math.round(after)),
       "右側欄分隔線未調整欄寬");
@@ -1456,8 +1459,8 @@ document.getElementById("app").addEventListener("load", async event => {
     const checkCaseBar=()=>{
       const bar=doc.querySelector(".sheet-bar").getBoundingClientRect();
       assert(Math.abs(bar.left-workspace.getBoundingClientRect().left)<1 &&
-        Math.abs(bar.right-$("sheet-workspace").getBoundingClientRect().right)<1 &&
-        Math.abs(bar.bottom-sidebar.getBoundingClientRect().bottom)<1,"Case 列應從中央工作區左緣延伸到右側，元件庫維持全高");
+        Math.abs(bar.right-workspace.getBoundingClientRect().right)<1 &&
+        Math.abs(bar.bottom-sidebar.getBoundingClientRect().bottom)<1,"Case 列應限於中央工作區，元件庫維持全高");
     };
     separator.dispatchEvent(new app.KeyboardEvent("keydown", {key:"End", bubbles:true}));
     checkCaseBar();

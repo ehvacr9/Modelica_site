@@ -280,7 +280,7 @@ body {
   background: #f3f3f3;
 }
 .sheet-bar {
-  grid-column: 3 / -1;
+  grid-column: 3;
   grid-row: 2;
   min-width: 0;
   position: sticky;
@@ -610,7 +610,8 @@ h3 { font-size: 14px; margin: 9px 0; }
     height: calc(100dvh - 58px);
     grid-template-rows: minmax(0, 1fr) var(--sheet-height);
   }
-  .layout > .sidebar, .layout > .sidebar-resizer { grid-row: 1 / -1; }
+  .layout > .sidebar, .layout > .sidebar-resizer,
+  .layout > .inspector, .layout > .inspector-resizer { grid-row: 1 / -1; }
   .layout > .sidebar, .layout > .inspector { overflow-y: auto; }
 }
 @media(max-width:1100px) and (min-width:701px) {
