@@ -965,6 +965,12 @@ test("unsupported when loops retain diagnostics without a full library retry", (
     catch (error) { failure=error; }
     assert(failure?.message.includes("事件迴路") && failure.diagnostics.includes("initialization") &&
       first.terminated && workers.length===1,"編譯器限制不應觸發完整函式庫重試");
+    const run = first.commands.find(m=>m.src?.startsWith("simulate(StudioChillerPlantGuideline36ClosedLoop"))?.src;
+    const filter = new RegExp("^(?:"+run.match(/variableFilter="([^"]+)"/)[1]+")$");
+    assert(run.includes("-emit_protected") && !filter.test("$cse107.T") &&
+      ["chiPla.chiPlaCon.staSetCon.yCapReq","chiPla.chiPlaCon.towCon.towFanSpe.fanSpeRetTem.parLoaRat.y",
+       "chiPla.chi2.PLR1","chiPla.cooTow1.Q_flow","supAirTem.T"].every(name=>filter.test(name)),
+      "ClosedLoop 應輸出原始需求與設備訊號，排除編譯器暫存欄位");
   }));
 
 test("reuses installation offline and retries a missing dependency with full Buildings", () =>

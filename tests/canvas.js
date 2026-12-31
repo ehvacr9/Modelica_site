@@ -332,6 +332,17 @@ document.getElementById("app").addEventListener("load", async event => {
         if (key==="ChillerPlant.Guideline36.ClosedLoop") {
           assert($("tutorial-summary").textContent.includes("事件迴路相容模型") && app.variableQuantity("supAirTem.T").unit==="K",
             "機房控制器相容說明或送風溫度單位遺漏");
+          const request="chiPla.chiPlaCon.staSetCon.yCapReq";
+          const ratio="chiPla.chiPlaCon.towCon.towFanSpe.fanSpeRetTem.parLoaRat.y";
+          assert(app.variableQuantity(request)?.unit==="W" && app.variableQuantity(ratio)?.unit==="1" &&
+            app.variableQuantity("chiPla.cooTow1.Q_flow")?.unit==="W","冰水機房診斷量的單位錯誤");
+          const sample={names:["time",request,ratio,"chiPla.chi1.PLR1","chiPla.chi2.PLR1"],timeIndex:0,
+            columns:[[100,150,150,200],[0,80000,120000,110000],[0,0.8,1.2,1.1],[0,0.4,0.3,0.2],[0,0.1,0.25,0.2]]};
+          const note=app.plantDemandNote(sample);
+          assert(["50 秒","120.00 kW","100.00 kW","120.00%","30.00%","25.00%"].every(s=>note.includes(s)),
+            "需求比應以事件後的峰值和同一時刻的主機出力計算");
+          sample.columns[2]=[0,0.8,1,0.9];
+          assert(!app.plantDemandNote(sample),"未超過設計需求不應顯示警示");
           assert(doc.querySelectorAll(".wire-domain-integer").length>0,"缺少整數請求線");
         } else if (key==="ChillerPlant.DataCenter.Renewables") {
           assert(app.variableQuantity("bat.SOC").unit==="1" && app.variableQuantity("dataCenterContinuousTimeControl.PAC").unit==="W",

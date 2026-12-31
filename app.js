@@ -2118,6 +2118,39 @@ const quantityByUnit = new Map(resultFields.map(([quantity,unit]) => [unit,quant
 for (const [unit, quantity] of [["K","溫度"],["Pa","壓力"],["W","功率"],["J","能量"],["1","無因次"],["K/s","溫度變化率"]])
   quantityByUnit.set(unit,quantity);
 
+const plantDemandField = "chiPlaCon.staSetCon.yCapReq";
+const plantRatioField = "chiPlaCon.towCon.towFanSpe.fanSpeRetTem.parLoaRat.y";
+const plantReadings = new Map([
+  [plantDemandField, {unit:"W", quantity:"機房需求冷量"}],
+  [plantRatioField, {unit:"1", quantity:"機房需求與控制設計容量比"}],
+  ["conWatSupTem.T", {unit:"K", quantity:"冷卻水供水溫度"}],
+  ["conWatRetTem.T", {unit:"K", quantity:"冷卻水回水溫度"}]
+]);
+for (const i of [1,2]) {
+  plantReadings.set(`chi${i}.PLR1`, {unit:"1", quantity:"主機部分負載率"});
+  plantReadings.set(`chi${i}.QEva_flow`, {unit:"W", quantity:"蒸發器熱流率"});
+  plantReadings.set(`chi${i}.QCon_flow`, {unit:"W", quantity:"冷凝器熱流率"});
+  plantReadings.set(`cooTow${i}.Q_flow`, {unit:"W", quantity:"冷卻塔熱流率"});
+  plantReadings.set(`cooTow${i}.PFan`, {unit:"W", quantity:"冷卻塔風扇功率"});
+}
+
+function plantDemandNote(result) {
+  const column = name => result.columns[result.names.indexOf(name)];
+  const ratio = column("chiPla."+plantRatioField);
+  const demand = column("chiPla."+plantDemandField);
+  if (!ratio?.length || !demand) return "";
+  let peak = 0;
+  for (let i=1; i<ratio.length; i++) if (ratio[i]>ratio[peak]) peak=i;
+  if (!(ratio[peak]>1)) return "";
+  const times = result.columns[result.timeIndex];
+  const kw = demand[peak]/1000;
+  const elapsed = Math.round(times[peak]-times[0]);
+  const loads = [1,2].map(i=>column(`chiPla.chi${i}.PLR1`)?.[peak]);
+  const detail = loads.every(Number.isFinite) ?
+    `當時兩台主機的負載率分別為 ${loads.map(v=>(100*v).toFixed(2)+"%").join("、")}。` : "";
+  return ` 啟動後 ${elapsed} 秒，機房需求峰值 ${kw.toFixed(2)} kW，達控制設計容量 ${(kw/ratio[peak]).toFixed(2)} kW 的 ${(ratio[peak]*100).toFixed(2)}%。此比例不代表冷卻塔負載率。${detail}`;
+}
+
 function variableQuantity(name) {
   if (name === "time") return {quantity: "時間", unit: "s"};
   const derivative = /^der\((.+)\)$/.exec(name);
@@ -2131,7 +2164,8 @@ function variableQuantity(name) {
   })[component.type];
   const xmlUnit = meterUnit || resultUnits.get(component.type + "." + parts.slice(1).join("."));
   const unit = xmlUnit?.replace("m3", "m³").replace("m2", "m²");
-  const metadata = resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
+  const metadata = (component.type==="g36Plant" && plantReadings.get(field)) ||
+    resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
   if (!metadata) return null;
   const quantity = {unit:metadata.unit, quantity:weatherSignalNames[field] || metadata.quantity};
   if (!derivative) return quantity;
@@ -2430,6 +2464,7 @@ function showResults(raw, switching = false) {
   $("result-notes").textContent = original ? "原始結束值與曲線，包含停流時的端口讀值。" :
     "顯示結束值。" + (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
     (result.sources.size ? "標記可查看欄位來源。" : "");
+  if (model.tutorial==="ChillerPlant.Guideline36.ClosedLoop") $("result-notes").textContent += plantDemandNote(raw);
   if (!switching) $("workspace-search").value = "";
   $("workspace-search").disabled = false;
   const filter = $("result-filter");

@@ -586,7 +586,10 @@ const CircuitEngine = (() => {
   const plantClass = "Buildings.Examples.ChillerPlant.Guideline36.BaseClasses.Guideline36";
   // Include top-level component outputs and plant commands without writing every
   // internal controller signal at each 30-second scheduling event.
-  const plantFilter = "time|[^.]+[.][^.]+|chiPla[.]chiPlaCon[.](y.*|TChiWatSupSet.*|dpChiWatSet.*)|chiPla[.](chiWatSupTem|chiWatRetTem)[.]T";
+  // The demand ratio is protected. Exclude the compiler's $cse temporaries.
+  const plantFilter = "time|[^.$]+[.][^.]+|chiPla[.]chiPlaCon[.](y.*|TChiWatSupSet.*|dpChiWatSet.*)|chiPla[.](chiWatSupTem|chiWatRetTem|conWatRetTem|conWatSupTem)[.]T" +
+    "|chiPla[.]chi[12][.](PLR1|QEva_flow|QCon_flow)|chiPla[.]cooTow[12][.](Q_flow|PFan)" +
+    "|chiPla[.]chiPlaCon[.](staSetCon[.]yCapReq|towCon[.]towFanSpe[.]fanSpeRetTem[.]parLoaRat[.]y)";
 
   async function executableModel(data, simulation = false, signal) {
     const code = generate(data, simulation);
@@ -1296,7 +1299,7 @@ const CircuitEngine = (() => {
     const code = await executableModel(data, true, signal);
     signal?.throwIfAborted();
     const plant = data.tutorial === closedLoop;
-    const filter = plant ? `,variableFilter="${plantFilter}"` : "";
+    const filter = plant ? `,variableFilter="${plantFilter}",simflags="-emit_protected"` : "";
     const name = modelName(data);
     const spec = tutorials.get(data.tutorial);
     const needsBuildings = !!spec || data.components.some(part => part && types[part.type].className.startsWith("Buildings."));
