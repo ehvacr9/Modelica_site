@@ -52,7 +52,7 @@
           <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="一鍵優化布局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 一鍵優化布局</button></div>
           <div class="canvas-tools"><button id="size-equipment" class="button subtle" aria-haspopup="dialog" aria-controls="sizing-dialog">設備選型</button><button id="check-model" class="button subtle" aria-haspopup="dialog" aria-controls="check-dialog">✓ 智慧建模檢查</button><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
-        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、電力、天氣或控制訊號連線；介質關聯開啟時以灰色虛線顯示（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
+        <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、電力、氣象或控制訊號連線；介質關聯開啟時以灰色虛線顯示（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
@@ -206,7 +206,7 @@
     <h3>模型說明</h3>
     <p>本模型在 SpaceCooling.System1 的基礎上加入開迴路控制的空間冷卻系統，包含室外環境模型 out、熱回收器 hex、冷卻盤管 cooCoi 和風機 fan。回風管將房間的空氣容積 vol 連到熱回收器。氣象資料讀取器 weaDat 連接室外空氣模型 out，也提供熱傳導計算所需的室外溫度 TOut。風管壓降併入熱交換器的壓降計算。</p>
     <p class="muted">譯自 Buildings 14.0.0 官方文件的 Information 模型簡介。<a href="https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System2.html" target="_blank" rel="noreferrer">查看官方文件與原始模型圖</a></p>
-    <p>範例使用芝加哥天氣資料、室內熱增益與開迴路空調，預設模擬 10800 秒。載入後可修改元件、參數與連線。</p>
+    <p>範例使用芝加哥氣象資料、室內熱增益與開迴路空調，預設模擬 10800 秒。載入後可修改元件、參數與連線。</p>
     <div class="module-actions"><button id="load-system2" class="button primary">載入此範例</button><button id="close-system2" class="button subtle" autofocus>關閉</button></div>
   </dialog>
   <dialog id="simulation-dialog" class="simulation-dialog" aria-labelledby="simulation-heading" aria-describedby="simulation-status">
@@ -236,18 +236,18 @@
     <div class="module-actions"><button id="download-modules" class="button success" disabled>下載資源包</button><button id="clear-modules" class="button danger" disabled>清除（釋出空間）</button><button id="close-modules" class="button subtle">關閉</button></div>
   </dialog>
   <dialog id="sizing-dialog" class="modules-dialog" aria-labelledby="sizing-title">
-    <h2 id="sizing-title">設備選型與定容</h2>
+    <h2 id="sizing-title">設備選型與容量計算</h2>
     <div class="sizing-grid">
       <label>選型對象<select id="size-target"></select></label>
-      <label>定容項目<select id="size-rating"></select></label>
+      <label>設計項目<select id="size-rating"></select></label>
       <label class="sizing-wide">需求來源<select id="size-source"></select></label>
       <label><span id="size-demand-label"></span><input id="size-demand" type="number" step="any" min="0"></label>
-      <label>設計餘裕 (%)<input id="size-margin" type="number" min="0" step="any"></label>
+      <label>安全裕度 (%)<input id="size-margin" type="number" min="0" step="any"></label>
       <label><span id="size-limit-label"></span><input id="size-limit" type="number" min="0" step="any"></label>
       <label>備援台數<input id="size-spare" type="number" min="0" step="1"></label>
       <label id="size-temp-row"><span id="size-temp-label"></span><input id="size-delta" type="number" step="any" min="0"></label>
       <label id="size-cp-row"><span id="size-cp-label">定壓比熱 (J/(kg·K))</span><input id="size-cp" type="number" step="any" min="0"></label>
-      <label id="size-pressure-row"><span id="size-pressure-label">每台升壓 (kPa)</span><input id="size-pressure" type="number" step="any" min="0" placeholder="留空保留原設定"></label>
+      <label id="size-pressure-row"><span id="size-pressure-label">每台額定壓差 (kPa)</span><input id="size-pressure" type="number" step="any" min="0" placeholder="留空保留原設定"></label>
     </div>
     <p class="muted" id="size-basis"></p>
     <section id="size-plan" aria-live="polite">
@@ -257,10 +257,10 @@
       <div id="size-warning"></div>
     </section>
     <label id="size-reuse-row" hidden><input id="size-reuse" type="checkbox"> 採用自動選出的同型額定規格與台數</label>
-    <label id="size-replace-row"><input id="size-replace" type="checkbox"> 同意以定容數值取代上述設備的參數引用或公式</label>
+    <label id="size-replace-row"><input id="size-replace" type="checkbox"> 同意以設計值取代上述設備的參數引用或公式</label>
     <div class="module-actions">
       <button class="button subtle" id="size-cancel">取消</button>
-      <button class="button primary" id="size-apply" disabled>套用定容</button>
+      <button class="button primary" id="size-apply" disabled>套用設計值</button>
     </div>
   </dialog>
   <dialog id="balance-dialog" class="modules-dialog" aria-labelledby="balance-heading">
@@ -297,22 +297,22 @@
     <div class="module-actions"><button id="medium-conflict-cancel" type="button" class="button subtle" autofocus>取消連線</button></div>
   </dialog>
   <dialog id="weather-tap-dialog" class="modules-dialog" aria-labelledby="weather-tap-heading">
-    <h2 id="weather-tap-heading">選擇天氣訊號</h2>
+    <h2 id="weather-tap-heading">選擇氣象訊號</h2>
     <label for="weather-tap-select">實數訊號抽頭</label>
     <select id="weather-tap-select"></select>
-    <p class="muted">此總線元件使用一個抽頭；如需其他訊號，請新增另一個天氣總線元件。</p>
+    <p class="muted">此匯流排元件使用一個抽頭；如需其他訊號，請新增另一個氣象匯流排元件。</p>
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-12"></script><script src="./engine.js?v=20261231-32"></script>
+  <script src="./studio-parts.js?v=20261231-33"></script><script src="./engine.js?v=20261231-33"></script>
   <script src="./router.js?v=20261230-4"></script>
   <script src="./layout.js?v=20261231-12"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
   <script src="./tutorial-icons.js?v=20261231-12"></script>
-  <script src="./tutorials.js?v=20261231-20"></script>
+  <script src="./tutorials.js?v=20261231-33"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-32"></script>
-  <script src="./equipment-sizing.js?v=20261231-32"></script>
+  <script src="./app.js?v=20261231-33"></script>
+  <script src="./equipment-sizing.js?v=20261231-33"></script>
 </body>
 </html>

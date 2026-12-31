@@ -166,15 +166,15 @@ const CircuitEngine = (() => {
       ...fluidInitialization
     ],
     heatRecovery: [
-      {field:"secondAirFlow", label:"第二側額定流率 m2_flow_nominal", unit:"kg/s", group:"Nominal", type:"real", fallback:"value", min:1e-12, max:1e12},
+      {field:"secondAirFlow", label:"第二側額定質量流率 m2_flow_nominal", unit:"kg/s", group:"Nominal", type:"real", fallback:"value", min:1e-12, max:1e12},
       {field:"dp1", label:"第一側額定壓降 dp1_nominal", unit:"Pa", group:"Nominal", type:"real", default:200, min:0, max:1e12},
       {field:"dp2", label:"第二側額定壓降 dp2_nominal", unit:"Pa", group:"Nominal", type:"real", default:200, min:0, max:1e12}
     ],
     coolingCoil: [
       {field:"dp1", label:"水側額定壓降 dp1_nominal", unit:"Pa", group:"Nominal", type:"real", default:6000, min:0, max:1e12},
       {field:"dp2", label:"空氣側額定壓降 dp2_nominal", unit:"Pa", group:"Nominal", type:"real", default:200, min:0, max:1e12},
-      {field:"useQFlowNominal", label:"以額定冷卻負荷設定盤管（否則使用 UA）", group:"Nominal", type:"boolean", default:true},
-      {field:"uaNominal", label:"額定熱導 UA_nominal（使用 UA 時）", unit:"W/K", group:"Nominal", type:"real", default:1000, min:1e-12, max:1e12},
+      {field:"useQFlowNominal", label:"以額定冷卻能力設定盤管（否則使用 UA）", group:"Nominal", type:"boolean", default:true},
+      {field:"uaNominal", label:"額定熱導度 UA_nominal（使用 UA 時）", unit:"W/K", group:"Nominal", type:"real", default:1000, min:1e-12, max:1e12},
       {field:"showTemperature", label:"顯示溫度", type:"boolean", default:true},
       {field:"energyDynamics", label:"能量初始條件", group:"Dynamics", type:"dynamics", default:"FixedInitial", options:dynamics}
     ],
@@ -1038,22 +1038,22 @@ const CircuitEngine = (() => {
         unit(p,"冰水主機",chiller.power/1000,"QEva_flow",-1,second);
         unit(p,"冷凝側排熱",chiller.power/1000*(1+1/chiller.cop),"QCon_flow",1,main);
       }
-      if (t==="yorkTower" && tower) unit(p,"冷卻塔",-tower.Q_flow_nominal/1000,"Q_flow",-1,main);
+      if (t==="yorkTower" && tower) unit(p,"冷卻水塔",-tower.Q_flow_nominal/1000,"Q_flow",-1,main);
       if (t==="coolingCoil" || t==="dryCoil")
         unit(p,"冷卻盤管",-v.coolingCapacity/1000,"Q1_flow",1,t==="dryCoil"?main:["p","n"]);
       if (t==="g36Plant") {
         for (let i=1;i<=2;i++) {
           unit(p,"冰水主機",chiller.power/1000,"chi"+i+".QEva_flow",-1,["internalSupply","internalReturn"],"kW",p.id+".chi"+i);
-          unit(p,"冷卻塔",v.mCon_flow_nominal*4.2*6,"cooTow"+i+".Q_flow",-1,["internalHot","internalCold"],"kW",p.id+".cooTow"+i);
+          unit(p,"冷卻水塔",v.mCon_flow_nominal*4.2*6,"cooTow"+i+".Q_flow",-1,["internalHot","internalCold"],"kW",p.id+".cooTow"+i);
         }
-        unit(p,"控制器冷量需求",2*v.mChi_flow_nominal*v.dTChi*4.198,"chiPlaCon.staSetCon.yCapReq");
+        unit(p,"控制器冷房需求",2*v.mChi_flow_nominal*v.dTChi*4.198,"chiPlaCon.staSetCon.yCapReq");
       }
       if (movers.has(t)) {
         const fan=["pressureFan","plantFan","airFan"].includes(t);
-        unit(p,fan?"風機":"水泵",t==="airFan"?v.value:v.m_flow_nominal,"m_flow",0,t==="airFan"?["p","n"]:main,"kg/s");
+        unit(p,fan?"風機":"泵浦",t==="airFan"?v.value:v.m_flow_nominal,"m_flow",0,t==="airFan"?["p","n"]:main,"kg/s");
       }
       if (t==="heatInput" || t==="fixedHeatFlow") unit(p,"熱源負載",undefined,"port.Q_flow",0);
-      if (t==="thermalResistor" || t==="thermalConductor") unit(p,"傳熱量",undefined,"port_a.Q_flow",0);
+      if (t==="thermalResistor" || t==="thermalConductor") unit(p,"熱傳率",undefined,"port_a.Q_flow",0);
       if (t==="acLoad" || t==="dcLoad") unit(p,"用電負載",undefined,"Pow",0);
       if (t==="serverRoom") unit(p,"機房熱負載",v.QRoo_flow/1000,"QSou.Q_flow",0);
     }
@@ -1069,7 +1069,7 @@ const CircuitEngine = (() => {
       if (result || items.length<2 || !bank.total) continue;
       const unit=bank.unit;
       add("info",kind+"並聯 · "+items.length+" 台",
-        `${bank.names} 合計 ${kw(bank.total)} ${unit}，最大一台停機後（N−1）剩 ${kw(bank.reserve)} ${unit}。`+
+        `${bank.names} 合計 ${kw(bank.total)} ${unit}，最大一台停機後的 N−1 可用${unit==="kg/s"?"質量流率":"容量"} ${kw(bank.reserve)} ${unit}。`+
         (unit==="kg/s"?"流量為額定值合計，實際分流需核對壓差與設備曲線。":"此為容量試算，未驗證切換控制。"),bank.first);
     }
     // Match loads only on an unambiguous fluid circuit. Nameplate load is
@@ -1077,7 +1077,7 @@ const CircuitEngine = (() => {
     for (const group of circuits) {
       const match=(kind,side)=>banks.filter(b=>b.kind===kind && b.items.every(x=>group.some(n=>
         n.part===x.p && (!side || n.part.type!=="electricEIR" || n.field.key===side))));
-      for (const [supply,load,side] of [["供熱設備","散熱器"],["冰水主機","冷卻盤管","medium2Id"],["冷卻塔","冷凝側排熱","medium1Id"]]) {
+      for (const [supply,load,side] of [["供熱設備","散熱器"],["冰水主機","冷卻盤管","medium2Id"],["冷卻水塔","冷凝側排熱","medium1Id"]]) {
         const sources=match(supply,side), loads=match(load);
         if (group[0].field.type!=="waterMedium" || sources.length!==1 || !loads.length) continue;
         const source=sources[0];
@@ -1089,7 +1089,7 @@ const CircuitEngine = (() => {
         const multi=source.items.length>1 || demand.length>1;
         if (!multi) {
           if (need>source.total*1.1) add("warning",source.names+" · 額定容量需確認",
-            `${source.names} 為 ${kw(source.total)} kW，${loads[0].names} 的額定需求約 ${kw(need)} kW。請核對同時負載與設計工況。`,source.first);
+            `${source.names} 為 ${kw(source.total)} kW，${loads[0].names} 的額定需求約 ${kw(need)} kW。請核對同時負載與設計條件。`,source.first);
           continue;
         }
         const shortage=need>source.total, atRisk=need>source.reserve;
@@ -1164,11 +1164,11 @@ const CircuitEngine = (() => {
         if (traces===items && items.length>1)
           detail+="各台個別峰值 "+metrics.individual.map(x=>kw(x)).join("、")+" "+unit+"。";
         if (total) {
-          detail+=`占${kind==="控制器冷量需求"?"控制設計值":"額定值"} ${kw(total)} ${unit} 的 ${kw(100*peak/total)}%，超額${elapsed(above,metrics.ratedWindow)}。`;
+          detail+=`占${kind==="控制器冷房需求"?"控制設計值":"額定值"} ${kw(total)} ${unit} 的 ${kw(100*peak/total)}%，超額${elapsed(above,metrics.ratedWindow)}。`;
           if (reserve!==undefined) {
             const margin=Math.abs(peak-reserve)<=reserve*0.001;
-            detail+=`N−1 剩 ${kw(reserve)} ${unit}，`;
-            if (margin) detail+="峰值接近剩餘容量（差距在 0.1% 內），請留意餘裕。";
+            detail+=`N−1 可用${unit==="kg/s"?"質量流率":"容量"} ${kw(reserve)} ${unit}，`;
+            if (margin) detail+="峰值接近 N−1 可用上限（差距在 0.1% 內），請留意餘裕。";
             else if (peak>reserve) detail+=`峰值缺口 ${kw(peak-reserve)} ${unit}，超出${elapsed(risk,metrics.reserveWindow)}。`;
             else detail+="可涵蓋此峰值。";
           }
@@ -1178,22 +1178,22 @@ const CircuitEngine = (() => {
         const alert=peak>total*1.1 || (risk>0 && peak>reserve*1.001);
         if (alert) {
           if (kind==="冷卻盤管") detail+="請核對設計與運轉時的進水、進氣條件。";
-          if (kind==="冷卻塔") detail+="請核對濕球溫度、水流量及冷凝側排熱。";
-          if (kind==="控制器冷量需求") detail+="請另核對主機額定容量。";
+          if (kind==="冷卻水塔") detail+="請核對濕球溫度、水流量及冷凝側排熱。";
+          if (kind==="控制器冷房需求") detail+="請另核對主機額定容量。";
         }
         add(alert?"warning":"info",title,detail,first,undefined,
           {...metrics,total,reserve,unit,fields:traces.map(x=>x.field)});
       }
       report(items,names+" · "+kind,(items.length>1?"同步合計":"")+(items[0].sign===0?"絕對值":""));
-      if (items.length>1 && first.type==="g36Plant" && kind==="冷卻塔")
+      if (items.length>1 && first.type==="g36Plant" && kind==="冷卻水塔")
         report(items.map((x,i)=>({...x,field:key(first,"chi"+(i+1)+".QCon_flow"),sign:1})),names+" · 冷凝側排熱","主機同步排熱");
       if (kind==="冰水主機" && first.type==="g36Plant") {
-        const demand=banks.find(a=>a.first===first && a.kind==="控制器冷量需求");
+        const demand=banks.find(a=>a.first===first && a.kind==="控制器冷房需求");
         report(demand.items,names+" · 需求與主機容量","機房需求");
       }
       if (b.demand) report(b.demand,names+" · 負載側",b.demand.map(x=>x.label).join("、")+" 合計");
     }
-    if (!records) add("info","沒有可評估的負載曲線","此模型未提供可辨識的設備熱量或流量輸出，無法判定動態餘裕。");
+    if (!records) add("info","沒有可評估的負載曲線","此模型未提供可辨識的設備熱傳率或流量輸出，無法判定動態餘裕。");
   }
 
   function flowField(p,port) {
@@ -1258,7 +1258,7 @@ const CircuitEngine = (() => {
         const records=data.components.filter(c=>c.type==="towerData");
         if (records.length===1) {
           const r="@"+records[0].id+".";
-          offer("@flow("+r+"Q_flow_nominal,abs("+r+"TCooIn_nominal-"+r+"TCooOut_nominal),"+waterCp+")","冷卻塔熱平衡 · "+part.id);
+          offer("@flow("+r+"Q_flow_nominal,abs("+r+"TCooIn_nominal-"+r+"TCooOut_nominal),"+waterCp+")","冷卻水塔熱平衡 · "+part.id);
         }
       }
       const through=ports(part).filter(x=>fluidSide(part,x)===next.side);
@@ -1316,7 +1316,7 @@ const CircuitEngine = (() => {
       const area=unique("m^2"), depth=unique("m"), conductivity=unique("W/(m*K)");
       if (area && depth && conductivity) {
         if (key==="R") offer(depth+"/"+area+"/"+conductivity,"均質層熱阻");
-        if (key==="value") offer(conductivity+"*"+area+"/"+depth,"均質層熱導");
+        if (key==="value") offer(conductivity+"*"+area+"/"+depth,"均質層熱導度");
       }
       const density=unique("kg/m^3"), cp=unique("J/(kg*K)");
       if (area && depth && density && cp && key==="C") offer([area,depth,density,cp].join("*"),"均質層熱容量");
@@ -1436,8 +1436,8 @@ const CircuitEngine = (() => {
         if (design && !mixed && !missing && loss>0 && drives.length===1)
           design.pressure.set(drives[0],loss);
         if (loss>0) notes.push("已知額定壓降 "+fmt(loss/1000)+" kPa");
-        if (head>0) notes.push("額定升壓 "+fmt(head/1000)+" kPa");
-        if (!mixed && head>0 && loss>head) notes.push("此段壓降超過段內升壓，請核對其他動力來源");
+        if (head>0) notes.push((drives.every(p=>["plantFan","pressureFan","airFan"].includes(p.type)) ? "額定風壓 " : "額定壓差 ")+fmt(head/1000)+" kPa");
+        if (!mixed && head>0 && loss>head) notes.push("此段壓降超過設備可提供的壓差，請核對其他動力來源");
         paths.push({a,b,steps,notes,oriented:!!direction && !mixed});
       }
       for (const node of nodes) if (node.stop) for (const edge of node.edges) walk(node,edge);
@@ -1518,17 +1518,17 @@ const CircuitEngine = (() => {
         if (p.useQFlowNominal!==false && v.waterFlow>0) {
           const rise=-v.coolingCapacity/(waterCp*v.waterFlow), span=v.airTemperature-v.waterTemperature;
           if (!(span>0) || rise>=span)
-            warn("盤管水側溫升與入口條件不符",`額定負荷推算水溫升約 ${fmt(rise)} K，進氣與進水溫差為 ${fmt(span)} K。請核對冷卻負荷、水流率與入口溫度。`);
+            warn("盤管水側溫升與入口條件不符",`額定負載推算水溫升約 ${fmt(rise)} K，進氣與進水溫差為 ${fmt(span)} K。請核對冷卻負載、水流率與入口溫度。`);
           else info("盤管水側溫升",`${fmt(-v.coolingCapacity/1000)} kW、${fmt(v.waterFlow)} kg/s 對應約 ${fmt(rise)} K。濕盤管空氣側含潛熱，未以純顯熱估算。`);
         }
       }
-      if (v.UA_nominal<=0) warn("額定熱導無效","請將 UA_nominal 設為正值，單位為 W/K。");
+      if (v.UA_nominal<=0) warn("額定熱導度無效","請將 UA_nominal 設為正值，單位為 W/K。");
       if (v.eps<0 || v.eps>1) warn("熱交換效率超出範圍","請將效率設在 0 到 1 之間。");
       if (t==="radiator" || t==="towerData") {
         const rad=t==="radiator", dt=rad?v.T_a_nominal-v.T_b_nominal:v.TCooIn_nominal-v.TCooOut_nominal;
         if (rad ? !(q*dt>0) : !(q<0 && dt>0))
-          warn("額定容量與水溫差方向不符",`額定熱流率 ${fmt(q/1000)} kW，進水減出水為 ${fmt(dt)} K。`+
-            (rad?"散熱時熱流率與溫降均應為正，冷卻時均為負。":"冷卻塔排熱應採負熱流率，進水應比出水熱。"));
+          warn("額定容量與水溫差方向不符",`額定熱傳率 ${fmt(q/1000)} kW，進水減出水為 ${fmt(dt)} K。`+
+            (rad?"散熱時熱傳率與溫降均應為正，冷卻時均為負。":"冷卻水塔排熱應採負熱傳率，進水應比出水熱。"));
         else {
           const m=Math.abs(q/dt)/waterCp;
           const extreme=Math.abs(dt)<0.1 || Math.abs(dt)>=100;
@@ -1538,11 +1538,11 @@ const CircuitEngine = (() => {
           if (rad) pair("pin0","pin1",m,true);
         }
         if (!rad && v.TCooOut_nominal<=v.TAirInWB_nominal)
-          warn("冷卻塔逼近溫差不足","額定出水溫度應高於進氣濕球溫度，請核對出水與濕球設定。");
+          warn("冷卻水塔逼近溫差不足","額定出水溫度應高於進氣濕球溫度，請核對出水與濕球設定。");
       }
       if (t==="boiler" || t==="heater" || t==="serverRoom") {
         const room=t==="serverRoom", power=room?v.QRoo_flow:q;
-        if (!power || (t!=="heater" && power<0)) warn("額定熱量需確認",t==="heater"?"額定熱流率為零，請核對加熱或冷卻需求。":"請核對熱量大小、正負號與 W 單位。");
+        if (!power || (t!=="heater" && power<0)) warn("額定熱傳率需確認",t==="heater"?"額定熱傳率為零，請核對加熱或冷卻需求。":"請核對熱傳率大小、正負號與 W 單位。");
         else if (v.m_flow_nominal>0) {
           const dt=power/((room?airCp:waterCp)*v.m_flow_nominal);
           const note=`${fmt(power/1000)} kW、${fmt(v.m_flow_nominal)} kg/s 對應約 ${fmt(dt)} K。`;
@@ -1582,7 +1582,7 @@ const CircuitEngine = (() => {
       seen.add(key);
       const derived=a.derived || b.derived;
       add(derived?"info":"warning",derived?"推算與設定流率相差超過 10%":"相連設備的額定流率相差超過 10%",
-        `${keys[0]} 約 ${fmt(a.value)} kg/s，${keys[1]} 約 ${fmt(b.value)} kg/s。請核對設計工況與共用參數。`,b.p,to.port);
+        `${keys[0]} 約 ${fmt(a.value)} kg/s，${keys[1]} 約 ${fmt(b.value)} kg/s。請核對設計條件與共用參數。`,b.p,to.port);
     }
   }
 
@@ -1609,12 +1609,12 @@ const CircuitEngine = (() => {
       error("模擬時間無效",`請在模擬設定中將結束時間設為大於 ${start} 且不超過 ${start+1e6} 秒。`);
     const state = connectionState(data);
     const {missing,conflicts} = portChecks(data,state);
-    const domains = {water:"水",air:"空氣",heat:"熱傳",weather:"天氣",signal:"控制訊號",boolean:"布林訊號",integer:"整數訊號"};
+    const domains = {water:"水",air:"空氣",heat:"熱傳",weather:"氣象",signal:"控制訊號",boolean:"布林訊號",integer:"整數訊號"};
     for (const {part,port,key,direction} of missing) {
       const domain = connectorDomain(part.type,port);
       const name = connectorName(part.type,port,part) || port;
       const wired = state.degree.has(key);
-      const target = domain==="weather" ? "天氣資料來源" : direction==="input" ? "相容的訊號輸出" : "相容的端口";
+      const target = domain==="weather" ? "氣象資料來源" : direction==="input" ? "相容的訊號輸出" : "相容的端口";
       error(`${part.id} · ${name} ${wired?"缺少來源":"尚未連接"}`,
         `${domains[domain]||"此"}端口需接到${target}。${wired?"只連接輸入端無法提供訊號。":""}`,part,port);
     }
@@ -1639,10 +1639,10 @@ const CircuitEngine = (() => {
     if (context) {
       const values=new Map();
       const primaryFields = {
-        airFan:["額定空氣流率","kg/s"],heatRecovery:["第一側額定流率","kg/s"],
-        temperatureSensor:["額定空氣流率","kg/s"],coolingCoil:["額定空氣流率","kg/s"],
+        airFan:["額定空氣質量流率","kg/s"],heatRecovery:["第一側額定質量流率","kg/s"],
+        temperatureSensor:["額定空氣質量流率","kg/s"],coolingCoil:["額定空氣質量流率","kg/s"],
         mixingVolume:["房間體積","m^3"],fixedTemperature:["固定溫度","K"],
-        fixedHeatFlow:["熱流率","W"],thermalConductor:["熱導","W/K"],waterSource:["供水溫度","K"]
+        fixedHeatFlow:["熱傳率","W"],thermalConductor:["熱導度","W/K"],waterSource:["供水溫度","K"]
       };
       const temperatureNets=new Map();
       for (const part of data.components) {
@@ -1658,9 +1658,9 @@ const CircuitEngine = (() => {
         function real(field,label,unit,min,max) { fields.push({field,label,unit,min,max,type:"real"}); }
         if (primaryFields[part.type]) real("value",...primaryFields[part.type]);
         if (part.type==="coolingCoil") {
-          real("waterFlow","額定水流率","kg/s",1e-12,1e12);
+          real("waterFlow","額定水質量流率","kg/s",1e-12,1e12);
           if (part.useQFlowNominal!==false) {
-            real("coolingCapacity","額定冷卻負荷","W",-1e12,-1e-12);
+            real("coolingCapacity","額定冷卻能力","W",-1e12,-1e-12);
             real("waterTemperature","額定進水溫度","K",1e-12,1e4);
             real("airTemperature","額定進氣溫度","K",1e-12,1e4);
             real("airHumidity","額定進氣含濕量","1",0,1);
@@ -1668,7 +1668,7 @@ const CircuitEngine = (() => {
         }
         if (part.type==="heatRecovery") real("effectiveness","熱交換效率","1",0,1);
         if (part.type==="mixingVolume" && part.mFlow!==undefined)
-          fields.push({field:"mFlow",label:"額定空氣流率",unit:"kg/s",type:"real"});
+          fields.push({field:"mFlow",label:"額定空氣質量流率",unit:"kg/s",type:"real"});
         for (const field of fields) {
           if (field.type!=="real") continue;
           const value = parameterSetting(part,field);
@@ -1805,7 +1805,7 @@ const CircuitEngine = (() => {
       const definition = types[part.type];
       const binding = bindings.get(part.id);
       if (part.type === "weatherBus" && part.weatherSignal !== undefined && !weatherSignals.includes(part.weatherSignal))
-        throw new Error(`${part.id} 的天氣訊號無效。`);
+        throw new Error(`${part.id} 的氣象訊號無效。`);
       const settings = new Map();
       for (const setting of editableParameters[part.type] || []) {
         const value = parameterSetting(part, setting);
@@ -1919,7 +1919,7 @@ const CircuitEngine = (() => {
           const file = part.weatherFile ?? defaultWeatherFile;
           if (typeof file !== "string" || file.includes("..") || file.length > 240 ||
               !/^modelica:\/\/Buildings\/Resources\/weatherdata\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.mos$/.test(file))
-            throw new Error(`${part.id} 的天氣檔案必須是 Buildings 天氣資源的 modelica:// 路徑。`);
+            throw new Error(`${part.id} 的氣象資料檔必須是 Buildings 氣象資源的 modelica:// 路徑。`);
           const source = field => `Buildings.BoundaryConditions.Types.DataSource.${settings.get(field)}`;
           modifier = `(pAtmSou=${source("pressureSource")}, TDryBulSou=${source("dryBulbSource")}, TDryBul=${valid("value", 1e-12, 1e4)}${part.atmosphericPressure === undefined ? "" : `, pAtm=${settings.get("atmosphericPressure")}`}, filNam=Modelica.Utilities.Files.loadResource(${JSON.stringify(file)}))`;
         }
@@ -1940,7 +1940,7 @@ const CircuitEngine = (() => {
       }
       const aliases = endpoints.map(end => `${end.id}.${end.port}`);
       const domains = endpoints.map(end => connectorDomain(parts.get(end.id).kind, end.port));
-      if (domains[0] !== domains[1]) throw new Error("交流、直流、熱、空氣、水、天氣與控制訊號接點不可跨類型連接。");
+      if (domains[0] !== domains[1]) throw new Error("交流、直流、熱、空氣、水、氣象與控制訊號接點不可跨類型連接。");
       const [a, b] = endpoints.map(end => {
         const connector = connectorName(parts.get(end.id).kind, end.port, parts.get(end.id).part);
         return connector ? `${end.id}.${connector}` : end.id;
@@ -1963,7 +1963,7 @@ const CircuitEngine = (() => {
     const {missing,conflicts} = portChecks(data,state);
     for (const [source] of conflicts) {
       if (connectorDomain(source.part.type,source.port)==="weather")
-        throw new Error("同一個天氣總線不可連接多個天氣資料來源。");
+        throw new Error("同一個氣象匯流排不可連接多個氣象資料來源。");
       throw new Error("同一條控制訊號線不可連接多個輸出。");
     }
     if (data.components.length && Number.isFinite(data.stopTime) && data.stopTime > 0) {

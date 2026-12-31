@@ -12,33 +12,33 @@ const definitions = {
   mixingVolume: {name: "混合容積", modelicaClass: "Buildings.Fluid.MixingVolumes.MixingVolume",
     parameter: "房間體積 V", unit: "m³", value: 180, category:"房間與熱傳"},
   fixedHeatFlow: {name: "固定熱流", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow",
-    parameter: "熱流率 Q_flow", unit: "W", value: 1000, category:"熱源與溫度邊界"},
+    parameter: "熱傳率 Q_flow", unit: "W", value: 1000, category:"熱源與溫度邊界"},
   prescribedTemperature: {name: "指定溫度", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.PrescribedTemperature", category:"熱源與溫度邊界"},
   realConstant: {name: "實數常數", modelicaClass: "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
     parameter: "常數 k", unit: "1", value: 303.15, category:"控制與訊號"},
   temperatureSensor: {name: "空氣溫度感測器", modelicaClass: "Buildings.Fluid.Sensors.TemperatureTwoPort",
     parameter: "額定質量流率 m_flow_nominal", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "感測器"},
   airFan: {name: "定流量風機", modelicaClass: "Buildings.Fluid.Movers.FlowControlled_m_flow",
-    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備"},
+    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備"},
   heatRecovery: {name: "熱回收器", modelicaClass: "Buildings.Fluid.HeatExchangers.ConstantEffectiveness",
-    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
+    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
     extra: [{field:"effectiveness", label:"熱回收效率", unit:"1", group:"Nominal", value:0.8, min:0, max:1}]},
   coolingCoil: {name: "濕式冷卻盤管", modelicaClass: "Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU",
-    parameter: "額定空氣流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
+    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
     extra: [
-      {field:"waterFlow", label:"額定水流率", unit:"kg/s", group:"Nominal", value:system2WaterFlow, min:1e-12, max:1e12},
-      {field:"coolingCapacity", label:"額定冷卻負荷", unit:"W", group:"Nominal", value:system2CoilLoad, min:-1e12, max:-1e-12},
+      {field:"waterFlow", label:"額定水質量流率", unit:"kg/s", group:"Nominal", value:system2WaterFlow, min:1e-12, max:1e12},
+      {field:"coolingCapacity", label:"額定冷卻能力", unit:"W", group:"Nominal", value:system2CoilLoad, min:-1e12, max:-1e-12},
       {field:"waterTemperature", label:"設計進水溫度", unit:"K", group:"Nominal", value:285.15, min:1e-12, max:1e4},
       {field:"airTemperature", label:"設計進氣溫度", unit:"K", group:"Nominal", value:298.35, min:1e-12, max:1e4},
-      {field:"airHumidity", label:"設計進氣濕度比", unit:"kg/kg", group:"Nominal", value:0.0135, min:0, max:1}
+      {field:"airHumidity", label:"設計進氣含濕比", unit:"kg/kg", group:"Nominal", value:0.0135, min:0, max:1}
     ]},
   outside: {name: "室外空氣邊界", modelicaClass: "Buildings.Fluid.Sources.Outside", category:"流體邊界"},
   waterSource: {name: "水流量源", modelicaClass: "Buildings.Fluid.Sources.MassFlowSource_T",
     parameter:"供水溫度", unit:"K", value:285.15, category:"流體邊界"},
   waterSink: {name: "水壓力邊界", modelicaClass: "Buildings.Fluid.Sources.Boundary_pT", category:"流體邊界"},
-  weatherReader: {name: "天氣資料讀取器", modelicaClass: "Buildings.BoundaryConditions.WeatherData.ReaderTMY3",
-    parameter:"室外乾球溫度", unit:"K", value:303.15, category:"天氣資料"},
-  weatherBus: {name: "天氣資料總線", modelicaClass: "Buildings.BoundaryConditions.WeatherData.Bus", category:"天氣資料"},
+  weatherReader: {name: "氣象資料讀取器", modelicaClass: "Buildings.BoundaryConditions.WeatherData.ReaderTMY3",
+    parameter:"室外乾球溫度", unit:"K", value:303.15, category:"氣象資料"},
+  weatherBus: {name: "氣象資料匯流排", modelicaClass: "Buildings.BoundaryConditions.WeatherData.Bus", category:"氣象資料"},
   medium: {name: "空氣介質", modelicaClass: "Buildings.Media.Air", category:"介質"},
   waterMedium: {name:"水介質", modelicaClass:"Buildings.Media.Water", category:"介質"}
 };
@@ -46,18 +46,18 @@ const componentInfo = {
   fixedTemperature: "在熱端口提供固定的溫度邊界，溫度以 K 設定。",
   thermalConductor: "以固定熱導度表示兩端的熱傳，不儲存熱量。",
   mixingVolume: "表示均勻混合的流體容積，可透過熱端口與外界交換熱量。",
-  fixedHeatFlow: "以固定熱流率向連接的熱網路輸入或抽取熱量。",
+  fixedHeatFlow: "以固定熱傳率向連接的熱網路輸入或抽取熱量。",
   prescribedTemperature: "以實數輸入訊號指定熱端口的溫度邊界。",
   realConstant: "持續輸出設定的實數常數，可作為控制訊號。",
   temperatureSensor: "量測流經兩個端口的介質溫度，並輸出溫度訊號。",
-  airFan: "依輸入訊號控制質量流率的風機或幫浦模型。",
+  airFan: "依輸入訊號控制空氣質量流率的風機。",
   heatRecovery: "以固定效率描述兩股流體之間的熱交換。",
   coolingCoil: "模擬水與空氣間的冷卻及可能發生的水分凝結。",
-  outside: "依天氣資料提供室外空氣的流體邊界條件。",
+  outside: "依氣象資料提供室外空氣的流體邊界條件。",
   waterSource: "以指定溫度和輸入質量流率提供流體。",
   waterSink: "提供指定壓力與溫度的流體邊界。",
-  weatherReader: "讀取 TMY3 天氣資料並輸出至天氣總線。",
-  weatherBus: "用於傳遞乾球溫度等天氣資料的可擴展總線。",
+  weatherReader: "讀取 TMY3 氣象資料並輸出至氣象匯流排。",
+  weatherBus: "用於傳遞乾球溫度等氣象資料的可擴展匯流排。",
   medium: "用於建築流體模型的濕空氣介質設定。",
   waterMedium: "以固定密度與熱容量表示液態水的介質設定。"
 };
@@ -65,7 +65,7 @@ for (const [type,part] of Object.entries(StudioParts.parts)) {
   definitions[type] = {name:part.name,modelicaClass:part.className,category:part.category};
   const ports = Object.values(part.connectors).filter(Boolean);
   componentInfo[type] = part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" :
-    type==="towerData" ? "，提供 YorkCalc 冷卻塔的額定工況與風機功率資料。" : "，提供狀態機的共用根節點。");
+    type==="towerData" ? "，提供 YorkCalc 冷卻水塔的額定條件與風機功率資料。" : "，提供狀態機的共用根節點。");
 }
 const portNames = part => CircuitEngine.ports(part);
 const defaultRotation = type => ["medium", "waterMedium"].includes(type) ? 0 :
@@ -941,7 +941,7 @@ $("weather-tap-confirm").addEventListener("click", () => {
   const endpoint = weatherTapEndpoint;
   weatherTapEndpoint = null;
   const item = endpoint && model.components.find(part => part.id === endpoint.id && part.type === "weatherBus");
-  if (!item) { $("weather-tap-dialog").close(); notify("天氣總線已不存在。", true); return; }
+  if (!item) { $("weather-tap-dialog").close(); notify("氣象匯流排已不存在。", true); return; }
   const signal = $("weather-tap-select").value;
   if (signal !== (item.weatherSignal ?? "TDryBul")) {
     item.weatherSignal = signal;
@@ -1180,10 +1180,10 @@ function openHeatBalance(input,item,key,choices,source) {
   const dialog=$("balance-dialog"), {mode,air,negative}=choices.balance;
   const flow=mode==="flow", unit=flow ? "kg/s" : "W";
   const load=$("balance-load"), delta=$("balance-delta"), cp=$("balance-cp"), apply=$("balance-apply");
-  $("balance-heading").textContent=item.id+" · "+(flow ? "推導額定流量" : "推導額定熱量");
-  $("balance-equation").textContent=flow ? "質量流率 = |熱量| ÷ (比熱 × 溫差)" :
-    "熱量 = "+(negative ? "−" : "")+"|質量流率| × 比熱 × 溫差";
-  $("balance-load-label").textContent=flow ? "設計熱量 (W)" : "質量流率 (kg/s)";
+  $("balance-heading").textContent=item.id+" · "+(flow ? "推導額定質量流率" : "推導額定熱傳率");
+  $("balance-equation").textContent=flow ? "質量流率 = |熱傳率| ÷ (比熱 × 溫差)" :
+    "熱傳率 = "+(negative ? "−" : "")+"|質量流率| × 比熱 × 溫差";
+  $("balance-load-label").textContent=flow ? "設計熱負載 (W)" : "質量流率 (kg/s)";
   $("balance-note").textContent=(air ? "空氣僅估算顯熱，不含除濕潛熱。" : "水側採定比熱估算。")+"可輸入數值、參數名稱或公式。";
   const sources=choices.names[flow ? "W" : "kg/s"];
   load.value=choices.balance.source || (sources.length===1 ? sources[0] : "");
@@ -1400,7 +1400,6 @@ function setupPropertyUnits(item,key,label,input,heading,wrapper) {
   label.textContent = title;
   const select = document.createElement("select");
   select.className = "property-unit";
-  select.setAttribute("aria-label",title+"單位");
   for (const u of choices) select.add(new Option(u.name,u.name));
   heading.append(select);
   const note = document.createElement("small");
@@ -1412,7 +1411,18 @@ function setupPropertyUnits(item,key,label,input,heading,wrapper) {
   const update = () => {
     const u = choices[select.selectedIndex];
     input.displayUnit = u===choices[0] ? null : u;
-    input.setAttribute("aria-label",title+" ("+u.name+")");
+    const volume=u.name==="m³/h" || u.name==="L/min";
+    let caption=title;
+    if (volume) {
+      caption=title.replace("空氣質量流率","風量").replace("質量流率","體積流量").replace("流率","流量");
+      if (["airFan","pressureFan","plantFan"].includes(item.type)) caption="額定風量";
+      if (["waterPump","presetPump","pressurePump","condenserPump"].includes(item.type)) caption="額定流量";
+    } else if (key==="dp_nominal" && u.name==="mH₂O" && ["pressurePump","condenserPump"].includes(item.type)) {
+      caption="額定揚程";
+    }
+    label.textContent=caption;
+    select.setAttribute("aria-label",caption+"單位");
+    input.setAttribute("aria-label",caption+" ("+u.name+")");
     note.textContent = u.note || "";
     note.hidden = !u.note;
     input.title = input.unitHint = input.displayUnit ? "直接輸入使用 "+u.name+"，參數與公式依原始單位 "+choices[0].name+" 計算。" : "";
@@ -1502,7 +1512,7 @@ const propertyHeadings = {
   fixedHeatFlow:"熱源參數", prescribedTemperature:"溫度來源", realConstant:"訊號設定",
   temperatureSensor:"感測器參數", airFan:"風機參數", heatRecovery:"熱回收參數",
   coolingCoil:"設計參數", outside:"室外空氣邊界", waterSource:"供水參數",
-  waterSink:"水側邊界", weatherReader:"環境條件", weatherBus:"天氣訊號",
+  waterSink:"水側邊界", weatherReader:"環境條件", weatherBus:"氣象訊號",
   medium:"空氣介質參數", waterMedium:"水介質參數"
 };
 const propertySections = {
@@ -1513,7 +1523,7 @@ const propertySections = {
 const propertyOptions = {
   DynamicFreeInitial:"動態（自由初始值）", FixedInitial:"動態（固定初始值）",
   SteadyStateInitial:"動態（穩態起始）", SteadyState:"穩態",
-  Parameter:"指定數值", File:"天氣檔案", Input:"外部訊號"
+  Parameter:"指定數值", File:"氣象資料檔", Input:"外部訊號"
 };
 const weatherSignalNames = {
   TDryBul:"乾球溫度", TWetBul:"濕球溫度", TDewPoi:"露點溫度", TBlaSky:"天空黑體溫度",
@@ -1547,17 +1557,17 @@ const propertyHelp = {
   startTemperature:"T_start · 模擬開始時的溫度，留空沿用介質設定。",
   allowFlowReversal:"allowFlowReversal · 選「是」允許流體從 port_b 流向 port_a。只有在確定不會逆流時才選「否」。",
   startPressure:"p_start · 模擬開始時的壓力，留空沿用介質設定。",
-  nominalValuesDefineDefaultPressureCurve:"依額定流率與壓力建立風機的預設壓力曲線。",
+  nominalValuesDefineDefaultPressureCurve:"依額定流量與壓差建立預設性能曲線。",
   effectiveness:"eps · 實際熱交換量與理論最大值的比值，範圍為 0 到 1。",
   secondAirFlow:"m2_flow_nominal · 留空時跟隨第一側流率。",
   dp1:"dp1_nominal · 第一側在額定流率下的壓力損失。",
   dp2:"dp2_nominal · 第二側在額定流率下的壓力損失。",
   waterFlow:"m1_flow_nominal · 盤管水側的設計質量流率。",
-  useQFlowNominal:"use_Q_flow_nominal · 可依額定冷卻負荷及入口條件，或直接依熱導設定盤管。",
+  useQFlowNominal:"use_Q_flow_nominal · 可依額定冷卻能力及入口條件，或直接依熱導度設定盤管。",
   coolingCapacity:"Q_flow_nominal · 冷卻時從空氣移除熱量，請輸入負值。",
-  uaNominal:"UA_nominal · 總熱傳係數與換熱面積的乘積。",
-  waterTemperature:"T_a1_nominal · 設計工況下進入盤管的水溫。",
-  airTemperature:"T_a2_nominal · 設計工況下進入盤管的空氣溫度。",
+  uaNominal:"UA_nominal · 總熱傳係數與熱交換面積的乘積。",
+  waterTemperature:"T_a1_nominal · 設計條件下進入盤管的水溫。",
+  airTemperature:"T_a2_nominal · 設計條件下進入盤管的空氣溫度。",
   airHumidity:"w_a2_nominal · 每公斤乾空氣含有的水蒸氣質量。",
   showTemperature:"show_T · 在模型中加入端口溫度變數。",
   nPorts:"nPorts · 減少端口前，請先移除對應的連線。",
@@ -1566,8 +1576,8 @@ const propertyHelp = {
   atmosphericPressure:"pAtm · 資料來源設為指定數值時使用。",
   pressureSource:"pAtmSou · 選擇大氣壓力的來源。外部訊號需要連線。",
   dryBulbSource:"TDryBulSou · 選擇室外溫度的來源。外部訊號需要連線。",
-  weatherFile:"filNam · 填寫 Buildings 天氣資源檔路徑，留空使用預設檔案。",
-  weatherSignal:"從天氣總線選取一個訊號，傳給相連的元件。",
+  weatherFile:"filNam · 填寫 Buildings 氣象資源檔路徑，留空使用預設檔案。",
+  weatherSignal:"從氣象匯流排選取一個訊號，傳給相連的元件。",
   mediumId:"同一流體迴路共用介質。變更前會提示受影響的元件。",
   medium1Id:"對應 port_a1、port_b1。變更前會提示此側迴路中受影響的元件。",
   medium2Id:"對應 port_a2、port_b2。變更前會提示此側迴路中受影響的元件。",
@@ -1868,7 +1878,7 @@ function buildPropertyFields() {
   }
   if (item.type === "weatherBus") {
     const label = document.createElement("label");
-    label.textContent = "天氣匯流排抽取訊號";
+    label.textContent = "氣象匯流排抽取訊號";
     const select = document.createElement("select");
     select.dataset.field = "weatherSignal";
     select.setAttribute("aria-label", label.textContent);
@@ -1885,7 +1895,7 @@ function buildPropertyFields() {
   }
   if (item.type === "weatherReader") {
     const label = document.createElement("label");
-    label.textContent = "天氣資源檔案";
+    label.textContent = "氣象資源檔案";
     const input = document.createElement("input");
     input.type = "text";
     input.dataset.field = "weatherFile";
@@ -1927,7 +1937,7 @@ function buildPropertyFields() {
 
   if (def.parameter) {
     const valueLabel = document.createElement("label");
-    const caption = item.type === "heatRecovery" ? "第一側額定流率" : def.parameter;
+    const caption = item.type === "heatRecovery" ? "第一側額定質量流率" : def.parameter;
     valueLabel.textContent = caption + " (" + def.unit + ")";
     const input = document.createElement("input"); input.type = "text"; input.value = item.value;
     bindNumber(input, item, "value", value => Math.abs(value) <= 1e12 &&
@@ -1938,7 +1948,7 @@ function buildPropertyFields() {
   }
   const extra = [...(def.extra || [])];
   if (item.type === "mixingVolume")
-    extra.push({field:"mFlow", label:"額定空氣流率", unit:"kg/s", group:"Nominal", min:1e-12, max:1e12, optional:true});
+    extra.push({field:"mFlow", label:"額定空氣質量流率", unit:"kg/s", group:"Nominal", min:1e-12, max:1e12, optional:true});
   for (const field of extra) {
     const label = document.createElement("label");
     label.textContent = field.label + " (" + field.unit + ")";
@@ -1982,8 +1992,8 @@ function buildPropertyFields() {
   for (const setting of CircuitEngine.editableParameters[item.type] || []) {
     const label = document.createElement("label");
     const caption = {
-      useQFlowNominal:"盤管設定方式", uaNominal:"額定熱導", useMassFlowInput:"水流率來源",
-      massFlow:"固定水流率", energyDynamics:"能量平衡方式", nominalValuesDefineDefaultPressureCurve:"依額定值建立壓力曲線"
+      useQFlowNominal:"盤管設定方式", uaNominal:"額定熱導度", useMassFlowInput:"供水流量來源",
+      massFlow:"固定供水質量流率", energyDynamics:"能量平衡方式", nominalValuesDefineDefaultPressureCurve:"依額定值建立壓力曲線"
     }[setting.field] || setting.label;
     label.textContent = caption + (setting.unit ? " (" + setting.unit + ")" : "");
     if (setting.type === "real") {
@@ -2002,7 +2012,7 @@ function buildPropertyFields() {
       for (const value of options) {
         const option = document.createElement("option");
         option.value = String(value);
-        if (setting.field === "useQFlowNominal") option.textContent = value ? "額定冷卻負荷" : "額定熱導（UA）";
+        if (setting.field === "useQFlowNominal") option.textContent = value ? "額定冷卻能力" : "額定熱導度（UA）";
         else if (setting.field === "useMassFlowInput") option.textContent = value ? "外部訊號" : "固定流率";
         else option.textContent = setting.type === "boolean" ? (value ? "是" : "否") : propertyOptions[value] || value;
         option.title = String(value);
@@ -2304,7 +2314,7 @@ const resultFields = [
   ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine"],
   ["質量流率","kg/s","m_flow m_flow_in m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
   ["體積流率","m³/s","VMachine_flow"], ["功率","W","P PFan"],
-  ["熱流率","W","Q_flow QFue_flow QWat_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
+  ["熱傳率","W","Q_flow QFue_flow QWat_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
   ["熱容量流率","W/K","C1_flow C2_flow CMin_flow"], ["比焓","J/kg","h_outflow"],
   ["內能","J","U"], ["質量","kg","m mXi[1]"], ["質量分率","1","Xi[1]"],
   ["質量分率","kg/kg","X[1] X[2] Xi_outflow[1]"], ["效率","1","eta etaHyd etaMot eff.etaMot eff.eta_internal"],
@@ -2325,17 +2335,17 @@ for (const [unit, quantity] of [["K","溫度"],["Pa","壓力"],["W","功率"],["
 const plantDemandField = "chiPlaCon.staSetCon.yCapReq";
 const plantRatioField = "chiPlaCon.towCon.towFanSpe.fanSpeRetTem.parLoaRat.y";
 const plantReadings = new Map([
-  [plantDemandField, {unit:"W", quantity:"機房需求冷量"}],
+  [plantDemandField, {unit:"W", quantity:"機房冷房需求"}],
   [plantRatioField, {unit:"1", quantity:"機房需求與控制設計容量比"}],
   ["conWatSupTem.T", {unit:"K", quantity:"冷卻水供水溫度"}],
   ["conWatRetTem.T", {unit:"K", quantity:"冷卻水回水溫度"}]
 ]);
 for (const i of [1,2]) {
   plantReadings.set(`chi${i}.PLR1`, {unit:"1", quantity:"主機部分負載率"});
-  plantReadings.set(`chi${i}.QEva_flow`, {unit:"W", quantity:"蒸發器熱流率"});
-  plantReadings.set(`chi${i}.QCon_flow`, {unit:"W", quantity:"冷凝器熱流率"});
-  plantReadings.set(`cooTow${i}.Q_flow`, {unit:"W", quantity:"冷卻塔熱流率"});
-  plantReadings.set(`cooTow${i}.PFan`, {unit:"W", quantity:"冷卻塔風扇功率"});
+  plantReadings.set(`chi${i}.QEva_flow`, {unit:"W", quantity:"蒸發器熱傳率"});
+  plantReadings.set(`chi${i}.QCon_flow`, {unit:"W", quantity:"冷凝器熱傳率"});
+  plantReadings.set(`cooTow${i}.Q_flow`, {unit:"W", quantity:"冷卻水塔熱傳率"});
+  plantReadings.set(`cooTow${i}.PFan`, {unit:"W", quantity:"冷卻水塔風機功率"});
 }
 
 function plantDemandNote(result) {
@@ -2352,7 +2362,7 @@ function plantDemandNote(result) {
   const loads = [1,2].map(i=>column(`chiPla.chi${i}.PLR1`)?.[peak]);
   const detail = loads.every(Number.isFinite) ?
     `當時兩台主機的負載率分別為 ${loads.map(v=>(100*v).toFixed(2)+"%").join("、")}。` : "";
-  return ` 啟動後 ${elapsed} 秒，機房需求峰值 ${kw.toFixed(2)} kW，達控制設計容量 ${(kw/ratio[peak]).toFixed(2)} kW 的 ${(ratio[peak]*100).toFixed(2)}%。此比例不代表冷卻塔負載率。${detail}`;
+  return ` 啟動後 ${elapsed} 秒，機房需求峰值 ${kw.toFixed(2)} kW，達控制設計容量 ${(kw/ratio[peak]).toFixed(2)} kW 的 ${(ratio[peak]*100).toFixed(2)}%。此比例不代表冷卻水塔負載率。${detail}`;
 }
 
 function variableQuantity(name) {
@@ -3080,7 +3090,7 @@ for (const [id, className, invert] of [
 }
 
 const libraryGroups = new Map();
-for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "電力與儲能", "流體邊界", "感測器", "控制與訊號", "天氣資料", "介質", "CDL 控制器", "狀態機"]) {
+for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "電力與儲能", "流體邊界", "感測器", "控制與訊號", "氣象資料", "介質", "CDL 控制器", "狀態機"]) {
   const group = document.createElement("details"), summary = document.createElement("summary");
   group.className = "library-group";
   group.dataset.category = category;
@@ -3489,14 +3499,14 @@ function setupParameterColumns() {
 setupParameterColumns();
 
 const exampleDescriptions = {
-  towerHeatFlow:"冷卻塔額定熱流率（排熱為負）",coilUA:"乾式盤管額定熱導",
+  towerHeatFlow:"冷卻水塔額定熱傳率（排熱為負）",coilUA:"乾式盤管額定熱導度",
   V:"房間體積", eps:"熱回收效率", TASup_nominal:"房間額定送風溫度",
-  wASup_nominal:"額定送風濕度比（相對濕度 90%）", TRooSet:"室內設定溫度",
+  wASup_nominal:"額定送風含濕比（相對濕度 90%）", TRooSet:"室內設定溫度",
   TOut_nominal:"室外設計溫度", THeaRecLvg:"熱回收器出口空氣溫度",
-  wHeaRecLvg:"熱回收器出口空氣濕度比", QRooInt_flow:"室內熱源功率",
-  QRooC_flow_nominal:"房間額定冷卻負荷", mA_flow_nominal:"額定空氣質量流率",
-  dTFan:"風機造成的空氣溫升", QCoiC_flow_nominal:"盤管額定冷卻負荷（含顯熱與潛熱）",
-  TWSup_nominal:"冷水供水溫度", TWRet_nominal:"冷水回水溫度", mW_flow_nominal:"額定冷水質量流率"
+  wHeaRecLvg:"熱回收器出口空氣含濕比", QRooInt_flow:"室內熱源功率",
+  QRooC_flow_nominal:"房間設計冷房負載", mA_flow_nominal:"額定空氣質量流率",
+  dTFan:"風機造成的空氣溫升", QCoiC_flow_nominal:"盤管額定冷卻能力（含顯熱與潛熱）",
+  TWSup_nominal:"冰水供水溫度", TWRet_nominal:"冰水回水溫度", mW_flow_nominal:"額定冰水質量流率"
 };
 
 function addParameterRow(name = "", value = "", description = "") {

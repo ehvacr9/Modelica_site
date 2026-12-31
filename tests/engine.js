@@ -104,7 +104,7 @@ test("unequal parallel heaters use common headers, coincident peak and worst out
   assert(curves.some(i=>i.title.includes("負載側") && i.metrics.peak===2.5 && i.metrics.risk===9),"末端負載應獨立分析");
   assert(curves.some(i=>i.detail.includes("時長未定") && i.metrics.reserveWindow.crossing===2),"稀疏取樣應提示時長不確定");
   raw.columns[3]=[0,-1000.08,-1000.08,-1000.08];
-  assert(check(raw).some(i=>i.level==="info" && i.detail.includes("接近剩餘容量") && i.metrics.risk>0),
+  assert(check(raw).some(i=>i.level==="info" && i.detail.includes("接近 N−1 可用上限") && i.metrics.risk>0),
     "微小差距應保留原始時長並提示餘裕");
   raw.columns[2]=[0,0,NaN,0];
   assert(check(raw).some(i=>i.title.includes("資料不足") && !i.metrics),"缺值不能當作停機");
@@ -119,12 +119,12 @@ test("parallel pumps compare rated flow separately from heat capacity",()=>{
   for (const id of ["b","c"]) for (const port of ["pin0","pin1"])
     d.wires.push({from:{id:"a",port},to:{id,port}});
   const r={names:["time","a.m_flow","b.m_flow","c.m_flow"],timeIndex:0,columns:[[0,10],[1,0],[2,0],[0,3]]};
-  const m=CircuitEngine.checkModel(d,r).find(i=>i.title.includes("水泵")).metrics;
+  const m=CircuitEngine.checkModel(d,r).find(i=>i.title.includes("泵浦")).metrics;
   assert(m.total===6 && m.reserve===3 && m.peak===3 && m.risk===0 && m.unit==="kg/s","流量備援計算錯誤");
   r.columns[3]=[-2,1];
-  assert(CircuitEngine.checkModel(d,r).find(i=>i.title.includes("水泵")).metrics.peak===1,"逆流不應算成額外供應");
+  assert(CircuitEngine.checkModel(d,r).find(i=>i.title.includes("泵浦")).metrics.peak===1,"逆流不應算成額外供應");
   d.wires[0].to.port="pin1";d.wires[1].to.port="pin0";
-  assert(CircuitEngine.checkModel(d,r).filter(i=>i.title.includes("水泵")).length===2,"反向設備應分開");
+  assert(CircuitEngine.checkModel(d,r).filter(i=>i.title.includes("泵浦")).length===2,"反向設備應分開");
 });
 test("registered flow-rated devices check all nominal sides without any example metadata",()=>{
   let checked=0;
@@ -266,7 +266,7 @@ test("editable data center preserves both loops, energy meters and controller", 
   const results = CircuitEngine.parameterResults(data);
   assert(results.get("towerHeatFlow").number===-900000 && results.get("towerHeatFlow").unit==="W" &&
     results.get("coilUA").number===450000/(1005*15)*1006*5 && results.get("coilUA").unit==="W/K",
-    "冷卻塔與乾盤管參數應保留物理單位並隨機房負載更新");
+    "冷卻水塔與乾盤管參數應保留物理單位並隨機房負載更新");
   for (const [name,value] of [["mAir_flow_nominal",450000/(1005*15)],["mCHW_flow_nominal",900000/(4200*20)],["mCW_flow_nominal",900000/(4200*6)]]) {
     const row = results.get(name);
     assert(row.unit==="kg/s" && row.number===value,name+" 未隨機房熱負載更新");
@@ -536,7 +536,7 @@ test("weather reader settings preserve defaults and safely configure data source
   const code = CircuitEngine.generate(model);
   assert(code.includes("pAtmSou=Buildings.BoundaryConditions.Types.DataSource.File") &&
     code.includes("TDryBulSou=Buildings.BoundaryConditions.Types.DataSource.File") &&
-    code.includes("pAtm=100000+1000") && code.includes(part.weatherFile), "天氣設定未產生");
+    code.includes("pAtm=100000+1000") && code.includes(part.weatherFile), "氣象設定未產生");
   for (const file of ['modelica://Buildings/Resources/weatherdata/../bad.mos',
     'modelica://Buildings/Resources/weatherdata/a"); injected("x.mos', 'https://example.com/a.mos', 42]) {
     part.weatherFile = file;
@@ -558,7 +558,7 @@ test("weather input sources expose conditional ports and require signal connecti
     ],stopTime:1};
   const code = CircuitEngine.generate(model, true);
   assert(code.includes("DataSource.Input") && code.includes("connect(pressure.y, weather.pAtm_in)") &&
-    code.includes("connect(temperature.y, weather.TDryBul_in)"), "天氣來源條件端口未產生");
+    code.includes("connect(temperature.y, weather.TDryBul_in)"), "氣象來源條件端口未產生");
   model.wires.pop();
   fails(() => CircuitEngine.generate(model, true));
   reader.pressureSource = "Parameter";
@@ -973,7 +973,7 @@ test("validates System2 fluid domains and weather sources", () => {
     code.includes("redeclare package Medium2 = air") &&
     code.includes("connect(weather.weaBus, bus);") &&
     code.includes("connect(out.weaBus, weather.weaBus);"),
-    "空氣、水或天氣總線產生碼錯誤");
+    "空氣、水或氣象匯流排產生碼錯誤");
   model.wires[0].to.port = "fluid1";
   fails(() => CircuitEngine.generate(model));
   model.wires[0].to.port = "p";
@@ -993,7 +993,7 @@ test("weather bus selected Real signal is emitted and invalid selections are rej
     {from:{id:"weather",port:"p"},to:{id:"bus",port:"p"}},
     {from:{id:"bus",port:"n"},to:{id:"target",port:"n"}}
   ],stopTime:1};
-  assert(CircuitEngine.generate(model).includes("connect(bus.relHum, target.T);"), "天氣抽頭未產生");
+  assert(CircuitEngine.generate(model).includes("connect(bus.relHum, target.T);"), "氣象抽頭未產生");
   model.components[1].weatherSignal = "TDryBul); end injected";
   fails(() => CircuitEngine.generate(model));
 });

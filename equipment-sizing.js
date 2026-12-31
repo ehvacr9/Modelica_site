@@ -3,10 +3,10 @@
 // Ratings are per installed unit. User-facing loads use kW and pressure uses kPa.
 const EquipmentSizing = (() => {
   const applications = {
-    waterPump:"水泵 · 流量控制",presetPump:"水泵 · 穩態流量控制",pressurePump:"水泵 · 壓差控制",condenserPump:"冷卻水泵 · 流量控制",
-    airFan:"送風 · 流量控制",pressureFan:"送風 · 壓差控制",plantFan:"機房送風 · 額定升壓與流量控制",
+    waterPump:"泵浦 · 流量控制",presetPump:"泵浦 · 穩態流量控制",pressurePump:"泵浦 · 壓差控制",condenserPump:"冷卻水泵浦 · 流量控制",
+    airFan:"送風 · 流量控制",pressureFan:"送風 · 壓差控制",plantFan:"機房送風 · 流量控制",
     boiler:"燃油供熱",heater:"比例加熱",radiator:"房間散熱",coolingCoil:"冷卻除濕",dryCoil:"乾式冷卻",
-    heatRecovery:"雙風路熱回收",economizer:"水側自然冷卻",electricEIR:"冰水製冷",yorkTower:"冷卻塔排熱",
+    heatRecovery:"雙風路熱回收",economizer:"水側自然冷卻",electricEIR:"冰水主機",yorkTower:"冷卻水塔排熱",
     linearValve:"水量調節 · 線性",equalValve:"水量調節 · 等百分比",coilValve:"盤管水量調節",threeWay:"三通調節",
     damper:"風量調節",thermalConductor:"熱傳導",heatCapacitor:"蓄熱",expansionVessel:"膨脹槽容積",battery:"直流儲能",solarArray:"太陽光電"
   };
@@ -16,9 +16,21 @@ const EquipmentSizing = (() => {
   };
   const fmt=n=>Number(n.toPrecision(7));
   const rating=(key,label,unit,scale=1,extra={})=>({key,label,unit,scale,...extra});
-  const flow=(key,air=false,label=air?"空氣流量":"水流量")=>rating(key,label,"kg/s",1,{flow:true,air});
+  const flow=(key,air=false,label=air?"額定空氣質量流率":"額定水質量流率")=>rating(key,label,"kg/s",1,{flow:true,air});
   const heat=(key,label,extra)=>rating(key,label,"kW",1000,extra);
-  const ua=key=>rating(key,"額定熱導","kW/K",1000,{ua:true});
+  const ua=key=>rating(key,"額定熱導度","kW/K",1000,{ua:true});
+  function quantity(spec) {
+    if (spec.flow) return "質量流率";
+    if (spec.ua) return "熱導度";
+    if (spec.solar) return "面積";
+    if (spec.storage) return "熱容量";
+    return spec.unit==="L" ? "容積" : "容量";
+  }
+  function pressureName(target) {
+    if (target.pressureKey==="dpValve_nominal") return "閥門額定壓降";
+    if (target.pressureKey==="dpDamper_nominal") return "風門額定壓降";
+    return target.spec.air ? "額定風壓" : "額定壓差";
+  }
   function ratings(p) {
     switch(p.type) {
       case "mixingVolume": return (p.nPorts??0)>0 ? [flow("mFlow",true)] : [];
@@ -29,16 +41,16 @@ const EquipmentSizing = (() => {
       case "pressureFan": case "plantFan": case "damper": return [flow("m_flow_nominal",true)];
       case "waterPump": case "presetPump": case "pressurePump": case "condenserPump":
       case "linearValve": case "equalValve": case "threeWay": case "coilValve": return [flow("m_flow_nominal")];
-      case "boiler": case "heater": return [heat("Q_flow_nominal","熱量",{secondary:"m_flow_nominal"}),flow("m_flow_nominal")];
-      case "radiator": return [heat("Q_flow_nominal","末端熱量")];
-      case "towerData": case "yorkTower": return [heat("Q_flow_nominal","冷凝排熱量",{negative:true})];
-      case "electricEIR": return [heat("fixed","製冷量",{fixed:true}),flow("m1_flow_nominal",false,"冷卻水流量"),flow("m2_flow_nominal",false,"冰水流量")];
-      case "g36Plant": return [heat("fixed","製冷量",{fixed:true})];
+      case "boiler": case "heater": return [heat("Q_flow_nominal","額定供熱能力",{secondary:"m_flow_nominal"}),flow("m_flow_nominal")];
+      case "radiator": return [heat("Q_flow_nominal","額定散熱能力")];
+      case "towerData": case "yorkTower": return [heat("Q_flow_nominal","額定散熱能力",{negative:true})];
+      case "electricEIR": return [heat("fixed","額定冷凍能力",{fixed:true}),flow("m1_flow_nominal",false,"額定冷卻水質量流率"),flow("m2_flow_nominal",false,"額定冰水質量流率")];
+      case "g36Plant": return [heat("fixed","額定冷凍能力",{fixed:true})];
       case "coolingCoil": return [p.useQFlowNominal===false ? ua("uaNominal") :
-        heat("coolingCapacity","總冷量",{negative:true,secondary:"waterFlow"}),flow("waterFlow"),flow("value",true)];
+        heat("coolingCapacity","額定冷卻能力",{negative:true,secondary:"waterFlow"}),flow("waterFlow"),flow("value",true)];
       case "dryCoil": return [ua("UA_nominal"),flow("m1_flow_nominal"),flow("m2_flow_nominal",true)];
-      case "heatRecovery": return [flow("value",true,"第一側風量"),flow("secondAirFlow",true,"第二側風量")];
-      case "economizer": return [flow("m1_flow_nominal",false,"第一側水流量"),flow("m2_flow_nominal",false,"第二側水流量")];
+      case "heatRecovery": return [flow("value",true,"第一側空氣質量流率"),flow("secondAirFlow",true,"第二側空氣質量流率")];
+      case "economizer": return [flow("m1_flow_nominal",false,"第一側水質量流率"),flow("m2_flow_nominal",false,"第二側水質量流率")];
       case "battery": return [rating("EMax","儲能容量","kWh",3600000,{battery:true})];
       case "solarArray": return [rating("A","光電板面積","m²",1,{solar:true})];
       case "expansionVessel": return [rating("V_start","初始水體積","L",0.001)];
@@ -52,7 +64,7 @@ const EquipmentSizing = (() => {
     const records=data.components.filter(p=>p.type==="towerData");
     const linked=tower ? records[0] : part;
     const bank=!fresh && context.banks.find(b=>b.unit===spec.unit && b.items.some(i=>i.p===part) &&
-      b.kind!=="冷凝側排熱" && b.kind!=="控制器冷量需求");
+      b.kind!=="冷凝側排熱" && b.kind!=="控制器冷房需求");
     const peers=bank ? bank.items.map(i=>i.p) : [part];
     const count=peers.length;
     const read=(p,key)=>context.values.get(p)?.[key];
@@ -87,10 +99,10 @@ const EquipmentSizing = (() => {
       if (result.unit===unit) source("參數 · "+name,Math.abs(result.number)/spec.scale);
     }
     const warnings=[];
-    if (tower && !fresh && records.length!==1) warnings.push("需有唯一的冷卻塔性能資料。");
+    if (tower && !fresh && records.length!==1) warnings.push("需有唯一的冷卻水塔性能資料。");
     if ((tower || part.type==="towerData") && data.components.filter(p=>p.type==="yorkTower").length>1)
-      warnings.push("多台冷卻塔共用同一筆性能資料，無法獨立改寫。");
-    if (tower && fresh && records.length) warnings.push("已有冷卻塔性能資料，請使用既有資料設定額定值。");
+      warnings.push("多台冷卻水塔共用同一筆性能資料，無法獨立改寫。");
+    if (tower && fresh && records.length) warnings.push("已有冷卻水塔性能資料，請使用既有資料設定額定值。");
     if (part.type==="coolingCoil" && spec.key==="coolingCapacity" && peers.some(p=>p.useQFlowNominal===false))
       warnings.push("並聯盤管中有採用 UA 模式的設備，請分別核對。");
     if (peers.some(p=>p.type!==part.type || ratings(p)[index]?.key!==spec.key))
@@ -127,14 +139,14 @@ const EquipmentSizing = (() => {
     const {spec,sign,count,chiller}=target;
     const positive=x=>Number.isFinite(x) && x>0;
     if (!positive(demand)) throw Error("請輸入正的總需求。");
-    if (!Number.isFinite(margin) || margin<0) throw Error("設計餘裕不得為負。");
+    if (!Number.isFinite(margin) || margin<0) throw Error("安全裕度不得為負。");
     if (!Number.isInteger(standby) || standby<0) throw Error("備援台數須為非負整數。");
     if (spec.fixed) limit=chiller.power/1000;
     if (pick) limit=pick.capacity;
-    if (limit!=null && !positive(limit)) throw Error("單台上限須大於零。");
+    if (limit!=null && !positive(limit)) throw Error("單台額定"+quantity(spec)+"上限須大於零。");
     if (delta!=null && !positive(delta)) throw Error("推導條件必須大於零。");
     if (delta!=null && (spec.flow || spec.secondary) && !positive(cp)) throw Error("比熱必須大於零。");
-    if (pressure!=null && !positive(pressure)) throw Error("額定壓差須大於零。");
+    if (pressure!=null && !positive(pressure)) throw Error(pressureName(target)+"須大於零。");
     if (delta!=null && (spec.solar || spec.battery) && !(positive(cp) && cp<=100))
       throw Error("有效比例必須大於 0 且不超過 100%。");
     // UA uses a supplied effective mean temperature difference, never the
@@ -159,11 +171,11 @@ const EquipmentSizing = (() => {
     if (target.pressureKey && (pressure!=null || pick?.dp>0))
       patch[target.pressureKey]=(pick?.dp ?? pressure)*1000;
     if (Object.values(patch).some(v=>!Number.isFinite(v) || Math.abs(v)>1e12 || v===0))
-      throw Error("定容結果超出可設定範圍。");
+      throw Error("計算結果超出可設定範圍。");
     const warnings=[...target.warnings];
     if (!target.fresh && total!==count) warnings.push("現有 "+count+" 台，建議 "+total+" 台。請先調整設備與配線。");
     if (target.fresh && target.part.type==="yorkTower" && total>1)
-      warnings.push("冷卻塔需共用性能資料，請先加入一組後再配置其他塔。");
+      warnings.push("冷卻水塔需共用性能資料，請先加入一組後再配置其他塔。");
     if (!target.fresh && spec.fixed) warnings.push("機型採固定性能資料，僅提供選型比較。");
     return {required,running,total,each,installed:total*each,reserve:(total-1)*each,patch,warnings};
   }
@@ -192,7 +204,9 @@ const EquipmentSizing = (() => {
         if (!fresh && old!==undefined && CircuitEngine.evaluateParameter(data,old)===value) continue;
         replaces ||= !fresh && typeof old==="string";
         const before=typeof old==="number" ? fmt(old) : old ?? "預設";
-        changes.push(p.id+" · "+key+"　"+(fresh ? "" : before+" → ")+fmt(value)+" "+(spec.unit||""));
+        const name=key===target.pressureKey ? pressureName(target) :
+          key===target.spec.secondary ? "額定水質量流率" : target.spec.label;
+        changes.push(p.id+" · "+name+(fresh || before!==key ? " ("+key+")" : "")+"　"+(fresh ? "" : before+" → ")+fmt(value)+" "+(spec.unit||""));
         p[key]=value;
       }
     }
@@ -223,21 +237,21 @@ const EquipmentSizing = (() => {
     $("size-temp-row").hidden=!(fromHeat || spec.secondary);
     $("size-cp-row").hidden=spec.ua || spec.storage || $("size-temp-row").hidden;
     $("size-cp-label").textContent=spec.solar ? "有效效率 (%)" : spec.battery ? "可用容量比例 (%)" : "定壓比熱 (J/(kg·K))";
-    $("size-demand-label").textContent=fromHeat ? (spec.storage ? "蓄熱量 (kWh)" : spec.solar || spec.battery ? "設計功率 (kW)" : "總熱量 (kW)") : "總需求 ("+spec.unit+")";
+    $("size-demand-label").textContent=fromHeat ? (spec.storage ? "蓄熱量 (kWh)" : spec.solar || spec.battery ? "設計功率 (kW)" : "總熱負載 (kW)") : "總需求 ("+spec.unit+")";
     $("size-temp-label").textContent=spec.solar ? "設計輻照度 (W/m²)" : spec.battery ? "供電時間 (h)" : spec.ua ? "有效平均溫差 (K)" : "設計溫差 (K)";
     const notes=[];
-    if (spec.designHeat) notes.push("此側每台設計熱量約 "+fmt(spec.designHeat)+" kW。");
-    if (spec.fixed) notes.push("固定 EIR 主機，標稱 COP "+target.chiller.cop+"。僅按額定冷量比較。");
+    if (spec.designHeat) notes.push("此側每台設計熱負載約 "+fmt(spec.designHeat)+" kW。");
+    if (spec.fixed) notes.push("固定 EIR 主機，額定 COP "+target.chiller.cop+"。僅按額定冷凍能力比較。");
     if (fromHeat && spec.solar) notes.push("面積依指定輻照度與效率估算，不改寫發電模型效率。");
     else if (fromHeat && spec.battery) notes.push("儲能容量按功率、時數與可用比例估算，另需核對充放電功率。");
     else if (fromHeat && spec.storage) notes.push("熱容量按蓄熱量除以允許溫差估算。");
-    else if (fromHeat) notes.push(spec.ua ? "熱導按熱量除以有效平均溫差估算，需自行核對換熱工況。" :
-      (spec.air ? "空氣僅估算顯熱。" : "")+"流量按熱量除以比熱與溫差估算。");
+    else if (fromHeat) notes.push(spec.ua ? "熱導度按熱傳率除以有效平均溫差估算，需自行核對熱交換條件。" :
+      (spec.air ? "空氣僅估算顯熱。" : "")+"質量流率按熱傳率除以比熱與溫差估算。");
     if (spec.secondary) notes.push("填入水側溫差可同步調整水流量，留空則維持原值。");
     if (target.inherited && !$("size-cp-row").hidden) notes.push("比熱初值取自 "+target.inherited.name+"。");
-    if (target.pressureKey && pressure) notes.push("所在路段已知額定壓降 "+fmt(pressure/1000)+" kPa，完整揚程需另行核對。");
+    if (target.pressureKey && pressure) notes.push("所在路段已知額定壓降 "+fmt(pressure/1000)+" kPa，請另行核對全迴路壓降。");
     if (fresh) notes.push("新增後請連接管線與控制訊號。");
-    notes.push("單台上限留空時按現有台數均分。備援只計容量，不設定切換控制。");
+    notes.push("上限留空時，需求由運轉機組均分。此處僅計入備援台數，切換控制須另行設定。");
     $("size-basis").textContent=notes.join(" ");
     try {
       const delta=$("size-temp-row").hidden ? null : number("delta");
@@ -250,12 +264,19 @@ const EquipmentSizing = (() => {
       if (pick && reuse.checked) plan=calculate(target,inputs,pick);
       const display=n=>fmt(n)+" "+spec.unit;
       $("size-result").textContent=definitions[part.type].name+"　"+plan.running+" 台運轉 ＋ "+(plan.total-plan.running)+" 台備援";
-      $("size-summary").textContent="含餘裕需求 "+display(plan.required)+"　·　每台 "+display(plan.each)+
-        "　·　總裝置量 "+display(plan.installed)+"　·　停一台後 "+display(plan.reserve);
+      $("size-summary").textContent="含安全裕度的需求 "+display(plan.required)+"　·　每台 "+display(plan.each)+
+        "　·　"+(quantity(spec)==="容量" ? "總裝置容量" : "總"+quantity(spec))+" "+display(plan.installed)+"　·　N−1 可用"+quantity(spec)+" "+display(plan.reserve);
+      if (spec.flow) {
+        const density=spec.air ? 1.2 : 1000;
+        const volume=spec.air ? fmt(plan.each*3600/density)+" m³/h" : fmt(plan.each*60000/density)+" L/min";
+        $("size-summary").textContent+="\n每台額定"+(spec.air ? "風量" : "流量")+"約 "+volume+"（參考密度 "+density+" kg/m³）";
+      }
+      if (target.pressureKey==="dp_nominal" && !spec.air && plan.patch.dp_nominal)
+        $("size-summary").textContent+="　·　額定揚程約 "+fmt(plan.patch.dp_nominal/9806.65)+" mH₂O";
 
       if (pick) $("size-summary").textContent+="\n"+(reuse.checked?"已選規格":"同型設備參考")+" · "+pick.id+" 每台 "+display(pick.capacity)+
-        "，至少需 "+pick.count+" 台運轉（先比台數，再比餘裕）。";
-      if (spec.fixed) $("size-summary").textContent+="\n每台冷凝排熱約 "+fmt(plan.each*(1+1/target.chiller.cop))+" kW。";
+        "，至少需 "+pick.count+" 台運轉（先比台數，再比剩餘"+quantity(spec)+"）。";
+      if (spec.fixed) $("size-summary").textContent+="\n每台冷凝器散熱率約 "+fmt(plan.each*(1+1/target.chiller.cop))+" kW。";
       if (!fresh && target.count>1) $("size-summary").textContent+="\n現有 "+target.count+" 台 · "+
         [...new Set(target.peers.map(p=>p.id))].join("、");
       staged=stage(model,target,plan);
@@ -279,18 +300,18 @@ const EquipmentSizing = (() => {
     source.replaceChildren(...target.sources.map((s,i)=>new Option(s.label+" · "+fmt(s.value)+" "+spec.unit,String(i))),
       new Option("手動輸入","manual"));
     if (fresh) source.value="manual";
-    if (spec.flow || spec.ua || spec.storage) source.add(new Option("由熱量與溫差推導","heat"));
+    if (spec.flow || spec.ua || spec.storage) source.add(new Option(spec.storage ? "由蓄熱量與溫差推導" : "由熱傳率與溫差推導","heat"));
     if (spec.solar || spec.battery) source.add(new Option("由設計功率推導","heat"));
-    $("size-limit-label").textContent="單台上限 ("+spec.unit+")";
+    $("size-limit-label").textContent="單台額定"+quantity(spec)+"上限 ("+spec.unit+")";
     $("size-limit").readOnly=!!spec.fixed;
     $("size-limit").value=spec.fixed ? String(context.chiller.power/1000) : "";
     $("size-limit").placeholder=fresh ? "留空採單台" : "留空依現有台數";
     $("size-margin").value=$("size-spare").value="0";
     $("size-cp").value=target.inherited?.value ?? (spec.solar ? "12" : spec.battery ? "100" : spec.air ? "1006" : "4184");
     $("size-pressure-row").hidden=!target.pressureKey;
-    $("size-pressure-label").textContent=target.pressureKey==="dp_nominal" ? "每台升壓 (kPa)" : "每台閥門額定壓降 (kPa)";
+    $("size-pressure-label").textContent=pressureName(target)+" (kPa)";
     $("size-pressure").value="";
-    apply.textContent=fresh ? "新增至畫布" : "套用定容";
+    apply.textContent=fresh ? "新增至畫布" : "套用設計值";
     resetDemand();
   }
   function setEquipment() {

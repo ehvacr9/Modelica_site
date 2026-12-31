@@ -263,7 +263,7 @@ document.getElementById("app").addEventListener("load", async event => {
     setParameters("mA_flow_nominal=0.7");
     $("tab-modeling").click();
     assert($("parameters").hidden && state().parameters.mA_flow_nominal === 0.7,
-      "無法明確定義額定空氣流率");
+      "無法明確定義額定空氣質量流率");
     const original = state().components.find(item => item.id === "vol").mFlow;
     assert($("code").textContent.includes(`m_flow_nominal=${original},`),
       "未綁定時不應更改房間流率");
@@ -605,6 +605,13 @@ document.getElementById("app").addEventListener("load", async event => {
           change(picker,unit);
           const which=part.id+"."+name+" "+unit;
           assert(picker.value===unit && input.getAttribute("aria-label").includes(unit),which+" 單位標示");
+          const caption=input.getAttribute("aria-label");
+          if (name==="dp_nominal" && ["pressurePump","condenserPump"].includes(part.type))
+            assert(caption.includes(unit==="mH₂O" ? "額定揚程" : "額定壓差"),which+" "+caption);
+          if (unit==="m³/h" || unit==="L/min") {
+            assert(!caption.includes("質量流率"),which+" "+caption);
+            if (["pressureFan","plantFan","airFan"].includes(part.type)) assert(caption.includes("額定風量"),which);
+          }
           if (number===undefined) continue;
           let factor=factors[unit];
           if (unit==="L/min" || unit==="m³/h") {
@@ -641,7 +648,7 @@ document.getElementById("app").addEventListener("load", async event => {
           paths.some(p=>p.includes("spl2") && p.includes("壓降 6.75 kPa")),"三通兩個端口的壓降錯誤");
       }
       if (water===2) assert(paths.some(p=>p.includes("cooTow") && p.includes("壓降 104.51 kPa") &&
-        p.includes("升壓 130 kPa")),"冷卻塔性能資料或泵浦升壓未計入");
+        p.includes("壓差 130 kPa")),"冷卻水塔性能資料或泵浦壓差未計入");
       for (const row of rows) {
         row.querySelector("summary").click();
         assert(row.querySelector("details").open && !row.textContent.includes("未接"),"路徑未展開或有斷線");
@@ -747,7 +754,7 @@ document.getElementById("app").addEventListener("load", async event => {
         const trial=sizing.stage(before,target,plan);
         const id=target.linked.id;
         const updated=trial.candidate.components.find(p=>p.id===id);
-        assert(Math.abs(updated[spec.key]-target.sign*target.current*1.1*spec.scale)<1e-6,part.id+"."+spec.key+" 定容錯誤");
+        assert(Math.abs(updated[spec.key]-target.sign*target.current*1.1*spec.scale)<1e-6,part.id+"."+spec.key+" 設計值錯誤");
         assert(engine.generate(trial.candidate,true) && JSON.stringify(trial.candidate.wires)===JSON.stringify(before.wires),"不得破壞接線");
         first ??= part;
       }
@@ -771,7 +778,7 @@ document.getElementById("app").addEventListener("load", async event => {
       assert(!$("size-apply").disabled,$("size-warning").textContent);
       $("size-apply").click();
       const after=state();
-      assert(!$("sizing-dialog").open && JSON.stringify(before.wires)===JSON.stringify(after.wires),"定容未完成");
+      assert(!$("sizing-dialog").open && JSON.stringify(before.wires)===JSON.stringify(after.wires),"設計值未套用");
       if (first) assert(engine.generate(after,true)!==original,"套用後求解輸入未更新");
       else assert(after.components.some(p=>p.type==="airFan" && p.value===1.5),"新增設備失敗");
     } finally { $("sizing-dialog").close(); }
@@ -798,7 +805,7 @@ document.getElementById("app").addEventListener("load", async event => {
       assert(failed,"接受無效設計值");
     }
     data.wires=[{from:{id:"a",port:"pin1"},to:{id:"b",port:"pin0"}}];
-    assert(sizing.describe(data,engine.sizingContext(data),data.components[1]).count===1,"串聯或拆線後不應合併定容");
+    assert(sizing.describe(data,engine.sizingContext(data),data.components[1]).count===1,"串聯或拆線後不應合併計算容量");
   });
 
   test("select a matching rating without changing the reference equipment",()=>{
@@ -815,6 +822,26 @@ document.getElementById("app").addEventListener("load", async event => {
       const fans=state().components.filter(p=>p.type==="airFan");
       assert(fans.length===3 && fans[0].value==="mA_flow_nominal" && fans[1].value===fans[2].value &&
         fans[1].value>0.64 && fans[1].value<0.65,"新增規格錯誤或改寫原有引用");
+    } finally { $("sizing-dialog").close(); }
+  });
+
+  test("equipment ratings distinguish mass flow, volume flow, pressure and head",()=>{
+    app.loadSystem2();
+    $("size-equipment").click();
+    try {
+      const preview=(type,flow,pressure)=>{
+        change($("size-target"),"+"+type);
+        $("size-demand").value=flow;
+        $("size-pressure").value=pressure;
+        $("size-demand").dispatchEvent(new app.Event("input",{bubbles:true}));
+        return $("size-summary").textContent;
+      };
+      const pump=preview("pressurePump",1,98.0665);
+      assert(pump.includes("60 L/min") && pump.includes("10 mH₂O") && $("size-changes").textContent.includes("98066.5 Pa"),pump);
+      const fan=preview("pressureFan",1.2,0.5);
+      assert(fan.includes("3600 m³/h") && !fan.includes("揚程") && $("size-pressure-label").textContent.includes("風壓"),fan);
+      const chiller=preview("electricEIR",800,"");
+      assert(chiller.includes("N−1 可用容量") && $("size-rating").options[0].text.includes("額定冷凍能力"),chiller);
     } finally { $("sizing-dialog").close(); }
   });
 
@@ -836,7 +863,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const pv=sizing.describe(data,context,{type:"solarArray"});
     const options={demand:200,margin:0,standby:0};
     assert(sizing.calculate(battery,{...options,delta:8,cp:80}).patch.EMax===7.2e9,"電池儲能換算錯誤");
-    assert(Math.abs(sizing.calculate(pv,{...options,delta:800,cp:12}).patch.A-200000/96)<1e-8,"光電板定容錯誤");
+    assert(Math.abs(sizing.calculate(pv,{...options,delta:800,cp:12}).patch.A-200000/96)<1e-8,"光電板設計值錯誤");
     const coil=sizing.describe(data,context,{type:"coolingCoil"});
     const patch=sizing.calculate(coil,{demand:80,delta:5,cp:4000,margin:0,standby:0}).patch;
     assert(patch.coolingCapacity===-80000 && patch.waterFlow===4,"冷量符號或水流率錯誤");
@@ -1331,7 +1358,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.addComponent("weatherBus", 480, 0);
     change(field("weatherSignal"), "relHum");
     assert(state().components.find(part => part.type === "weatherBus").weatherSignal === "relHum" &&
-      doc.querySelector('[aria-label="連接 weatherBus1.relHum"]'), "天氣抽頭未更新");
+      doc.querySelector('[aria-label="連接 weatherBus1.relHum"]'), "氣象抽頭未更新");
   });
 
   test("loaded example parameters can actually be changed, including implicit defaults", () => {
@@ -1375,14 +1402,14 @@ document.getElementById("app").addEventListener("load", async event => {
     }
     const coil = $("code").textContent.split("\n").find(line => line.includes(" cooCoi("));
     assert(coil.includes("use_Q_flow_nominal=false") && coil.includes("UA_nominal=2000/2") &&
-      !/,\s*Q_flow_nominal=/.test(coil), "使用 UA 時不應同時綁定額定負荷");
+      !/,\s*Q_flow_nominal=/.test(coil), "使用 UA 時不應同時綁定額定負載");
     assert($("code").textContent.includes("nominalValuesDefineDefaultPressureCurve=false"),
       "風機壓力曲線選項未產生");
     select("cooCoi");
     change(field("useQFlowNominal"), true);
     const restoredCoil = $("code").textContent.split("\n").find(line => line.includes(" cooCoi("));
     assert(restoredCoil.includes("Q_flow_nominal=-9000") && !restoredCoil.includes("UA_nominal="),
-      "切回額定負荷後應保留原本設定");
+      "切回額定負載後應保留原本設定");
   });
 
   test("weather tap selection appears while connecting and cancellation preserves the pending endpoint", () => {
@@ -1391,7 +1418,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.addComponent("prescribedTemperature", 240, 0);
     app.connect({id:"prescribedTemperature1", port:"n"});
     doc.querySelector('[aria-label="連接 weatherBus1.TDryBul"]').click();
-    assert($("weather-tap-dialog").open, "連接天氣抽頭時應選擇訊號");
+    assert($("weather-tap-dialog").open, "連接氣象抽頭時應選擇訊號");
     $("weather-tap-select").value = "relHum";
     $("weather-tap-cancel").click();
     assert(app.eval("pending.id") === "prescribedTemperature1" &&
@@ -1559,7 +1586,7 @@ document.getElementById("app").addEventListener("load", async event => {
           const base = reconstructed.find(item => item.example === "System2").expected;
           const flowModel = literalModel(base);
           const flowResult = await engine.simulate(flowModel, stage => {
-            output.dataset.simulationStatus = `額定空氣流率參數: ${stage}`;
+            output.dataset.simulationStatus = `額定空氣質量流率參數: ${stage}`;
           });
           for (const variable of ["time", "vol.T", "fan.m_flow"]) {
             const before = first.columns[first.names.indexOf(variable)];
@@ -1572,7 +1599,7 @@ document.getElementById("app").addEventListener("load", async event => {
           const fanFlow = flowResult.columns[flowResult.names.indexOf("fan.m_flow")];
           assert(Math.abs(fanFlow[fanFlow.length - 1] - engine.evaluateParameter(base,"mA_flow_nominal")) < 1e-8,
             "風機穩定後流率未等於綁定的設定值");
-          output.textContent += "PASS 額定空氣流率參數: OpenModelica 模擬結果一致\n";
+          output.textContent += "PASS 額定空氣質量流率參數: OpenModelica 模擬結果一致\n";
           checkSystemFlows(first, engine.evaluateParameter(base,"mA_flow_nominal"), engine.evaluateParameter(base,"mW_flow_nominal"));
           const edited = structuredClone(base);
           edited.parameters = {...base.parameters, mA_flow_nominal:"0.35*2", mW_flow_nominal:"0.2+0.2"};
@@ -1588,7 +1615,7 @@ document.getElementById("app").addEventListener("load", async event => {
           const override = structuredClone(base);
           override.components.find(part => part.id === "mAir_flow").value = 0.35;
           checkSystemFlows(await engine.simulate(override, log), 0.35, engine.evaluateParameter(base,"mW_flow_nominal"));
-          output.textContent += "PASS 空氣與冷水流率修改、直接輸入與獨立控制\n";
+          output.textContent += "PASS 空氣與冰水質量流率修改、直接輸入與獨立控制\n";
           const inputModel = structuredClone(base);
           inputModel.components.find(part => part.id === "MediumW").mediumClass =
             "Buildings.Media.Specialized.Water.TemperatureDependentDensity";
@@ -1622,7 +1649,7 @@ document.getElementById("app").addEventListener("load", async event => {
             {startTemperature:"273.15+sqrt(720.9225)", startPressure:"min(101000,102000)"});
           Object.assign(coilModel.components.find(part => part.id === "fan"),
             {startTemperature:"max(290,295)", startPressure:101000});
-          for (const [name, candidate] of [["條件輸入及水介質", inputModel], ["天氣檔案資料來源", fileModel],
+          for (const [name, candidate] of [["條件輸入及水介質", inputModel], ["氣象資料檔資料來源", fileModel],
             ["流體邊界陣列端口", arrayModel], ["盤管 UA、初始化與函式表達式", coilModel]]) {
             try {
               const result = await app.eval("CircuitEngine").simulate(candidate, stage => {

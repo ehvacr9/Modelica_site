@@ -29,9 +29,9 @@ const StudioParts = (() => {
   add("temperatureInput","室外指定溫度","熱源與溫度邊界","Buildings.HeatTransfer.Sources.PrescribedTemperature","i:T h?:port");
   add("heatProbe","熱端口溫度計","感測器",heat+"Sensors.TemperatureSensor","h:port o:T");
   add("waterProbe","水溫感測器","感測器",fluid+"Sensors.TemperatureTwoPort","w:port_a w:port_b o:T",{m_flow_nominal:0.1},water);
-  add("waterPump","定流量水泵",equipment,fluid+"Movers.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
+  add("waterPump","流量控制泵浦",equipment,fluid+"Movers.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
     {m_flow_nominal:0.1},{...water,fixed:[dynamics,"nominalValuesDefineDefaultPressureCurve=true"]});
-  add("presetPump","預設流量水泵",equipment,fluid+"Movers.Preconfigured.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
+  add("presetPump","預配置流量控制泵浦",equipment,fluid+"Movers.Preconfigured.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
     {m_flow_nominal:0.1,allowFlowReversal:false,use_riseTime:false},{...water,fixed:["energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState"]});
   add("pressureFan","壓差控制風機",equipment,fluid+"Movers.Preconfigured.FlowControlled_dp","a:port_a a:port_b i:dp_in",
     {m_flow_nominal:0.1,dp_nominal:200,use_riseTime:false,show_T:true},{...air,fixed:["energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState"]});
@@ -48,7 +48,7 @@ const StudioParts = (() => {
   add("damper","指數型風門",equipment,fluid+"Actuators.Dampers.Exponential","a:port_a a:port_b i:y",
     {m_flow_nominal:0.1,dpDamper_nominal:200,from_dp:true},air);
   add("airBoundary","外部溫度空氣邊界","流體邊界",fluid+"Sources.Boundary_pT","a:ports[1] a:ports[2] i:T_in",{}, {...air,fixed:["use_T_in=true","nPorts=2"]});
-  add("solarBus","氣象與日射匯流排","天氣資料","Buildings.BoundaryConditions.WeatherData.Bus","b: o:TDryBul o:HDirNor");
+  add("solarBus","氣象與日射匯流排","氣象資料","Buildings.BoundaryConditions.WeatherData.Bus","b: o:TDryBul o:HDirNor");
   add("schedule","週期時程表",logic,cdl+"Reals.Sources.TimeTable","o:y[1]",
     {time1:-6,load1:0,time2:8,load2:4000,time3:18,load3:0,timeScale:3600},
     {fixed:["extrapolation="+cdl+"Types.Extrapolation.Periodic","smoothness="+cdl+"Types.Smoothness.ConstantSegments"]});
@@ -65,8 +65,8 @@ const StudioParts = (() => {
   }
   add("andGate","邏輯與",logic,cdl+"Logical.And","I:u1 O:y I:u2");
   add("orGate","邏輯或",logic,cdl+"Logical.Or","I:u1 O:y I:u2");
-  add("greater","高於閾值",logic,cdl+"Reals.GreaterThreshold","i:u O:y",{t:0});
-  add("less","低於閾值",logic,cdl+"Reals.LessThreshold","i:u O:y",{t:0});
+  add("greater","高於門檻值",logic,cdl+"Reals.GreaterThreshold","i:u O:y",{t:0});
+  add("less","低於門檻值",logic,cdl+"Reals.LessThreshold","i:u O:y",{t:0});
   for (const [key,name,ports] of [
     ["BoilerReturn","鍋爐回水","i:TRet o:yVal"],["SystemOnOff","系統啟停","i:TOut O:onSys i:TRoo"],
     ["RadiatorSupply","散熱器供水","i:TRoo o:yVal i:TSup"],["EquipmentOnOff","設備啟停","i:TBoi O:onBoi I:onSys O:onPum"]
@@ -83,11 +83,11 @@ const StudioParts = (() => {
   const controls = plant+"Controls.";
   const fixed = "energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial";
   const mover = ["nominalValuesDefineDefaultPressureCurve=true","use_riseTime=false"];
-  add("plantFan","機房定流量風機",equipment,fluid+"Movers.FlowControlled_m_flow","a:port_a a:port_b i:m_flow_in",
+  add("plantFan","機房流量控制風機",equipment,fluid+"Movers.FlowControlled_m_flow","a:port_a a:port_b i:m_flow_in",
     {m_flow_nominal:33,dp_nominal:750,T_start:293.15},{...air,fixed:[...mover,"dp(start=249)","m_flow(start=m_flow_nominal)","energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState"]});
-  add("pressurePump","定壓差水泵",equipment,fluid+"Movers.FlowControlled_dp","w:port_a w:port_b i:dp_in",
+  add("pressurePump","壓差控制泵浦",equipment,fluid+"Movers.FlowControlled_dp","w:port_a w:port_b i:dp_in",
     {m_flow_nominal:12,dp_nominal:130000},{...water,fixed:[...mover,fixed,"dp(start=325474)","m_flow(start=m_flow_nominal)"]});
-  add("condenserPump","冷卻水泵",equipment,fluid+"Movers.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
+  add("condenserPump","冷卻水泵浦",equipment,fluid+"Movers.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
     {m_flow_nominal:40,dp_nominal:130000},{...water,fixed:[...mover,fixed,"dp(start=214992)"]});
   add("serverRoom","資料中心機房",thermal,plant+"SimplifiedRoom","a:airPorts[1] a:airPorts[2]",
     {rooLen:50,rooWid:30,rooHei:3,m_flow_nominal:33,QRoo_flow:500000},{...air,fixed:["nPorts=2"]});
@@ -105,9 +105,9 @@ const StudioParts = (() => {
   for (const [type,name,cls] of [["linearValve","線性二通閥","TwoWayLinear"],["equalValve","等百分比二通閥","TwoWayEqualPercentage"]])
     add(type,name,equipment,fluid+"Actuators.Valves."+cls,"w:port_a w:port_b i:y",
       {m_flow_nominal:12,dpValve_nominal:20902,dpFixed_nominal:0,y_start:1,from_dp:false,use_strokeTime:false},water);
-  add("towerData","冷卻塔性能資料",equipment,fluid+"HeatExchangers.CoolingTowers.Data.YorkCalc.Generic","",
+  add("towerData","冷卻水塔性能資料",equipment,fluid+"HeatExchangers.CoolingTowers.Data.YorkCalc.Generic","",
     {PFan_Q_flow_nominal:0.006,Q_flow_nominal:-1e6,TCooIn_nominal:295.15,TCooOut_nominal:289.15,dp_nominal:104510,TAirInWB_nominal:283.15});
-  add("yorkTower","冷卻塔（YorkCalc）",equipment,fluid+"HeatExchangers.CoolingTowers.YorkCalc",
+  add("yorkTower","冷卻水塔（YorkCalc）",equipment,fluid+"HeatExchangers.CoolingTowers.YorkCalc",
     "w:port_a w:port_b i:TWetBul i:y",{},{...water,fixed:[fixed],reference:id=>"dat="+id("towerData")});
   add("wseControl","自然冷卻控制",logic,controls+"WSEControl","i:wseCHWST o:y1 i:TWetBul i:wseCWST i:towTApp o:y2",{dTOff:1,dTW:1});
   add("chillerSwitch","主機啟停控制",logic,controls+"ChillerSwitch","i:chiCHWST O:y i:TSet",{deaBan:2.2});
@@ -136,7 +136,7 @@ const StudioParts = (() => {
   add("energyIntegral","能量積分",logic,"Modelica.Blocks.Continuous.Integrator","i:u o:y",
     {y_start:0},{fixed:["initType=Modelica.Blocks.Types.Init.InitialState"]});
   for (const [type,name,read] of [
-    ["towerApproach","冷卻塔額定逼近溫差",id=>id("yorkTower")+".TApp_nominal"],
+    ["towerApproach","冷卻水塔額定逼近溫差",id=>id("yorkTower")+".TApp_nominal"],
     ["itPower","機房資訊設備功率",id=>id("serverRoom")+".QSou.Q_flow"],
     ["hvacPower","空調系統總功率",id=>["plantFan","pressurePump","condenserPump","yorkTower","electricEIR"]
       .map(type=>id(type)+(type==="yorkTower"?".PFan":".P")).join(" + ")]
@@ -159,29 +159,29 @@ const StudioParts = (() => {
   add("integerSwitch","整數切換器",logic,cdl+"Integers.Switch","j:u1 J:y j:u3 I:u2");
   add("requestThreshold","含遲滯的門檻判斷",logic,cdl+"Reals.GreaterThreshold","i:u O:y",{t:0.95,h:0.1});
   const labels = {
-    mChi_flow_nominal:"額定冰水流率（kg/s）",mCon_flow_nominal:"額定冷卻水流率（kg/s）",dTChi:"冰水供回水溫差（K）",
+    mChi_flow_nominal:"額定冰水質量流率（kg/s）",mCon_flow_nominal:"額定冷卻水質量流率（kg/s）",dTChi:"冰水供回水溫差（K）",
     m_flow:"質量流率（kg/s）",T:"空氣溫度（K）",delayTime:"延遲時間（s）",
     samplePeriod:"取樣週期（s）",yEqu0:"啟動設定值",uTri:"觸發門檻",yDec:"每次下調量",yInc:"每次上調量",
     scale:"風機功率倍率",h:"輪轂高度（m）",V_nominal:"額定電壓（V）",A:"光電板面積（m²）",
     til:"傾角（rad）",azi:"方位角（rad）",EMax:"最大儲能（J）",conversionFactor:"電壓轉換比",
     eta:"轉換效率",f:"頻率（Hz）",V:"電網電壓（V）",phiSou:"相角（rad）",
     rooLen:"機房長度（m）",rooWid:"機房寬度（m）",rooHei:"機房高度（m）",QRoo_flow:"機房熱負載（W）",
-    V_start:"初始體積（m³）",T_start:"初始溫度（K）",eps:"熱交換效率",UA_nominal:"額定熱導（W/K）",
-    PFan_Q_flow_nominal:"額定風機功率與熱流率比",TCooIn_nominal:"額定進水溫度（K）",TCooOut_nominal:"額定出水溫度（K）",
-    TAirInWB_nominal:"額定濕球溫度（K）",threshold:"門檻值",deaBan:"死區（K）",dTOff:"停機溫差（K）",dTW:"啟動溫差（K）",
-    m1_flow_nominal:"第一側額定流率（kg/s）",m2_flow_nominal:"第二側額定流率（kg/s）",
+    V_start:"初始體積（m³）",T_start:"初始溫度（K）",eps:"熱交換效率",UA_nominal:"額定熱導度（W/K）",
+    PFan_Q_flow_nominal:"額定風機功率與散熱能力比",TCooIn_nominal:"額定進水溫度（K）",TCooOut_nominal:"額定出水溫度（K）",
+    TAirInWB_nominal:"額定濕球溫度（K）",threshold:"門檻值",deaBan:"控制死帶（K）",dTOff:"停機溫差（K）",dTW:"啟動溫差（K）",
+    m1_flow_nominal:"第一側額定質量流率（kg/s）",m2_flow_nominal:"第二側額定質量流率（kg/s）",
     dp1_nominal:"第一側額定壓降（Pa）",dp2_nominal:"第二側額定壓降（Pa）",dpFixed_nominal:"固定壓降（Pa）",
     use_strokeTime:"考慮閥門行程時間",y_start:"初始輸出",
     x0:"輸入下限",x1:"分段轉折點",x2:"輸入上限",y10:"初始壓差比例",y11:"最終壓差比例",
     y20:"初始冰水設定溫度（K）",y21:"最終冰水設定溫度（K）",
     R:"熱阻 (K/W)", C:"熱容量 (J/K)", fixedT:"固定初始溫度", m_flow_nominal:"額定質量流率 (kg/s)",
-    dp_nominal:"額定壓差 (Pa)", dpValve_nominal:"額定閥壓差 (Pa)", dpDamper_nominal:"風門額定壓差 (Pa)",
-    T_a_nominal:"入口溫度 (K)",T_b_nominal:"出口溫度 (K)", Q_flow_nominal:"額定熱流率 (W)",
+    dp_nominal:"額定壓差 (Pa)", dpValve_nominal:"閥門額定壓降 (Pa)", dpDamper_nominal:"風門額定壓降 (Pa)",
+    T_a_nominal:"入口溫度 (K)",T_b_nominal:"出口溫度 (K)", Q_flow_nominal:"額定熱傳率 (W)",
     allowFlowReversal:"允許逆流", use_riseTime:"使用上升時間", show_T:"顯示溫度", from_dp:"依壓差計算流量",
     flow1:"端口 1 流率 (kg/s)",flow2:"端口 2 流率 (kg/s)",flow3:"端口 3 流率 (kg/s)",
     dpA:"端口 1 壓差 (Pa)",dpB:"端口 2 壓差 (Pa)",dpC:"端口 3 壓差 (Pa)",leak1:"閥口 1 洩漏比",leak2:"閥口 2 洩漏比",
     timeScale:"時間倍率 (s)", time1:"時刻 1",time2:"時刻 2",time3:"時刻 3",load1:"輸出 1",load2:"輸出 2",load3:"輸出 3",
-    k:"增益或常數",Ti:"積分時間 (s)",Td:"微分時間 (s)",reverseActing:"反向作用",t:"閾值",uLow:"下限",uHigh:"上限",
+    k:"增益或常數",Ti:"積分時間 (s)",Td:"微分時間 (s)",reverseActing:"反向作用",t:"門檻值",uLow:"下限",uHigh:"上限",
     realTrue:"為真時輸出",realFalse:"為假時輸出",enableTimer:"使用計時器",waitTime:"等待時間 (s)"
   };
 
@@ -193,7 +193,10 @@ const StudioParts = (() => {
       if (def.sides) media[type] = def.sides.map((side,i)=>({key:"medium"+(i+1)+"Id",
         type:side==="air"?"medium":"waterMedium",label:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
       fields[type] = Object.entries(def.fields).map(([field,value]) => ({
-        field,label:type==="requestThreshold" && field==="h" ? "遲滯寬度" : labels[field] || field,
+        field,label:type==="requestThreshold" && field==="h" ? "遲滯寬度" :
+          field==="dp_nominal" && ["pressureFan","plantFan"].includes(type) ? "額定風壓 (Pa)" :
+          field==="dp_nominal" && !["pressurePump","condenserPump"].includes(type) ? "額定壓降 (Pa)" :
+          field==="Q_flow_nominal" ? (type==="towerData" || type==="radiator" ? "額定散熱能力 (W)" : "額定供熱能力 (W)") : labels[field] || field,
         default:value,type:typeof value==="boolean"?"boolean":"real",min:-1e12,max:1e12
       }));
     }

@@ -90,7 +90,7 @@ document.getElementById("app").addEventListener("load", async event => {
       "流體邊界":["outside","waterSource","waterSink"],
       "感測器":["temperatureSensor"],
       "控制與訊號":["realConstant"],
-      "天氣資料":["weatherReader","weatherBus"],
+      "氣象資料":["weatherReader","weatherBus"],
       "介質":["medium","waterMedium"]
     };
     const buttons = [...$("component-library").querySelectorAll(".library-item")];
@@ -810,7 +810,7 @@ document.getElementById("app").addEventListener("load", async event => {
       ].sort();
       const actualConnections = [...code.matchAll(/connect\(([^;]+)\);/g)].map(match => match[1]).sort();
       assert(JSON.stringify(actualConnections) === JSON.stringify(expectedConnections),
-        "System2 的空氣、水、天氣、熱傳與控制連線應對應官方範例");
+        "System2 的空氣、水、氣象、熱傳與控制連線應對應官方範例");
       const port = (id, name) => wireRouter.port(sample.components.find(part => part.id === id), name);
       assert(port("cooCoi", "p").y > port("cooCoi", "fluid1").y &&
         port("cooCoi", "p").x > port("cooCoi", "n").x &&
@@ -823,7 +823,7 @@ document.getElementById("app").addEventListener("load", async event => {
         part("out").x < part("hex").x && part("hex").x < part("cooCoi").x &&
         part("cooCoi").x < part("fan").x && part("sinWat").x < part("souWat").x &&
         part("souWat").y > part("cooCoi").y,
-        "System2 初始布局應保留官方範例的天氣、房間、送回風與水路位置");
+        "System2 初始布局應保留官方範例的氣象、房間、送回風與水路位置");
       const colors = {signal:"rgb(0, 0, 127)", weather:"rgb(255, 204, 51)",
         air:"rgb(0, 168, 107)", water:"rgb(0, 127, 255)", heat:"rgb(191, 0, 0)"};
       const drawn = [...$("wires").querySelectorAll(".wire")];
@@ -836,7 +836,7 @@ document.getElementById("app").addEventListener("load", async event => {
       }
       assert(engine.connectorDomain("weatherBus", "p") === "weather" &&
         engine.connectorDomain("weatherBus", "n") === "signal",
-        "天氣匯流排主線與抽出的乾球溫度訊號應使用不同線色");
+        "氣象匯流排主線與抽出的乾球溫度訊號應使用不同線色");
       for (const mark of $("wires").querySelectorAll(".wire-junction, .wire-bridge")) {
         const domain = [...mark.classList].find(name => name.startsWith("wire-domain-")).slice(12);
         const color = app.getComputedStyle(mark)[mark.classList.contains("wire-junction") ? "fill" : "stroke"];
@@ -851,7 +851,7 @@ document.getElementById("app").addEventListener("load", async event => {
       let missingWeather = false;
       try { engine.generate(noWeather, true); }
       catch (error) { missingWeather = error.message.includes("weaBus.p"); }
-      assert(missingWeather, "模擬前應拒絕缺少天氣來源的總線");
+      assert(missingWeather, "模擬前應拒絕缺少氣象來源的匯流排");
       app.eval('selected = "MediumW"; removeSelected()');
       assert(app.eval('model.components.some(item => item.id === "MediumW")'),
         "水介質使用中不得刪除");
@@ -988,7 +988,7 @@ document.getElementById("app").addEventListener("load", async event => {
         imported.parameterDescriptions.eps === "自訂效率" && imported.parameters.TRooSet === "297.15[K]" &&
         imported.components.find(part => part.id === "hex").dp1 === "10000/30" &&
         imported.components.find(part => part.id === "weaBus").weatherSignal === "relHum" &&
-        app.eval("CircuitEngine.generate(model)") === code, "公式、參數或天氣抽頭匯入後遺失");
+        app.eval("CircuitEngine.generate(model)") === code, "公式、參數或氣象抽頭匯入後遺失");
     } finally { app.loadSystem1(); }
   });
 
