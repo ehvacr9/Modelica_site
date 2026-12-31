@@ -1285,6 +1285,7 @@ function resetTools() {
   $("wire-hint").textContent="就緒";
   $("wire-menu").hidden=true;
   $("component-menu").hidden=true;
+  hideCanvasMenu();
   clearPreview();
 }
 function pickedParts() {
@@ -1341,14 +1342,87 @@ function copyParts() {
     wires.push(wire);
   });
   // A device may inherit its medium from outside the selection.
-  let media;
-  try { media=CircuitEngine.resolveMedia(model); }
-  catch (e) { return notify("無法複製，請確認介質。"+e.message,true); }
+  let media,parameters;
+  try {
+    media=CircuitEngine.resolveMedia(model);
+    parameters=CircuitEngine.parameterDefinitions(model);
+  } catch (e) { return notify("無法複製。"+e.message,true); }
   const bindings=components.map(p=>media.get(p.id));
-  clipboardParts=structuredClone({components,wires,bindings});
+  const required=new Set(bindings.flatMap(b=>Object.values(b || {})));
+  const packages=model.components.filter(p=>required.has(p.id) && !ids.has(p.id));
+  clipboardParts={source:activeSheet.token,data:structuredClone({components,wires,bindings,media:packages,
+    parameters,descriptions:model.parameterDescriptions || {}})};
   notify("已複製 "+components.length+" 個元件");
   return true;
 }
+// Match expression identifiers without touching units, exponents, functions or property links.
+function mapExpression(value,parameter,component) {
+  if (typeof value!=="string") return value;
+  return value.replace(/\[[^\]]*\]|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|Modelica\s*\.\s*Constants\s*\.\s*(?:pi|e)\b|@\s*([A-Za-z]\w*)\s*\.\s*(\w+)|@?[A-Za-z]\w*\s*(?=\()|[A-Za-z]\w*/g,
+    (token,id,field)=>id ? "@"+component(id)+"."+field :
+      /^[A-Za-z]\w*$/.test(token) ? parameter(token) : token);
+}
+
+function* pasteNames(name,reserved) {
+  yield name;
+  for (let i=2; ; i++) {
+    const next=name.slice(0,35)+"_"+i;
+    if (!reserved.has(next)) yield next;
+  }
+}
+
+function transferDependencies(candidate,clip,rename) {
+  const {components,parameters,descriptions,media}=clip;
+  const reserved=new Set([...parameters.keys(),...components.concat(media).map(p=>p.id)]);
+  const mapped=new Map(), changes=[];
+  const existing=CircuitEngine.parameterDefinitions(candidate);
+  function parameter(name) {
+    if (!parameters.has(name)) return name;
+    if (mapped.has(name)) return mapped.get(name);
+    const value=mapExpression(parameters.get(name),parameter,component);
+    for (const target of pasteNames(name,reserved)) {
+      if (!Object.hasOwn(candidate.parameters || {},target) || candidate.parameters[target]!==value) {
+        if (existing.has(target) || identifierInUse(candidate,target)) continue;
+        (candidate.parameters ??= {})[target]=value;
+        if (Object.hasOwn(descriptions,name)) (candidate.parameterDescriptions ??= {})[target]=descriptions[name];
+      }
+      if (target!==name) changes.push(name+" → "+target);
+      mapped.set(name,target);
+      return target;
+    }
+  }
+  function component(id) {
+    if (!components.some(p=>p.id===id)) throw Error("請一併複製公式引用的元件 "+id+"。");
+    return id;
+  }
+  for (const part of components.concat(media)) {
+    for (const key of Object.keys(part)) if (CircuitEngine.inputSpec(part,key))
+      part[key]=mapExpression(part[key],parameter,component);
+  }
+  // Automatically supplied packages sit above the group, outside its internal wiring.
+  let x=Math.min(...components.map(p=>p.x));
+  const y=Math.min(...components.map(p=>p.y),...clip.wires.flatMap(w=>w.route?.map(pt=>pt.y) || []))-192;
+  for (const p of media) {
+    for (const id of pasteNames(p.id,reserved)) {
+      if (!identifierInUse(candidate,id)) break;
+      const match=candidate.components.find(q=>q.id===id && q.type===p.type);
+      if (!match) continue;
+      const same=p.type==="waterMedium" ?
+        (p.mediumClass ?? CircuitEngine.waterMediumClasses[0])===(match.mediumClass ?? CircuitEngine.waterMediumClasses[0]) :
+        ["pDefault","tDefault","xWater"].every(k=>p[k]===match[k]);
+      if (same) {
+        rename.set(p.id,id);
+        if (p.id!==id) changes.push(p.id+" → "+id);
+        break;
+      }
+    }
+    if (rename.has(p.id)) continue;
+    p.x=x; p.y=y; x+=216;
+    components.push(p);
+  }
+  return changes;
+}
+
 function pasteOffset(components,wires) {
   // Keep connected groups clear of existing equipment and hand-routed segments.
   if (wires.length && model.components.length) {
@@ -1371,16 +1445,28 @@ function pasteOffset(components,wires) {
   while (components.some(p=>model.components.some(q=>Math.abs(p.x+offset-q.x)<120 && Math.abs(p.y+offset-q.y)<84))) offset+=120;
   return {x:offset,y:offset};
 }
-function pasteParts() {
+function pasteParts(point=null) {
   if (!clipboardParts) return;
-  const candidate=structuredClone(model), {components,wires,bindings}=structuredClone(clipboardParts);
+  const candidate=structuredClone(model), clip=structuredClone(clipboardParts.data);
+  const {components,wires,bindings}=clip, rename=new Map();
+  const cross=clipboardParts.source!==activeSheet.token;
+  let changes=[];
+  if (cross) {
+    try { changes=transferDependencies(candidate,clip,rename); }
+    catch (e) { return notify("無法貼上。"+e.message,true); }
+  }
   if (components.length+candidate.components.length>100 || wires.length+candidate.wires.length>300)
     return notify("貼上後將超過模型大小限制。",true);
-  const rename=new Map();
-  const offset=pasteOffset(components,wires);
+  let offset=point && {x:WireRouter.snap(point.x-60-components[0].x),y:WireRouter.snap(point.y-36-components[0].y)};
+  if (!offset || components.some(p=>model.components.some(q=>Math.abs(p.x+offset.x-q.x)<120 && Math.abs(p.y+offset.y-q.y)<96)))
+    offset=pasteOffset(components,wires);
+  const reserved=new Set(components.map(p=>p.id));
   for (const p of components) {
-    let i=2, id;
-    do { id=p.id.slice(0,35)+"_"+i++; } while (identifierInUse(candidate,id));
+    let id;
+    for (const name of pasteNames(p.id,reserved)) {
+      if ((cross || name!==p.id) && !identifierInUse(candidate,name)) { id=name; break; }
+    }
+    if (cross && id!==p.id && ["medium","waterMedium"].includes(p.type)) changes.push(p.id+" → "+id);
     rename.set(p.id,id);
     p.id=id; p.x+=offset.x; p.y+=offset.y;
     if (Math.max(Math.abs(p.x),Math.abs(p.y))>positionLimit) return notify("貼上位置超出畫布範圍。",true);
@@ -1415,6 +1501,10 @@ function pasteParts() {
   resetTools();
   model.components=candidate.components;
   model.wires=candidate.wires;
+  if (candidate.parameters) model.parameters=candidate.parameters;
+  if (candidate.parameterDescriptions) model.parameterDescriptions=candidate.parameterDescriptions;
+  if (cross) notify("已貼上 "+components.length+" 個元件"+(changes.length ?
+    "，保留目標 Case 的設定。參數與介質對應如下。"+changes.join("、") : "。"));
   selected=components[0].id;
   if (components.length>1) for (const p of components) groupIds.add(p.id);
   render(false); invalidate();
@@ -4703,8 +4793,29 @@ function positionMenu(menu,x,y) {
   menu.hidden=false;
   menu.style.left=Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-8))+"px";
   menu.style.top=Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-8))+"px";
-  menu.querySelector("button:enabled").focus({preventScroll:true});
+  (menu.querySelector("button:enabled") || menu).focus({preventScroll:true});
 }
+const canvasMenu=$("canvas-menu");
+let pastePoint=null;
+function hideCanvasMenu() {
+  canvasMenu.hidden=true;
+  pastePoint=null;
+}
+$("canvas").addEventListener("contextmenu",event=>{
+  event.preventDefault();
+  if (simulationController) return;
+  hideComponentMenu();
+  hideCaseMenu();
+  $("wire-menu").hidden=true;
+  pastePoint=canvasPoint(event.clientX,event.clientY);
+  $("canvas-paste").disabled=!clipboardParts;
+  positionMenu(canvasMenu,event.clientX,event.clientY);
+});
+$("canvas-paste").onclick=()=>{
+  const point=pastePoint;
+  hideCanvasMenu();
+  if (point && !simulationController) pasteParts(point);
+};
 function openComponentMenu(event,item,node) {
   event.preventDefault();
   event.stopPropagation();
@@ -4727,7 +4838,7 @@ function openComponentMenu(event,item,node) {
 }
 for (const [id,action] of Object.entries({
   "turn-left":()=>rotateParts(-90),"turn-right":()=>rotateParts(90),
-  "copy-part":copyParts,"paste-part":pasteParts,"duplicate-part":()=>copyParts() && pasteParts(),
+  "copy-part":copyParts,"paste-part":()=>pasteParts(),"duplicate-part":()=>copyParts() && pasteParts(),
   "rename-part":renamePart,"describe-part":p=>showComponentPreview(p.type),"delete-part":removeSelected
 })) {
   $(id).onclick=()=>{
@@ -4764,7 +4875,7 @@ for (const [id,action] of [["rename-case",renameSheet],["copy-case",copySheet],[
 $("replace-start").onclick=()=>startReconnect("from");
 $("replace-end").onclick=()=>startReconnect("to");
 $("drop-wire").onclick=()=>{ $("wire-menu").hidden=true; deleteWire(); };
-for (const [menu,hide] of [[caseMenu,hideCaseMenu],[componentMenu,hideComponentMenu],[$("wire-menu"),()=>{$("wire-menu").hidden=true;}]]) {
+for (const [menu,hide] of [[caseMenu,hideCaseMenu],[canvasMenu,hideCanvasMenu],[componentMenu,hideComponentMenu],[$("wire-menu"),()=>{$("wire-menu").hidden=true;}]]) {
   document.addEventListener("pointerdown",event=>{
     if (!menu.hidden && !menu.contains(event.target)) hide();
   },true);
@@ -4772,6 +4883,11 @@ for (const [menu,hide] of [[caseMenu,hideCaseMenu],[componentMenu,hideComponentM
   window.addEventListener("blur",hide);
   menu.onkeydown=event=>{
     event.stopPropagation();
+    if (menu===canvasMenu && (event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="v") {
+      event.preventDefault();
+      $("canvas-paste").click();
+      return;
+    }
     if (event.key==="Escape" || event.key==="Tab") {
       const trigger=menu===caseMenu ? menuSheet?.tab : $("canvas-world").querySelector(".node.selected");
       hide();
@@ -4779,6 +4895,7 @@ for (const [menu,hide] of [[caseMenu,hideCaseMenu],[componentMenu,hideComponentM
     } else if (event.key==="ArrowDown" || event.key==="ArrowUp") {
       event.preventDefault();
       const items=[...menu.querySelectorAll("button:enabled")];
+      if (!items.length) return;
       items[(items.indexOf(document.activeElement)+(event.key==="ArrowUp"?-1:1)+items.length)%items.length].focus();
     }
   };
@@ -4830,7 +4947,7 @@ function addSheet(name,saved=null,index=sheets.length) {
     do { name="Case "+(++sheetSequence); } while (sheets.some(s=>s.name===name));
   }
   const item=document.createElement("div"), tab=document.createElement("button"), close=document.createElement("button");
-  const sheet={name,item,tab,close,saved};
+  const sheet={name,item,tab,close,saved,token:Symbol()};
   item.className="sheet-item";
   item.setAttribute("role","presentation");
   tab.type=close.type="button";

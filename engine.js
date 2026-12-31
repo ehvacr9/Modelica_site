@@ -344,15 +344,8 @@ const CircuitEngine = (() => {
     return changed ? {...data,components} : data;
   }
 
-  function expressionContext(data, preview = false) {
-    const compiled = new Map();
-    const scalar = number => ({number});
-    function compatible(a,b) {
-      if (a.unit && b.unit && !sameUnit(a.unit,b.unit)) throw new Error("相加或比較的單位不相容。");
-      return a.unit || b.unit;
-    }
-
-    const definitions = new Map(), resolving = new Set(), cache = new Map();
+  function parameterDefinitions(data) {
+    const definitions = new Map();
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
     if (volumes.length === 1) {
@@ -374,6 +367,19 @@ const CircuitEngine = (() => {
         throw new Error(`模型參數名稱 ${name} 無效或重複。`);
       definitions.set(name, value);
     }
+    return definitions;
+  }
+
+  function expressionContext(data, preview = false) {
+    const compiled = new Map();
+    const scalar = number => ({number});
+    function compatible(a,b) {
+      if (a.unit && b.unit && !sameUnit(a.unit,b.unit)) throw new Error("相加或比較的單位不相容。");
+      return a.unit || b.unit;
+    }
+
+    const definitions=parameterDefinitions(data), resolving=new Set(), cache=new Map();
+    const parameters=Object.entries(data.parameters || {});
     function resolve(name) {
       if (!definitions.has(name)) throw new Error(`未定義模型參數 ${name}。`);
       if (resolving.has(name)) throw new Error(`模型參數 ${name} 有循環參照。`);
@@ -2134,7 +2140,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, parameterDefinitions, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

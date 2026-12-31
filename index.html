@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-37">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-39">
 </head>
 <body>
   <header class="topbar">
@@ -135,6 +135,9 @@
       <button role="menuitem" id="replace-start">重新連接起點</button>
       <button role="menuitem" id="replace-end">重新連接終點</button>
       <button role="menuitem" id="drop-wire">刪除連線</button>
+    </div>
+    <div id="canvas-menu" role="menu" aria-label="畫布操作" tabindex="-1" hidden>
+      <button role="menuitem" id="canvas-paste">貼上 <kbd>Ctrl+V</kbd></button>
     </div>
     <div id="component-menu" role="menu" aria-label="元件操作" hidden>
       <button role="menuitem" id="copy-part">複製 <kbd>Ctrl+C</kbd></button>
@@ -264,7 +267,7 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-33"></script><script src="./engine.js?v=20261231-37"></script>
+  <script src="./studio-parts.js?v=20261231-33"></script><script src="./engine.js?v=20261231-39"></script>
   <script src="./router.js?v=20261230-4"></script>
   <script src="./layout.js?v=20261231-12"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
@@ -272,6 +275,6 @@
   <script src="./tutorials.js?v=20261231-33"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-38"></script>
+  <script src="./app.js?v=20261231-39"></script>
 </body>
 </html>
