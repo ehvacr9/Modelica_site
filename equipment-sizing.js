@@ -182,7 +182,7 @@ const EquipmentSizing = (() => {
 
   // Stage the entire change. A failed validation must not insert partial
   // equipment banks, rewrite a shared parameter or disconnect an existing wire.
-  function stage(data,target,plan) {
+  function stage(data,target,plan,displayFields={}) {
     if (plan.warnings.length) throw Error(plan.warnings.join(" "));
     const candidate=structuredClone(data), {part,fresh,peers}=target;
     const changes=[], ids=[];
@@ -203,10 +203,13 @@ const EquipmentSizing = (() => {
         const old=CircuitEngine.parameterSetting(p,spec);
         if (!fresh && old!==undefined && CircuitEngine.evaluateParameter(data,old)===value) continue;
         replaces ||= !fresh && typeof old==="string";
-        const before=typeof old==="number" ? fmt(old) : old ?? "預設";
-        const name=key===target.pressureKey ? pressureName(target) :
-          key===target.spec.secondary ? "額定水質量流率" : target.spec.label;
-        changes.push(p.id+" · "+name+(fresh || before!==key ? " ("+key+")" : "")+"　"+(fresh ? "" : before+" → ")+fmt(value)+" "+(spec.unit||""));
+        const field=displayFields[key];
+        const show=v=>field ? format(v/field.scale,field.unit) : fmt(v)+" "+(spec.unit||"");
+        const before=typeof old==="number" ? show(old) : old ?? "預設";
+        const name=field?.label ?? (key===target.pressureKey ? pressureName(target) :
+          key===target.spec.secondary ? "額定水質量流率" : target.spec.label);
+        const native=field && field.unit.name!==spec.unit ? "（"+fmt(value)+" "+spec.unit+"）" : "";
+        changes.push(p.id+" · "+name+(fresh || before!==key ? " ("+key+")" : "")+"　"+(fresh ? "" : before+" → ")+show(value)+native);
         p[key]=value;
       }
     }
@@ -221,10 +224,76 @@ const EquipmentSizing = (() => {
   function selectedPart() {
     return select.value.startsWith("+") ? {type:select.value.slice(1)} : model.components.find(p=>p.id===select.value);
   }
+  // Each scale converts a displayed value to the units accepted by calculate().
+  const units={}, selectedUnits={}, exact=new Map();
+  const choices=table=>Object.entries(table).map(([name,scale])=>({name,scale}));
+  function scaled(unit,base,key="",medium) {
+    return engineeringUnits(target.part,key,unit,medium).map(u=>({...u,scale:u.scale/base}))
+      .sort((a,b)=>Number(b.scale===1)-Number(a.scale===1));
+  }
+  function setupUnits() {
+    exact.clear();
+    const {spec,pressureKey}=target;
+    const power=scaled("W",1000);
+    const energy=scaled("J",3600000);
+    const ratingsByUnit={
+      "kg/s":scaled("kg/s",1,spec.key,spec.air ? "medium" : "waterMedium"),
+      kW:power, "kW/K":scaled("W/K",1000), "kJ/K":scaled("J/K",1000),
+      kWh:energy, L:scaled("m³",0.001), "m²":choices({"m²":1,"ft²":0.3048**2})
+    };
+    units.limit=ratingsByUnit[spec.unit];
+    units.pressure=scaled("Pa",1000,pressureKey || "dp").filter(u=>!spec.air || u.name!=="mH₂O");
+    units.delta=spec.battery ? choices({h:1,min:1/60,s:1/3600}) :
+      spec.solar ? choices({"W/m²":1,"kW/m²":1000}) : choices({K:1,"Δ°C":1,"Δ°F":5/9});
+    units.cp=spec.solar || spec.battery ? choices({"%":1,"比例":100}) :
+      choices({"J/(kg·K)":1,"kJ/(kg·K)":1000});
+    units.heat=spec.storage ? energy : spec.solar || spec.battery ? power.filter(u=>u.name!=="RT") : power;
+    for (const id of ["limit","pressure","delta","cp"]) populate(id);
+  }
+  const picker=id=>$("size-"+id+"-unit");
+  function setUnit(id,index) {
+    picker(id).selectedIndex=index;
+    selectedUnits[id]=units[id][index];
+  }
+  const format=(n,u)=>fmt(n/u.scale)+" "+u.name;
+  function populate(id) {
+    const list=picker(id);
+    list.replaceChildren(...units[id].map(u=>new Option(u.name,u.name)));
+    list.onchange=()=>{
+      const ids=units.demand===units.limit && (id==="limit" || id==="demand") ? ["demand","limit"] : [id];
+      const next=list.selectedIndex;
+      try {
+        const values=ids.map(number);
+        ids.forEach((key,i)=>{
+          setUnit(key,next);
+          write(key,values[i]);
+        });
+        update();
+      } catch(e) {
+        list.value=selectedUnits[id].name;
+        $("size-warning").textContent=e.message;
+      }
+    };
+    setUnit(id,0);
+  }
+  // Round only the text. Repeated switches must not change a reference rating
+  // or push an exact multiple of the single-unit limit over the next integer.
+  function write(id,value) {
+    const input=$("size-"+id);
+    input.value=value==null ? "" : String(+(value/selectedUnits[id].scale).toPrecision(13));
+    exact.set(id,{text:input.value,value});
+  }
   function number(id) {
     const input=$("size-"+id);
     if (input.validity.badInput) throw Error("請確認輸入的數字。");
-    return input.value==="" ? null : input.valueAsNumber;
+    if (input.value==="") return null;
+    const saved=exact.get(id);
+    if (saved?.text===input.value) return saved.value;
+    return input.valueAsNumber*(selectedUnits[id]?.scale ?? 1);
+  }
+  function label(id,text) {
+    $("size-"+(id==="delta"?"temp":id)+"-label").textContent=text;
+    picker(id).setAttribute("aria-label",text+"單位");
   }
   function update() {
     apply.disabled=true;
@@ -236,11 +305,26 @@ const EquipmentSizing = (() => {
     const fromHeat=source.value==="heat";
     $("size-temp-row").hidden=!(fromHeat || spec.secondary);
     $("size-cp-row").hidden=spec.ua || spec.storage || $("size-temp-row").hidden;
-    $("size-cp-label").textContent=spec.solar ? "有效效率 (%)" : spec.battery ? "可用容量比例 (%)" : "定壓比熱 (J/(kg·K))";
-    $("size-demand-label").textContent=fromHeat ? (spec.storage ? "蓄熱量 (kWh)" : spec.solar || spec.battery ? "設計功率 (kW)" : "總熱負載 (kW)") : "總需求 ("+spec.unit+")";
-    $("size-temp-label").textContent=spec.solar ? "設計輻照度 (W/m²)" : spec.battery ? "供電時間 (h)" : spec.ua ? "有效平均溫差 (K)" : "設計溫差 (K)";
+    const unit=selectedUnits.limit, dpUnit=selectedUnits.pressure;
+    const volume=spec.flow && ["CFM","L/min","m³/h"].includes(unit.name);
+    const qty=volume ? (spec.air ? "風量" : "流量") : quantity(spec);
+    const ratingName=volume ? spec.label.replace(/空氣質量流率|質量流率/,qty).replace("額定水流量","額定流量") : spec.label;
+    const title=ratingName+" ("+unit.name+")";
+    if (ratingList.selectedOptions[0].text!==title) ratingList.selectedOptions[0].text=title;
+    target.sources.forEach((s,i)=>{
+      const text=s.label+" · "+format(s.value,unit);
+      if (source.options[i].text!==text) source.options[i].text=text;
+    });
+    label("limit","單台額定"+qty+"上限");
+    label("cp",spec.solar ? "有效效率" : spec.battery ? "可用容量比例" : "定壓比熱");
+    label("demand",fromHeat ? (spec.storage ? "蓄熱量" : spec.solar || spec.battery ? "設計功率" : "總熱負載") : "總需求");
+    label("delta",spec.solar ? "設計輻照度" : spec.battery ? "供電時間" : spec.ua ? "有效平均溫差" : "設計溫差");
+    const head=dpUnit.name==="mH₂O" && target.pressureKey==="dp_nominal";
+    label("pressure",head ? "額定揚程" : pressureName(target));
     const notes=[];
-    if (spec.designHeat) notes.push("此側每台設計熱負載約 "+fmt(spec.designHeat)+" kW。");
+    if (volume) notes.push(unit.note);
+    if (head) notes.push("1 mH₂O = 9.80665 kPa。");
+    if (spec.designHeat) notes.push("此側每台設計熱負載約 "+format(spec.designHeat,fromHeat ? selectedUnits.demand : units.heat[0])+"。");
     if (spec.fixed) notes.push("固定 EIR 主機，額定 COP "+target.chiller.cop+"。僅按額定冷凍能力比較。");
     if (fromHeat && spec.solar) notes.push("面積依指定輻照度與效率估算，不改寫發電模型效率。");
     else if (fromHeat && spec.battery) notes.push("儲能容量按功率、時數與可用比例估算，另需核對充放電功率。");
@@ -249,7 +333,7 @@ const EquipmentSizing = (() => {
       (spec.air ? "空氣僅估算顯熱。" : "")+"質量流率按熱傳率除以比熱與溫差估算。");
     if (spec.secondary) notes.push("填入水側溫差可同步調整水流量，留空則維持原值。");
     if (target.inherited && !$("size-cp-row").hidden) notes.push("比熱初值取自 "+target.inherited.name+"。");
-    if (target.pressureKey && pressure) notes.push("所在路段已知額定壓降 "+fmt(pressure/1000)+" kPa，請另行核對全迴路壓降。");
+    if (target.pressureKey && pressure) notes.push("所在路段已知額定壓降 "+format(pressure/1000,dpUnit)+"，請另行核對全迴路壓降。");
     if (fresh) notes.push("新增後請連接管線與控制訊號。");
     notes.push("上限留空時，需求由運轉機組均分。此處僅計入備援台數，切換控制須另行設定。");
     $("size-basis").textContent=notes.join(" ");
@@ -262,24 +346,26 @@ const EquipmentSizing = (() => {
       const pick=selectRating(model,context,target,plan,inputs.limit,inputs.pressure);
       $("size-reuse-row").hidden=!pick;
       if (pick && reuse.checked) plan=calculate(target,inputs,pick);
-      const display=n=>fmt(n)+" "+spec.unit;
+      const display=n=>format(n,unit).replace(" ","\u00a0");
       $("size-result").textContent=definitions[part.type].name+"　"+plan.running+" 台運轉 ＋ "+(plan.total-plan.running)+" 台備援";
       $("size-summary").textContent="含安全裕度的需求 "+display(plan.required)+"　·　每台 "+display(plan.each)+
-        "　·　"+(quantity(spec)==="容量" ? "總裝置容量" : "總"+quantity(spec))+" "+display(plan.installed)+"　·　N−1 可用"+quantity(spec)+" "+display(plan.reserve);
-      if (spec.flow) {
+        "　·　"+(qty==="容量" ? "總裝置容量" : "總"+qty)+" "+display(plan.installed)+"　·　N−1 可用"+qty+" "+display(plan.reserve);
+      if (spec.flow && !volume) {
         const density=spec.air ? 1.2 : 1000;
         const volume=spec.air ? fmt(plan.each*3600/density)+" m³/h" : fmt(plan.each*60000/density)+" L/min";
         $("size-summary").textContent+="\n每台額定"+(spec.air ? "風量" : "流量")+"約 "+volume+"（參考密度 "+density+" kg/m³）";
       }
-      if (target.pressureKey==="dp_nominal" && !spec.air && plan.patch.dp_nominal)
+      if (target.pressureKey==="dp_nominal" && !spec.air && !head && plan.patch.dp_nominal)
         $("size-summary").textContent+="　·　額定揚程約 "+fmt(plan.patch.dp_nominal/9806.65)+" mH₂O";
 
       if (pick) $("size-summary").textContent+="\n"+(reuse.checked?"已選規格":"同型設備參考")+" · "+pick.id+" 每台 "+display(pick.capacity)+
-        "，至少需 "+pick.count+" 台運轉（先比台數，再比剩餘"+quantity(spec)+"）。";
-      if (spec.fixed) $("size-summary").textContent+="\n每台冷凝器散熱率約 "+fmt(plan.each*(1+1/target.chiller.cop))+" kW。";
+        "，至少需 "+pick.count+" 台運轉（先比台數，再比剩餘"+qty+"）。";
+      if (spec.fixed) $("size-summary").textContent+="\n每台冷凝器散熱率約 "+display(plan.each*(1+1/target.chiller.cop))+"。";
       if (!fresh && target.count>1) $("size-summary").textContent+="\n現有 "+target.count+" 台 · "+
         [...new Set(target.peers.map(p=>p.id))].join("、");
-      staged=stage(model,target,plan);
+      const fields={[spec.key]:{label:ratingName,scale:spec.scale,unit}};
+      if (target.pressureKey) fields[target.pressureKey]={label:$("size-pressure-label").textContent,scale:1000,unit:dpUnit};
+      staged=stage(model,target,plan,fields);
       $("size-changes").textContent=staged.changes.join("\n") || staged.ids.join("、");
       $("size-replace-row").hidden=!staged.replaces;
       if (!fresh && !staged.changes.length) throw Error("目前規格已符合此設定。");
@@ -288,34 +374,38 @@ const EquipmentSizing = (() => {
   }
   function resetDemand() {
     const option=target.sources[Number(source.value)];
-    demand.value=option ? String(option.value) : source.value==="heat" && target.spec.designHeat ? String(target.spec.designHeat) : "";
+    units.demand=source.value==="heat" ? units.heat : units.limit;
+    populate("demand");
+    if (units.demand===units.limit) setUnit("demand",picker("limit").selectedIndex);
+    write("demand",option?.value ?? (source.value==="heat" ? target.spec.designHeat : null));
     demand.readOnly=!!option;
-    $("size-delta").value="";
+    write("delta",null);
     replace.checked=reuse.checked=false;
     update();
   }
   function setRating() {
-    target=describe(model,context,selectedPart(),Number(ratingList.value));
+    const index=Number(ratingList.value);
+    ratings(selectedPart()).forEach((s,i)=>ratingList.options[i].text=s.label+" ("+s.unit+")");
+    target=describe(model,context,selectedPart(),index);
     const {spec,fresh}=target;
-    source.replaceChildren(...target.sources.map((s,i)=>new Option(s.label+" · "+fmt(s.value)+" "+spec.unit,String(i))),
+    source.replaceChildren(...target.sources.map((s,i)=>new Option(s.label,String(i))),
       new Option("手動輸入","manual"));
     if (fresh) source.value="manual";
     if (spec.flow || spec.ua || spec.storage) source.add(new Option(spec.storage ? "由蓄熱量與溫差推導" : "由熱傳率與溫差推導","heat"));
     if (spec.solar || spec.battery) source.add(new Option("由設計功率推導","heat"));
-    $("size-limit-label").textContent="單台額定"+quantity(spec)+"上限 ("+spec.unit+")";
+    setupUnits();
     $("size-limit").readOnly=!!spec.fixed;
-    $("size-limit").value=spec.fixed ? String(context.chiller.power/1000) : "";
+    write("limit",spec.fixed ? context.chiller.power/1000 : null);
     $("size-limit").placeholder=fresh ? "留空採單台" : "留空依現有台數";
     $("size-margin").value=$("size-spare").value="0";
-    $("size-cp").value=target.inherited?.value ?? (spec.solar ? "12" : spec.battery ? "100" : spec.air ? "1006" : "4184");
+    write("cp",target.inherited?.value ?? (spec.solar ? 12 : spec.battery ? 100 : spec.air ? 1006 : 4184));
     $("size-pressure-row").hidden=!target.pressureKey;
-    $("size-pressure-label").textContent=pressureName(target)+" (kPa)";
-    $("size-pressure").value="";
+    write("pressure",null);
     apply.textContent=fresh ? "新增至畫布" : "套用設計值";
     resetDemand();
   }
   function setEquipment() {
-    ratingList.replaceChildren(...ratings(selectedPart()).map((s,i)=>new Option(s.label+" ("+s.unit+")",String(i))));
+    ratingList.replaceChildren(...ratings(selectedPart()).map((s,i)=>new Option(s.label,String(i))));
     setRating();
   }
   function open() {
@@ -338,6 +428,7 @@ const EquipmentSizing = (() => {
   source.onchange=resetDemand;
   dialog.oninput=event=>{
     if (event.target.tagName==="SELECT") return;
+    exact.delete(event.target.id.slice(5));
     if (event.target!==replace) replace.checked=false;
     if (event.target!==replace && event.target!==reuse) reuse.checked=false;
     update();

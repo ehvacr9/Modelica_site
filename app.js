@@ -1353,7 +1353,7 @@ function attachParameterPicker(input, item, field) {
 
 // Display conversions only. Model literals, expressions and defaults stay in native units.
 const propertyUnits = new WeakMap();
-function engineeringUnits(item, key, unit) {
+function engineeringUnits(item, key, unit, flowMedium) {
   const choices = [{name:unit,scale:1,offset:0}];
   const add = (name,scale,offset=0,note="") => choices.push({name,scale,offset,note});
   if (unit==="K") {
@@ -1363,12 +1363,13 @@ function engineeringUnits(item, key, unit) {
     add("kg/h",1/3600);
     const fields = CircuitEngine.mediumFields[item.type];
     const side = key==="m2_flow_nominal" || (item.type==="coolingCoil" && key==="value") ? 1 : 0;
-    const medium = fields?.[side]?.type;
+    const medium = flowMedium ?? fields?.[side]?.type;
     if (medium) {
       const density = medium==="medium" ? 1.2 : 1000;
       const note = "依參考密度 "+density+" kg/m³ 換算，未校正溫壓。";
       add("L/min",density/60000,0,note);
       add("m³/h",density/3600,0,note);
+      if (medium==="medium") add("CFM",density*0.3048**3/60,0,note);
     }
   } else if (unit==="Pa") {
     add("kPa",1000); add("bar",100000);
@@ -1411,7 +1412,7 @@ function setupPropertyUnits(item,key,label,input,heading,wrapper) {
   const update = () => {
     const u = choices[select.selectedIndex];
     input.displayUnit = u===choices[0] ? null : u;
-    const volume=u.name==="m³/h" || u.name==="L/min";
+    const volume=["m³/h","L/min","CFM"].includes(u.name);
     let caption=title;
     if (volume) {
       caption=title.replace("空氣質量流率","風量").replace("質量流率","體積流量").replace("流率","流量");

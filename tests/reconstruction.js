@@ -608,16 +608,16 @@ document.getElementById("app").addEventListener("load", async event => {
           const caption=input.getAttribute("aria-label");
           if (name==="dp_nominal" && ["pressurePump","condenserPump"].includes(part.type))
             assert(caption.includes(unit==="mH₂O" ? "額定揚程" : "額定壓差"),which+" "+caption);
-          if (unit==="m³/h" || unit==="L/min") {
+          if (["L/min","m³/h","CFM"].includes(unit)) {
             assert(!caption.includes("質量流率"),which+" "+caption);
             if (["pressureFan","plantFan","airFan"].includes(part.type)) assert(caption.includes("額定風量"),which);
           }
           if (number===undefined) continue;
           let factor=factors[unit];
-          if (unit==="L/min" || unit==="m³/h") {
+          if (["L/min","m³/h","CFM"].includes(unit)) {
             const isAir=part.type==="coolingCoil" ? name==="value" : part.type==="dryCoil" ?
               name==="m2_flow_nominal" : engine.mediumFields[part.type][0].type==="medium";
-            factor=(unit==="L/min" ? 60000 : 3600)/(isAir ? 1.2 : 1000);
+            factor=(unit==="L/min" ? 60000 : unit==="CFM" ? 60/0.3048**3 : 3600)/(isAir ? 1.2 : 1000);
           }
           const expected=number*factor-(unit==="°C" ? 273.15 : 0);
           const output=input.nextElementSibling;
@@ -766,10 +766,34 @@ document.getElementById("app").addEventListener("load", async event => {
       assert($("sizing-dialog").open,"選型視窗未開啟");
       if (!first) change($("size-target"),"+airFan");
       else assert($("size-target").value===first.id,"選型對象未跟隨所選設備");
+      for (const part of before.components) {
+        const specs=sizing.ratings(part);
+        if (!specs.length) continue;
+        change($("size-target"),part.id);
+        for (const [i,spec] of specs.entries()) {
+          change($("size-rating"),i);
+          const unit=$("size-demand-unit"), value=$("size-demand").value;
+          const preview=$("size-result").textContent, originalUnit=unit.value;
+          assert(originalUnit===spec.unit && $("size-demand").readOnly && value,part.id+" 額定值來源");
+          for (const option of [...unit.options].slice(1)) {
+            change(unit,option.value);
+            assert($("size-limit-unit").value===option.value && $("size-source").selectedOptions[0].text.endsWith(" "+option.value) &&
+              $("size-result").textContent===preview,part.id+" "+option.value+" 選型結果改變");
+          }
+          change(unit,originalUnit);
+          assert($("size-demand").value===value,part.id+" 單位往返誤差");
+        }
+      }
+      if (first) change($("size-target"),first.id);
       change($("size-source"),"manual");
       const demand=$("size-demand");
       demand.value=first ? sizing.describe(before,context,first).current*1.05 : 1.5;
       demand.dispatchEvent(new app.Event("input",{bubbles:true}));
+      const baseline=sizing.describe(before,context,first || {type:"airFan"});
+      const plan=sizing.calculate(baseline,{demand:demand.valueAsNumber,margin:0,standby:0});
+      // A newly added fan in the weather-only example is intentionally unwired.
+      const expected=engine.generate(sizing.stage(before,baseline,plan).candidate,!!first);
+      change($("size-demand-unit"),$("size-demand-unit").options[1].value);
       assert(engine.generate(state(),true)===original,"預覽改動求解輸入");
       if (!$("size-replace-row").hidden) {
         assert($("size-apply").disabled,"不得直接覆寫公式");
@@ -779,7 +803,8 @@ document.getElementById("app").addEventListener("load", async event => {
       $("size-apply").click();
       const after=state();
       assert(!$("sizing-dialog").open && JSON.stringify(before.wires)===JSON.stringify(after.wires),"設計值未套用");
-      if (first) assert(engine.generate(after,true)!==original,"套用後求解輸入未更新");
+      assert(engine.generate(after,!!first)===expected,key+" 切換單位後套用的 Modelica 程式碼不同");
+      if (first) assert(expected!==original,"套用後求解輸入未更新");
       else assert(after.components.some(p=>p.type==="airFan" && p.value===1.5),"新增設備失敗");
     } finally { $("sizing-dialog").close(); }
   });
@@ -822,6 +847,66 @@ document.getElementById("app").addEventListener("load", async event => {
       const fans=state().components.filter(p=>p.type==="airFan");
       assert(fans.length===3 && fans[0].value==="mA_flow_nominal" && fans[1].value===fans[2].value &&
         fans[1].value>0.64 && fans[1].value<0.65,"新增規格錯誤或改寫原有引用");
+    } finally { $("sizing-dialog").close(); }
+  });
+
+  test("sizing converts inputs, reference values and applied ratings without rounding drift",()=>{
+    app.loadSystem2();
+    const set=(id,n)=>{
+      const el=$("size-"+id);
+      el.value=n;
+      el.dispatchEvent(new app.Event("input",{bubbles:true}));
+    };
+    const unit=(id,u)=>change($("size-"+id+"-unit"),u);
+    const closeTo=(id,n)=>assert(Math.abs($("size-"+id).valueAsNumber-n)<1e-9*Math.max(1,n),id+" 換算錯誤 "+$("size-"+id).value);
+    $("size-equipment").click();
+    try {
+      change($("size-target"),"+electricEIR");
+      unit("demand","RT");
+      closeTo("limit",742/3.5168528420667);
+      assert($("size-limit").readOnly && !$("size-demand").value,"固定機型或空值被改寫");
+      set("demand",300);
+      unit("limit","kW");
+      closeTo("demand",1055.05585262001);
+      assert($("size-result").textContent.includes("2 台運轉"),"冷凍能力換算影響台數");
+      change($("size-target"),"+pressurePump");
+      unit("demand","L/min");
+      unit("pressure","mH₂O");
+      set("demand",120);
+      set("limit",60);
+      set("pressure",10);
+      for (const u of ["kg/h","m³/h","kg/s"]) unit("limit",u);
+      unit("pressure","kPa");
+      closeTo("pressure",98.0665);
+      closeTo("limit",1);
+      closeTo("demand",2);
+      unit("pressure","mH₂O");
+      assert($("size-changes").textContent.includes("10 mH₂O") && $("size-pressure-label").textContent.includes("揚程"),"缺少揚程");
+      change($("size-source"),"heat");
+      set("demand",41.84);
+      set("delta",5);
+      unit("demand","RT");
+      unit("delta","Δ°F");
+      unit("cp","kJ/(kg·K)");
+      unit("limit","L/min");
+      closeTo("cp",4.184);
+      closeTo("delta",9);
+      closeTo("demand",41.84/3.5168528420667);
+      assert($("size-changes").textContent.includes("60 L/min") && $("size-result").textContent.includes("2 台運轉"),"獨立熱負載與流量換算失敗");
+      change($("size-target"),"+pressureFan");
+      unit("demand","CFM");
+      unit("pressure","Pa");
+      set("demand",1000);
+      set("pressure",750);
+      for (let i=0;i<5;i++) {
+        unit("demand","m³/h");
+        closeTo("demand",1699.01079552);
+        unit("limit","CFM");
+      }
+      closeTo("demand",1000);
+      $("size-apply").click();
+      const fan=state().components.find(p=>p.type==="pressureFan");
+      assert(fan && Math.abs(fan.m_flow_nominal-0.56633693184)<1e-12 && fan.dp_nominal===750,"CFM 或 Pa 寫回錯誤");
     } finally { $("sizing-dialog").close(); }
   });
 
