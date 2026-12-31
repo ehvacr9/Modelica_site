@@ -59,7 +59,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("replay-progress").value === "0", "播放應從頭開始");
     frame(1000); frame(1500);
     const readings=()=>[...$("plot-label").querySelectorAll(".plot-reading")].map(el=>el.textContent);
-    assert(readings()[0]==="0.5 K","播放時圖例未同步");
+    assert($("plot-label").textContent==="vol.T0.5 K","播放時圖例未同步");
     assert(value(0)==="0.25" && value(1)==="0.5" && value(2)==="1.5","播放中未同步內插");
     assert($("replay-progress").value === "2500", "播放速度錯誤");
     assert($("plot").querySelector("polyline").getAttribute("points").split(" ").length === 2, "曲線應內插至目前時間");
@@ -498,7 +498,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(parsed.columns[1][4] === 249 && parsed.names[1] === raw.names[1], "對照 CSV 不可覆寫停流溫度");
     app.showVariable(1,false);
     assert($("plot-label").lastElementChild.querySelector(".plot-reading").textContent==="停流","圖例應顯示停流");
-    assert($("plot-label").textContent.includes("樣本平均 302"), "停流溫度不可納入平均");
+    assert($("plot-label").lastElementChild.textContent==="cooCoi.sta_a1.T停流", "停流圖例應只顯示變數名稱與狀態");
     const other = JSON.parse(snapshot);
     other.columns[1][1] = 200;
     const diff = view.compare(app.eval("simulationResult"),view.prepare(other,app.eval("model"))).rows[0];
@@ -515,7 +515,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem2();
     app.showResults({names:["time","cooCoi.sta_a1.T","cooCoi.m1_flow","cooCoi.sta_b2.T"],
       timeIndex:0, columns:[[0,1],[289,280],[0,0],[277,278]]});
-    assert($("plot-label").textContent.includes("全程停流") &&
+    assert($("plot-label").textContent.includes("停流") &&
       !/NaN|Infinity/.test($("plot-area").innerHTML), "全程停流圖表無效");
     assert(doc.querySelector('[data-variable-row="3"]').cells[1].textContent === "278", "缺流率不得自行補值");
   });
@@ -634,7 +634,7 @@ document.getElementById("app").addEventListener("load", async event => {
     chooseAxis("x",1);
     chooseAxis("y",3);
     const path=$("plot").querySelector("path").getAttribute("d");
-    assert((path.match(/M/g)||[]).length===2 && $("plot-label").textContent.includes("樣本平均 2.000"),"X 停流應斷線且排除 Y 樣本");
+    assert((path.match(/M/g)||[]).length===2 && $("plot-label").textContent==="heat3","X 停流應斷線並保留 Y 即時讀值");
     $("plot-y").click();
     $("axis-clear").click();
     $("axis-cancel").click();

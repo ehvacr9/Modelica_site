@@ -2974,17 +2974,15 @@ function bindPlotControls(field) {
 
 // Both coordinates use the same output row, including repeated event times.
 // Playback always advances in simulation time, even when X reverses direction.
-function sampleStats(values, mask) {
-  let min=Infinity, max=-Infinity, total=0, count=0;
+function sampleBounds(values, mask) {
+  let min=Infinity, max=-Infinity;
   for (let i=0;i<values.length;i++) {
     if (mask?.[i]) continue;
     const value=values[i];
     min=Math.min(min,value);
     max=Math.max(max,value);
-    total+=value;
-    count++;
   }
-  return {min,max,mean:total/count};
+  return {min,max};
 }
 
 function axisTicks(values) {
@@ -3046,18 +3044,9 @@ function drawPlot(result, times, horizontal) {
     legend.className = "plot-series"; legend.setAttribute("role", "listitem");
     const swatch = document.createElement("span");
     swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
-    const range = Number.isFinite(series.min) ? series.min.toPrecision(4) + " – " + series.max.toPrecision(4) +
-      " · 樣本平均 " + series.mean.toPrecision(4) : "全程停流";
     const reading = document.createElement("strong");
     reading.className = "plot-reading";
-    const stats = document.createElement("span");
-    stats.textContent = range;
-    legend.append(swatch, document.createTextNode(series.name), reading, stats);
-    const status = document.createElement("span");
-    if (series.mask) {
-      status.className = "stopped";
-      legend.append(status);
-    }
+    legend.append(swatch, document.createTextNode(series.name), reading);
     $("plot-label").append(legend);
     const ys = Array.from(series.values,y);
     const points = ys.map((v,i)=>{
@@ -3073,7 +3062,7 @@ function drawPlot(result, times, horizontal) {
       }
       return (series.mask ? start ? "M" : "L" : "")+edge+point;
     });
-    return {line, marker, ys, points, reading, entry:series.entry, step:series.step, mask:series.mask, status};
+    return {line, marker, ys, points, reading, entry:series.entry, step:series.step, mask:series.mask};
   });
   let shown=0;
   svg.onpointermove=event=>{
@@ -3110,7 +3099,7 @@ function drawPlot(result, times, horizontal) {
     shown=low;
     const cx=scatter ? xs[last] : atCursor(xs,horizontal.step);
     for (const curve of curves) {
-      const {line,marker,ys,points,mask,status}=curve;
+      const {line,marker,ys,points,mask}=curve;
       if (curve.count!==low) {
         curve.count=low;
         curve.prefix=points.slice(0,low).join(" ");
@@ -3130,7 +3119,6 @@ function drawPlot(result, times, horizontal) {
         reading.textContent=entry.display;
         reading.classList.toggle("stopped",entry.value===null);
       }
-      if (mask) status.textContent=entry.value===null ? "" : stopped ? " · X 軸停流" : scatter ? " · 已略過停流點" : " · 斷線處為停流";
     }
   };
   currentPlot.progress();
@@ -3238,12 +3226,12 @@ function drawSelectedVariables() {
   const {columns,names,timeIndex,steps,stopped}=simulationResult;
   const xMask=stopped.get(currentPlot.x)?.mask;
   const horizontal={values:columns[currentPlot.x],label:axisLabel(currentPlot.x),step:steps?.has(names[currentPlot.x]),
-    ...sampleStats(columns[currentPlot.x],xMask)};
+    ...sampleBounds(columns[currentPlot.x],xMask)};
   const series = [...currentPlot.y].map(index => {
     const values=columns[index], yMask=stopped.get(index)?.mask;
     const mask=xMask && yMask ? xMask.map((v,i)=>v || yMask[i]) : xMask || yMask;
     return {values,mask,name:names[index],entry:workspaceValues[index],variable:axisLabel(index),color:plotColor(index),
-      step:steps?.has(names[index]),...sampleStats(values,mask)};
+      step:steps?.has(names[index]),...sampleBounds(values,mask)};
   });
   drawPlot(series, columns[timeIndex], horizontal);
 }
