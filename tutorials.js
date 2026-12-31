@@ -1,5 +1,13 @@
 const TutorialView = (() => {
   const labels = {
+    tankVolume:"水槽容積（m³）",tankHeight:"水槽高度（m）",insulation:"保溫厚度（m）",
+    openingArea:"開口面積（m²）",columnHeight:"空氣柱高度（m）",roomVolume:"室內容積（m³）",indoorStart:"室內初溫（K）",outdoorStart:"室外初溫（K）",
+    VRooCor:"核心區容積（m³）",VRooNor:"北區容積（m³）",VRooSou:"南區容積（m³）",VRooEas:"東區容積（m³）",VRooWes:"西區容積（m³）",
+    yFan_start:"風機初始轉速比",conv:"換氣量轉質量流率係數",TSupCol_nominal:"冷風額定送風溫度（K）",
+    TMixHea_nominal:"暖房額定混風溫度（K）",TMixCoo_nominal:"冷房額定混風溫度（K）",
+    m0_flow_cor:"核心區送風質量流率",m0_flow_sou:"南區送風質量流率",m0_flow_nor:"北區送風質量流率",m0_flow_eas:"東區送風質量流率",m0_flow_wes:"西區送風質量流率",
+    mAirOut_flow_nominal:"額定外氣質量流率",mAirHot_flow_nominal:"熱風額定質量流率",mAirCol_flow_nominal:"冷風額定質量流率",
+    mWatPre_flow_nominal:"預熱盤管額定水流率",mWatCol_flow_nominal:"冷卻盤管額定水流率",mWatHot_flow_nominal:"加熱盤管額定水流率",
     scaM_flow:"設計流量倍率",leakRatio:"風門洩漏比",ductFlow:"風管阻力基準流率",fanFlow:"六室合計額定質量流率",
     pAtm:"室外大氣壓力",damperRatio:"混合箱風門開度",staticSet:"風管靜壓設定值",fanStart:"風機啟用時間",fanPeriod:"風機排程週期",
     mTer:"各末端額定冰水流率",TAir:"末端進風乾球溫度",TSup:"一次側冰水供水溫度",TEnt:"二次側供水溫度設定值",TRet:"末端設計回水溫度",
@@ -34,6 +42,12 @@ const TutorialView = (() => {
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水質量流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
   const fluidPaths = {
+    "HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl":"Buildings.Fluid.HeatExchangers.Examples.PlateHeatExchangerEffectivenessNTUPControl",
+    "Storage.Stratified":"Buildings.Fluid.Storage.Examples.Stratified",
+    "HeatExchangers.WetCoilCounterFlowMassFlow":"Buildings.Fluid.HeatExchangers.Examples.WetCoilCounterFlowMassFlow",
+    "DualFanDualDuct.ClosedLoop":"Buildings.Examples.DualFanDualDuct.ClosedLoop",
+    "Multizone.NaturalVentilation":"Buildings.Airflow.Multizone.Examples.NaturalVentilation",
+
     "VAVCO2.VAVSystemCTControl":"Buildings.Examples.VAVCO2.VAVSystemCTControl",
     "HydronicConfigurations.InjectionTwoWayVariable":"Buildings.Fluid.HydronicConfigurations.ActiveNetworks.Examples.InjectionTwoWayVariable",
     "Movers.StaticReset":"Buildings.Fluid.Movers.Examples.StaticReset",
@@ -137,6 +151,7 @@ const TutorialView = (() => {
     for (const [family, title] of Object.entries({
       SpaceCooling:"房間冷卻", SimpleHouse:"住宅熱傳與空調",
       Boiler:"鍋爐供暖", CDL:"控制描述語言",
+      Storage:"蓄熱水槽", DualFanDualDuct:"雙風機雙風管", Multizone:"多區氣流與通風",
       HeatExchangers:"熱交換器與盤管", DXSystems:"直膨式空調",
       FanCoils:"風機盤管", "SingleZone.VAV":"單區變風量空調",
       VAVReheat:"多區變風量再熱系統", VAVCO2:"需求控制通風",
@@ -165,6 +180,11 @@ const TutorialView = (() => {
     const descriptions = {
       "VAVCO2.VAVSystemCTControl":"以 MIT 多房間變風量系統示範 CO₂ 需求控制通風。各室依 CO₂ 濃度調節送風，送風機與回風機依壓差信號調速。範例把混合箱風門指令固定為 50%，每天 6 時至 18 時啟用風機。",
       "HydronicConfigurations.InjectionTwoWayVariable":"一次側透過二通閥向二次側注入冰水，以二次側供水溫度調節注入量。兩個末端採用不同負載排程，二次泵浦依遠端壓差調速。可觀察部分負載時的閥門開度、旁通流量及供回水溫差。",
+      "HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl":"一次側二通閥依二次側出口溫度調節，觀察設定值階躍變化時的閥位、溫度與熱交換量。",
+      "Storage.Stratified":"比較一般及強化分層水槽。改變入口水溫與出口壓力，觀察充放熱、流向反轉與累積焓流差。",
+      "HeatExchangers.WetCoilCounterFlowMassFlow":"水側流量先減小，空氣側隨後反向並停流，觀察盤管熱交換量及空氣相對濕度。",
+      "DualFanDualDuct.ClosedLoop":"雙風機分別供應冷風與熱風，五個熱區各自調節混風。比較風機功率、送風溫度和各區室溫。",
+      "Multizone.NaturalVentilation":"室內初溫低於室外，熱源使室溫升高，觀察上下開口因浮力產生的氣流反轉。",
       "Movers.StaticReset":"三個相同風路逐漸開啟末端風門，控制器依風管靜壓調整風機轉速。比較實測功率曲線、歐拉數法與固定效率法計算的風機功率，檢視估算節能量時採用不同效率模型的影響。",
       "HeatExchangers.WetCoilCounterFlowPControl":"含凝結除濕的逆流濕式冷卻盤管。控制器依送風溫度與設定值的偏差調整水側二通閥，可觀察冰水入口升溫與設定值變化對送風溫度的影響。",
       "Chillers.ElectricEIR":"以水冷式冰水主機測試冷凝器進水與蒸發器出水溫度對效率的影響。利用性能曲線計算部分負載下的耗電，依序改變冰水回水溫度、冷卻水進水溫度與冰水出水設定值。",

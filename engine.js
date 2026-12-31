@@ -774,6 +774,44 @@ const CircuitEngine = (() => {
     tutorial(key,title,parameters,start,duration,tolerance);
     equipmentExamples.set(key, tutorials.get(key));
   }
+  equipmentExample("HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl","板式熱交換器出口溫度控制",{
+    T_a1_nominal:"333.15[K]",T_b1_nominal:"323.15[K]",T_a2_nominal:"293.15[K]",T_b2_nominal:"313.15[K]",
+    m1_flow_nominal:"0.01[kg/s]",m2_flow_nominal:"m1_flow_nominal*(T_a1_nominal-T_b1_nominal)/(T_b2_nominal-T_a2_nominal)"
+  },0,3600);
+  equipmentExample("Storage.Stratified","分層式蓄熱水槽比較",{
+    tankVolume:"3[m^3]",tankHeight:"3[m]",insulation:"0.3[m]",mDesign:"0.1[kg/s]"
+  },0,10800,1e-8);
+  equipmentExample("HeatExchangers.WetCoilCounterFlowMassFlow","逆流濕式冷卻盤管變流量",{
+    T_a1_nominal:"278.15[K]",T_b1_nominal:"283.15[K]",T_a2_nominal:"303.15[K]",T_b2_nominal:"288.15[K]",
+    m1_flow_nominal:"0.1[kg/s]",m2_flow_nominal:"m1_flow_nominal*4200/1000*(T_a1_nominal-T_b1_nominal)/(T_b2_nominal-T_a2_nominal)",phiIn:0.8
+  },0,3600,1e-8);
+  equipmentExample("DualFanDualDuct.ClosedLoop","五區雙風機雙風管空調",{
+    yFan_start:"0.0",
+    VRooCor:"2698",
+    VRooSou:"568.77",
+    VRooNor:"568.77",
+    VRooEas:"360.08",
+    VRooWes:"360.08",
+    conv:"1.2/3600",
+    m0_flow_cor:"3*VRooCor*conv",
+    m0_flow_sou:"8*VRooSou*conv",
+    m0_flow_eas:"9*VRooEas*conv",
+    m0_flow_nor:"11*VRooNor*conv",
+    m0_flow_wes:"10*VRooWes*conv",
+    m_flow_nominal:"m0_flow_cor + m0_flow_sou + m0_flow_eas + m0_flow_nor + m0_flow_wes",
+    mAirOut_flow_nominal:"0.3* m_flow_nominal",
+    mAirHot_flow_nominal:"0.3* m_flow_nominal",
+    mAirCol_flow_nominal:"m_flow_nominal",
+    mWatPre_flow_nominal:"( TMixHea_nominal - 273.15 - (-20))*1000/15/4200*mAirOut_flow_nominal",
+    mWatCol_flow_nominal:"(28 - 13)*1000* 1.3/4200/15*mAirCol_flow_nominal",
+    mWatHot_flow_nominal:"(40 - ( TMixHea_nominal - 273.15))*1000/15/4200*mAirHot_flow_nominal",
+    TMixHea_nominal:"0.3*(273.15 + (-20)) + 0.7*(273.15 + 20)",
+    TMixCoo_nominal:"0.3*(273.15 + (33)) + 0.7*(273.15 + 26)",
+    TSupCol_nominal:"12 + 273.15"
+  },0,172800);
+  equipmentExample("Multizone.NaturalVentilation","自然通風與氣流反轉",{
+    openingArea:"0.1[m^2]",columnHeight:"3[m]",roomVolume:"125[m^3]",indoorStart:"291.15[K]",outdoorStart:"293.15[K]"
+  },0,7200);
   equipmentExample("HeatExchangers.WetCoilCounterFlowPControl","濕式冷卻盤管送風溫度控制",{
     T_a1_nominal:"278.15[K]",T_b1_nominal:"283.15[K]",T_a2_nominal:"303.15[K]",T_b2_nominal:"288.15[K]",
     m1_flow_nominal:"0.1[kg/s]",m2_flow_nominal:"0.2*m1_flow_nominal*4200/1000*(T_a1_nominal-T_b1_nominal)/(T_b2_nominal-T_a2_nominal)",phiIn:0.8
@@ -2164,7 +2202,7 @@ const CircuitEngine = (() => {
     signal?.throwIfAborted();
     const plant = data.tutorial === closedLoop;
     const fanCoils=data.tutorial==="FanCoils.FourPipe";
-    const ahu=isAhu(data.tutorial);
+    const ahu=isAhu(data.tutorial) || data.tutorial==="DualFanDualDuct.ClosedLoop";
     const filter = ahu ? ',variableFilter="time|[^.$]+[.][^.]+|[^.$]+[.]port[^.]*[.](p|m_flow)|[^.$]+[.][^.]+[.](T|P|y_actual|Q_flow|m_flow)"' : fanCoils ? ',variableFilter="time|[^.$]+[.][^.]+|[^.$]+[.](port_.*|ports.*)[.](m_flow|p)"' : plant ? `,variableFilter="${plantFilter}",simflags="-emit_protected"` : "";
     const name = modelName(data);
     const spec = tutorials.get(data.tutorial);

@@ -69,9 +69,9 @@ N−1 表示從額定合計扣除容量最大的單機，計算剩餘供應能�
 
 展開元件庫的「範例 → ChillerPlant」即可直接選取四個冰水機房範例。前三個屬於資料中心冷卻系統（DataCenter），ClosedLoop 用於測試 Guideline 36 的機房控制順序。各範例保留[官方套件](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.html)的完整模型路徑。
 
-39 個範例的「模型說明」依 Buildings 14.0.0 各模型的官方文件與模型設定翻譯整理。完整建模步驟與圖示請參閱各範例附的官方文件連結。
+44 個範例的「模型說明」依 Buildings 14.0.0 各模型的官方文件與模型設定翻譯整理。完整建模步驟與圖示請參閱各範例附的官方文件連結。
 
-從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。39 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
+從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。44 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
 
 | 系列 | 模型 | 起始至結束時間（秒） |
 | --- | --- | --- |
@@ -85,6 +85,11 @@ N−1 表示從額定合計扣除容量最大的單機，計算剩餘供應能�
 | ChillerPlant.Guideline36 | [ClosedLoop](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.Guideline36.ClosedLoop.html) | 15638400 – 15897600 |
 | SingleZone.VAV | [Guideline36](https://build.openmodelica.org/Documentation/Buildings.Air.Systems.SingleZone.VAV.Examples.Guideline36.html) | 0 – 864000 |
 | VAVReheat | [ASHRAE2006](https://build.openmodelica.org/Documentation/Buildings.Examples.VAVReheat.ASHRAE2006.html)、[Guideline36](https://build.openmodelica.org/Documentation/Buildings.Examples.VAVReheat.Guideline36.html) | 0 – 172800 |
+| HeatExchangers | [PlateHeatExchangerEffectivenessNTUPControl](https://build.openmodelica.org/Documentation/Buildings.Fluid.HeatExchangers.Examples.PlateHeatExchangerEffectivenessNTUPControl.html) | 0 – 3600 |
+| Storage | [Stratified](https://build.openmodelica.org/Documentation/Buildings.Fluid.Storage.Examples.Stratified.html) | 0 – 10800 |
+| HeatExchangers | [WetCoilCounterFlowMassFlow](https://build.openmodelica.org/Documentation/Buildings.Fluid.HeatExchangers.Examples.WetCoilCounterFlowMassFlow.html) | 0 – 3600 |
+| DualFanDualDuct | [ClosedLoop](https://build.openmodelica.org/Documentation/Buildings.Examples.DualFanDualDuct.ClosedLoop.html) | 0 – 172800 |
+| Multizone | [NaturalVentilation](https://build.openmodelica.org/Documentation/Buildings.Airflow.Multizone.Examples.NaturalVentilation.html) | 0 – 7200 |
 | HeatExchangers | [WetCoilCounterFlowPControl](https://build.openmodelica.org/Documentation/Buildings.Fluid.HeatExchangers.Examples.WetCoilCounterFlowPControl.html) | 0 – 3600 |
 | Chillers | [ElectricEIR](https://build.openmodelica.org/Documentation/Buildings.Fluid.Chillers.Examples.ElectricEIR.html) | 0 – 14400 |
 | Movers | [PumpsParallel](https://build.openmodelica.org/Documentation/Buildings.Fluid.Movers.Examples.PumpsParallel.html) | 0 – 300 |
@@ -122,6 +127,24 @@ Boiler 和 CDL 的供水主線由左往右，回水管位於下方，旁通支�
 [23 個範例的拆接線、布局與雙平台模擬驗證](layout-validation.md) · [初始化與原始結果比對](result-validation.md) · [先前 21 個範例的雙平台模擬比對](tutorial-simulation-report.md)
 
 ### HVAC 設備範例驗證
+
+#### 新增五組可編輯範例
+
+以瀏覽器 WebAssembly 執行畫布模型，桌面 OpenModelica 1.27.1 執行原始 Buildings 14.0.0 模型。以下為 501 個共同時間點的最大絕對差。事件另按實際發生時間比對，數值並非逐筆相等。
+
+| 範例 | 全時程 | 網頁／桌面筆數 | 主要差異 |
+|---|---:|---:|---|
+| 板式熱交換器 | 1 h | 503／504 | 溫度 0.000012 K，換熱量 0.000391 W |
+| 分層式蓄熱水槽 | 3 h | 508／508 | 兩槽流率差均為零，dH.y 差 0.000058 J |
+| 變流量濕式盤管 | 1 h | 507／512 | 換熱量 0.014 W，凝結水流率 4.12 × 10⁻¹⁰ kg/s |
+| 五區雙風管 | 48 h | 573／572 | 室溫 0.07241 K，冷風機功率 41.78 W |
+| 自然通風 | 2 h | 509／510 | 室溫 0.000020 K，開口流率 0.000033 kg/s |
+
+濕式盤管兩端求解容許誤差均設為 1e-8。3585.6 秒時兩平台空氣流率分別約 −1.26 × 10⁻¹¹ 與 1.21 × 10⁻⁸ kg/s，方向相反，停流端口 hex.sta_a2.T 相差 13.39 K。此時端口狀態不宜解讀為實際送風溫度。
+
+雙風管網頁版限制輸出欄位，與桌面版比對 613 個共用欄位。風機啟停 4 次，時間差小於 0.001 秒。控制模式 6 次切換順序相同，節能模式切換最大差 12.26 秒。按各自完整輸出以梯形法積分，三台風機合計 88.738／88.667 kWh，差約 0.08%。驗證程式的限值用於追蹤回歸，並非設備驗收標準。可在兩個目錄參數後指定要重驗的範例鍵。
+
+#### 先前八組範例
 
 八個範例共 164 個元件、209 條連線。使用 Buildings 14.0.0。先在桌面 OpenModelica 1.27.1 執行原始模型，再以網站重建的可編輯模型在桌面版和瀏覽器 WebAssembly 引擎完成下列全時程模擬。兩平台均使用 DASSL、500 個輸出區間，保留事件前後紀錄。下表比較可編輯模型在兩平台的輸出。
 
@@ -309,9 +332,9 @@ py -m http.server 8000 --bind 127.0.0.1
 
 使用瀏覽器開啟 <http://127.0.0.1:8000/>。不要直接以 `file://` 開啟，因為瀏覽器會限制 worker 與資源載入。按 `Ctrl+C` 停止。
 
-開啟 <http://127.0.0.1:8000/tests/cross-case.html> 可測試 39 個範例跨 Case 複製到空白及同名衝突模型，並檢查右鍵貼上、公式、介質與復原。
+開啟 <http://127.0.0.1:8000/tests/cross-case.html> 可測試 44 個範例跨 Case 複製到空白及同名衝突模型，並檢查右鍵貼上、公式、介質與復原。
 
-開啟 <http://127.0.0.1:8000/tests/model-edits.html> 可逐一測試 39 個範例的拆線、重接、群組複製與移動、復原與重做，並核對元件屬性、介質、分支及求解程式碼。
+開啟 <http://127.0.0.1:8000/tests/model-edits.html> 可逐一測試 44 個範例的拆線、重接、群組複製與移動、復原與重做，並核對元件屬性、介質、分支及求解程式碼。
 
 開啟 <http://127.0.0.1:8000/tests/engine.html> 可執行結果解析與模型驗證測試，<http://127.0.0.1:8000/tests/replay.html> 可測試介面和結果重播，<http://127.0.0.1:8000/tests/canvas.html> 可測試畫布視角，<http://127.0.0.1:8000/tests/cache.html> 可測試本機資源快取。<http://127.0.0.1:8000/tests/reconstruction.html> 從空白畫布重建兩個範例並比較狀態及產生碼；在網址加上 `?simulate=1` 會使用已安裝資源實際模擬原始和重建模型並比較所有結果，未安裝時跳過，不會下載資源。
 

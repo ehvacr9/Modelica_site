@@ -482,5 +482,27 @@ const tutorialIcons = (() => {
       {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
     ]
   });
+  Object.assign(icons,{
+    flowWetCoil:wet,plateValve:icons.coilValveEq,hotPID:icons.coolPID,
+    plateNTU:[...exchanger,shine("M41 54 L54 18 M53 54 L66 18 M65 54 L78 18")],
+    tankLayers:[...icons.towerVolume,red("M35 18 H85 M35 25 H85"),water("M35 46 H85 M35 54 H85")],
+    tankEnhanced:[...icons.towerVolume,red("M35 14 H85 M35 21 H85 M35 28 H85"),water("M35 42 H85 M35 49 H85 M35 56 H85")],
+    tankSupply:icons.inletWater,tankReturn:reservoir,variableAirSink:icons.inletAir,variableWaterSink:icons.eirSource,
+    enthalpyMeter:[...meter,ink("M49 24 V48 M71 24 V48 M49 36 H71")],
+    humidityProbe:[...meter,face("pipe-body","M60 15 Q36 50 60 53 Q84 50 60 15 Z")],
+    integralSignal:icons.ahuEnergy,weightedSum:[control,ink("M45 36 H75 M60 21 V51")],
+    tempPulse:icons.runPulse,heatStep:icons.speedStep,ambientWave:[control,axis,ink("M35 36 Q46 4 60 36 T85 36")],
+    tankTemp:icons.schedule,tankPressure:icons.schedule,coilFlowWater:icons.supplySchedule,coilFlowAir:icons.supplySchedule,
+    flowOpening:[...resistance(air),ink("M60 8 V28 M60 44 V64")],airColumn:[control,air("M50 5 V67 M70 5 V67 M60 58 V14 M53 21 L60 14 L67 21")],
+    airSpace:icons.mixingVolume
+  });
+  for(const [id,def] of Object.entries(StudioParts.parts)) {
+    if(!id.startsWith("dd_")) continue;
+    const cls=def.className;
+    const match=Object.entries(StudioParts.parts).find(([k,p])=>!k.startsWith("dd_") && p.className===cls && icons[k]);
+    icons[id]=match?icons[match[0]]:/SupplyBranch/.test(cls)?icons.szVav:
+      /Floor/.test(cls)?icons.mzFloor:/FanVFD/.test(cls)?icons.coolPID:
+      /Junction/.test(cls)?icons.airMixer:/Bus/.test(cls)?icons.ahuWeatherBus:icons.gain;
+  }
   return icons;
 })();

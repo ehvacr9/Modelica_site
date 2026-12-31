@@ -53,6 +53,12 @@ const WireRouter = (() => {
   function port(part, name) {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
+    if(part.type.startsWith("dd_")) {
+      const i=Number(name.slice(3));
+      const side=[0,2,3,1][i%4], offset=[0,24,-24,12][Math.floor(i/4)];
+      const [dx,dy]=directions[(rotation/90+side)%4];
+      return {x:part.x+60+dx*36-dy*offset,y:part.y+36+dy*36+dx*offset,dx,dy};
+    }
     const pins=ahuPins[part.type] || (part.type==="fcuZone"?zonePins:part.type.startsWith("fcuControl")?controlPins:
       ["fcuNone","fcuWaterBased","fcuElectric"].includes(part.type)?coilPins:null);
     if (pins) {

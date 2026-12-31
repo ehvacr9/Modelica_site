@@ -302,6 +302,11 @@ test("large event traces preserve both sides without increasing the cell budget"
 
 test("HVAC equipment examples retain the official periods, connections and editable operating points",()=>{
   const cases=[
+    ["HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl",0,3600,10,9,"T_a1_nominal","335[K]","connect(P.y, val.y)"],
+    ["Storage.Stratified",0,10800,18,21,"tankVolume","4[m^3]","connect(tanEnh.port_b, HOut_flow1.port_a)"],
+    ["HeatExchangers.WetCoilCounterFlowMassFlow",0,3600,15,13,"phiIn",0.7,"connect(hex.port_b2, senRelHum.port_a)"],
+    ["DualFanDualDuct.ClosedLoop",0,172800,71,129,"VRooCor",2700,"connect(fanSupCol.port_b, cooCoi.port_a2)"],
+    ["Multizone.NaturalVentilation",0,7200,9,8,"openingArea","0.2[m^2]","connect(volA.ports[2], colRooTop.port_b)"],
     ["VAVCO2.VAVSystemCTControl",0,172800,19,23,"staticSet","125[Pa]","connect(roo.p_rel, conSupFan.u_m)"],
     ["HydronicConfigurations.InjectionTwoWayVariable",0,86400,30,46,"dpPrimary","12000[Pa]","connect(pum.port_b, T1Sup.port_a)"],
     ["Movers.StaticReset",0,3600,26,36,"rampTime","3200[s]","connect(pDucSta3.p_rel, gai3.u)"],

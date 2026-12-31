@@ -265,12 +265,15 @@ const StudioParts = (() => {
     {m_flow_nominal:0.1,dpValve_nominal:6000},water);
   add("supplySchedule","送風溫度排程",logic,src+"TimeTable","o:y",{TBase:288.15,THigh:298.15,TLow:283.15},
     {custom:([a,b,c])=>["table=[0,"+a+";600,"+a+";600,"+b+";1200,"+b+";1800,"+c+";2400,"+c+";2400,"+a+"]"]});
-  add("ratedWetCoil","逆流濕式冷卻盤管（設計溫度）",equipment,fluid+"HeatExchangers.WetCoilCounterFlow",
+  for (const [type,title,factor] of [
+    ["ratedWetCoil","逆流濕式冷卻盤管（設計溫度）","2*"],
+    ["flowWetCoil","變流量逆流濕式冷卻盤管",""]
+  ]) add(type,title,equipment,fluid+"HeatExchangers.WetCoilCounterFlow",
     "w:port_a1 w:port_b1 a:port_a2 a:port_b2",{m1_flow_nominal:0.1,m2_flow_nominal:0.028,dp1_nominal:3000,dp2_nominal:200,
       T_a1_nominal:278.15,T_b1_nominal:283.15,T_a2_nominal:303.15,T_b2_nominal:288.15},
     {sides:["water","air"],fixed:[dynamics,"show_T=true","allowFlowReversal1=true","allowFlowReversal2=true"],
      custom:([m,n,p,q,a,b,c,d])=>["m1_flow_nominal="+m,"m2_flow_nominal="+n,"dp1_nominal="+p,"dp2_nominal="+q,
-       "UA_nominal=2*("+m+")*4200*("+a+"-("+b+"))/Buildings.Fluid.HeatExchangers.BaseClasses.lmtd("+[a,b,c,d].join(",")+")"]});
+       "UA_nominal="+factor+"("+m+")*4200*("+a+"-("+b+"))/Buildings.Fluid.HeatExchangers.BaseClasses.lmtd("+[a,b,c,d].join(",")+")"]});
   add("eirSource","變溫定流量水源","流體邊界",fluid+"Sources.MassFlowSource_T","w:ports[1] i:T_in",{m_flow:1,T:298.15},
     {...water,fixed:["nPorts=1","use_T_in=true"]});
   add("eirMcQuay","水冷式冰水主機（McQuay 471 kW）",equipment,fluid+"Chillers.ElectricEIR",ports+" I:on i:TSet",
@@ -398,19 +401,357 @@ const StudioParts = (() => {
     {k:0.1,Ti:60,r:10000,y_reset:0,reverseActing:true});
   add("valveMax","最大閥門開度",logic,cdl+"Reals.Max","i:u1 o:y i:u2");
   add("temperaturePass","水溫設定值傳遞",logic,"Modelica.Blocks.Routing.RealPassThrough","i:u o:y");
+  add("plateNTU","逆流板式熱交換器",equipment,fluid+"HeatExchangers.PlateHeatExchangerEffectivenessNTU",
+    "w:port_a1 w:port_b1 w:port_a2 w:port_b2",{m1_flow_nominal:0.01,m2_flow_nominal:0.005,eps_nominal:0.5,dp1_nominal:0,dp2_nominal:3000},
+    {sides:["water","water"],fixed:["show_T=true","use_Q_flow_nominal=false","configuration=Buildings.Fluid.Types.HeatExchangerConfiguration.CounterFlow"]});
+  add("plateValve","熱水等百分比二通閥",equipment,fluid+"Actuators.Valves.TwoWayEqualPercentage","w:port_a w:port_b i:y",
+    {l:0.005,m_flow_nominal:0.01,dpFixed_nominal:5000,dpValve_nominal:6000},water);
+  add("hotPID","加熱溫度控制器",logic,"Buildings.Controls.Continuous.LimPID","i:u_s o:y i:u_m",{k:0.1,Ti:30,Td:1});
+  add("tempPulse","溫度脈波",logic,src+"Pulse","o:y",{amplitude:5,period:3600,offset:295.15});
+  for(const enhanced of [false,true]) add(enhanced?"tankEnhanced":"tankLayers",enhanced?"強化分層蓄熱水槽":"分層蓄熱水槽",equipment,
+    fluid+"Storage.Stratified"+(enhanced?"Enhanced":""),"w:port_a w:port_b h?:heaPorSid h?:heaPorTop",
+    {hTan:3,dIns:0.3,m_flow_nominal:0.1,VTan:3},{...water,fixed:["nSeg=10"]});
+  add("tankSupply","雙接口變溫水源","流體邊界",bound,"w:ports[1] w:ports[2] i:T_in",{p:305000,T:323.15},{...water,fixed:["nPorts=2","use_T_in=true"]});
+  add("tankReturn","雙接口變壓水源","流體邊界",bound,"w:ports[1] w:ports[2] i:p_in",{p:300000,T:293.15},{...water,fixed:["nPorts=2","use_p_in=true"]});
+  add("enthalpyMeter","焓流率計","感測器",fluid+"Sensors.EnthalpyFlowRate","w:port_a w:port_b o:H_flow",{m_flow_nominal:0.1},water);
+  add("integralSignal","積分器",logic,"Modelica.Blocks.Continuous.Integrator","i:u o:y",{k:1});
+  add("weightedSum","加權加法器",logic,"Modelica.Blocks.Math.Add","i:u1 o:y i:u2",{k1:1,k2:-1});
+  add("ambientWave","環境溫度正弦波",logic,src+"Sine","o:y",{f:1/86400,amplitude:10,offset:293.15});
+  for(const [id,name,table,timeScale] of [
+    ["tankTemp","蓄熱水溫排程","0,313.15;3600,313.15;3600,293.15;7200,293.15",1],
+    ["tankPressure","水槽壓力排程","0,300000;4200,300000;4200,305000;7200,305000;7200,310000;10800,310000;10800,305000",1],
+    ["coilFlowWater","盤管水量排程","0,1;0.1,1;0.2,0.01;0.3,0.01",3600],
+    ["coilFlowAir","盤管風量反轉排程","0,1;0.5,1;0.6,-1;0.7,0;1,0",3600]
+  ]) add(id,name,logic,src+"TimeTable","o:y",{timeScale},{fixed:["table=["+table+"]"]});
+  add("humidityProbe","風管相對濕度感測器","感測器",fluid+"Sensors.RelativeHumidityTwoPort","a:port_a a:port_b o:phi",{m_flow_nominal:0.14},air);
+  for(const [id,name,code,medium] of [["variableAirSink","變流量空氣邊界","a",air],["variableWaterSink","變流量水側邊界","w",water]])
+    add(id,name,"流體邊界",fluid+"Sources.MassFlowSource_T",code+":ports[1] i:m_flow_in",{T:293.15},{...medium,fixed:["use_m_flow_in=true","nPorts=1"]});
+  add("flowOpening","通風開口",equipment,"Buildings.Airflow.Multizone.Orifice","a:port_a a:port_b",{A:0.1,m:0.5,dp_turbulent:0.1},air);
+  add("airColumn","垂直空氣柱",equipment,"Buildings.Airflow.Multizone.MediumColumn","a:port_a a:port_b",{h:3},
+    {...air,fixed:["densitySelection=Buildings.Airflow.Multizone.Types.densitySelection.fromBottom"]});
+  add("airSpace","雙接口空氣容積",thermal,fluid+"MixingVolumes.MixingVolume","a:ports[1] a:ports[2] h?:heatPort",
+    {V:125,T_start:291.15,m_flow_nominal:0.001},{...air,fixed:["nPorts=2",dynamics]});
+  add("heatStep","熱負載階躍",logic,src+"Step","o:y",{height:-100,offset:100,startTime:3600});
+  // Buildings 14.0.0 DualFanDualDuct.ClosedLoop: preset declarations and physical connections.
+  const ductDefaults={
+    "yFan_start": 0,
+    "VRooCor": 2698,
+    "VRooSou": 568.77,
+    "VRooNor": 568.77,
+    "VRooEas": 360.08,
+    "VRooWes": 360.08,
+    "conv": 0.0003333333333333333,
+    "m0_flow_cor": 2.698,
+    "m0_flow_sou": 1.5167199999999998,
+    "m0_flow_eas": 1.0802399999999999,
+    "m0_flow_nor": 2.0854899999999996,
+    "m0_flow_wes": 1.2002666666666666,
+    "m_flow_nominal": 8.580716666666666,
+    "mAirOut_flow_nominal": 2.5742149999999997,
+    "mAirHot_flow_nominal": 2.5742149999999997,
+    "mAirCol_flow_nominal": 8.580716666666666,
+    "mWatPre_flow_nominal": 1.1440955555555554,
+    "mWatCol_flow_nominal": 2.655936111111111,
+    "mWatHot_flow_nominal": 1.307537777777778,
+    "TMixHea_nominal": 281.15,
+    "TMixCoo_nominal": 301.24999999999994,
+    "TSupCol_nominal": 285.15
+  };
+  const ductParts=[
+    ["amb","室外邊界","Buildings.Fluid.Sources.Outside","a:ports[1] a:ports[2] b:weaBus",{"medium":"air"},"nPorts=2",0,2],
+    ["fil","過濾器","Buildings.Fluid.FixedResistances.PressureDrop","a:port_a a:port_b",{"medium":"air"},"m_flow_nominal=@m_flow_nominal, dp_nominal=200 + 200 + 200 + 100, from_dp=true, linearized=false",2,3],
+    ["preHeaCoi","預熱盤管","Buildings.Fluid.HeatExchangers.DryCoilEffectivenessNTU","a:port_a1 a:port_b1 w:port_a2 w:port_b2",{"sides":["air","water"]},"allowFlowReversal2=false, dp2_nominal=6000, m1_flow_nominal=@m_flow_nominal, m2_flow_nominal=@mWatPre_flow_nominal, dp1_nominal=0, Q_flow_nominal=@mAirOut_flow_nominal*1006*(@TMixHea_nominal - @TSupCol_nominal), T_a1_nominal=281.65, T_a2_nominal=323.15, configuration=Buildings.Fluid.Types.HeatExchangerConfiguration.ParallelFlow",3,3],
+    ["cooCoi","冷卻盤管","Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU","w:port_a1 w:port_b1 a:port_a2 a:port_b2",{"sides":["water","air"]},"m1_flow_nominal=@mWatCol_flow_nominal, m2_flow_nominal=@mAirCol_flow_nominal, UA_nominal=-@mAirCol_flow_nominal*1000*15/ Buildings.Fluid.HeatExchangers.BaseClasses.lmtd( T_a1=6, T_b1=12, T_a2=28, T_b2=13), dp2_nominal=0, from_dp2=true, linearizeFlowResistance2=false, dp1_nominal=0, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",4,6],
+    ["fanSupHot","熱風機","Buildings.Fluid.Movers.SpeedControlled_y","a:port_a a:port_b i:y",{"medium":"air"},"per(pressure(V_flow=@mAirHot_flow_nominal/1.2*{0,2}, dp=600*{2,0})), energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",3,5],
+    ["fanSupCol","冷風機","Buildings.Fluid.Movers.Preconfigured.SpeedControlled_y","a:port_a a:port_b i:y",{"medium":"air"},"m_flow_nominal=@mAirCol_flow_nominal, dp_nominal=600, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",3,6],
+    ["fanRet","回風機","Buildings.Fluid.Movers.Preconfigured.SpeedControlled_y","a:port_a a:port_b i:y",{"medium":"air"},"m_flow_nominal=@m_flow_nominal, dp_nominal=100, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",6,3],
+    ["sinHea","熱水回水","Buildings.Fluid.Sources.Boundary_pT","w:ports[1] w:ports[2]",{"medium":"water"},"nPorts=2, p=300000, T=308.15",0,5],
+    ["sinCoo","冰水回水","Buildings.Fluid.Sources.Boundary_pT","w:ports[1]",{"medium":"water"},"p=300000, T=285.15, nPorts=1",2,6],
+    ["TOut","外氣溫度","Modelica.Blocks.Routing.RealPassThrough","o:y i:u",{},"",2,1],
+    ["TSupSetHea","預熱設定","Buildings.Examples.DualFanDualDuct.Controls.HeatingCoilTemperatureSetpoint","o:TSet b:controlBus",{},"TOn=284.15, TOff=279.15",4,2],
+    ["conFanSupHot","熱風機控制","Buildings.Examples.VAVReheat.BaseClasses.Controls.FanVFD","i:u_m i:u o:y I:uFan",{},"initType=Modelica.Blocks.Types.Init.InitialState, y_start=@yFan_start, xSet_nominal = 30, r_N_min=0.2, controllerType=Modelica.Blocks.Types.SimpleController.P, k=1",1,7],
+    ["occSch","使用排程","Buildings.Controls.SetPoints.OccupancySchedule","o:tNexOcc O:occupied",{},"occupancy=3600*{6,19}",3,1],
+    ["modeSelector","運轉模式","Buildings.Examples.VAVReheat.BaseClasses.Controls.ModeSelector","b:cb O:yFan O:yEco",{},"",4,1],
+    ["controlBus","控制匯流排","Buildings.Examples.VAVReheat.BaseClasses.Controls.ControlBus","b: i:dTNexOcc i:TOut I:occupied i:TRooMin i:TRooAve",{},"",5,1],
+    ["TPreHeaCoi","預熱出口溫度","Buildings.Fluid.Sensors.TemperatureTwoPort","a:port_a a:port_b o:T",{"medium":"air"},"m_flow_nominal=@m_flow_nominal",4,3],
+    ["min","最低室溫","Buildings.Utilities.Math.Min","o:y v:u",{},"nin=5",7,1],
+    ["ave","平均室溫","Buildings.Utilities.Math.Average","o:y v:u",{},"nin=5",8,1],
+    ["valCoo","冰水閥","Buildings.Fluid.Actuators.Valves.TwoWayLinear","w:port_a w:port_b i:y",{"medium":"water"},"CvData=Buildings.Fluid.Types.CvTypes.OpPoint, m_flow_nominal=@m_flow_nominal*1000*15/4200/10, dpValve_nominal=6000, from_dp=true, dpFixed_nominal=6000, use_strokeTime=false",1,6],
+    ["souCoo","冰水供水","Buildings.Fluid.Sources.Boundary_pT","w:ports[1]",{"medium":"water"},"p=3E5 + 12000, nPorts=1, T=279.15",0,6],
+    ["conEco","外氣冷卻控制","Buildings.Examples.VAVReheat.BaseClasses.Controls.Economizer","i:TRet i:TMix b:controlBus o:yOA i:VOut_flow I:uEna i:uOATSup",{},"have_frePro=true, VOut_flow_min=0.3*@m_flow_nominal/1.2, k=0.05, Ti=1200",2,2],
+    ["TRet","回風溫度","Buildings.Fluid.Sensors.TemperatureTwoPort","a:port_a a:port_b o:T",{"medium":"air"},"m_flow_nominal=@m_flow_nominal",7,3],
+    ["TMix","混風溫度","Buildings.Fluid.Sensors.TemperatureTwoPort","a:port_a a:port_b o:T",{"medium":"air"},"m_flow_nominal=@m_flow_nominal",1,3],
+    ["TSetRoo","室溫設定","Buildings.Examples.VAVReheat.BaseClasses.Controls.RoomTemperatureSetpoint","b:controlBus",{},"THeaOff= 289.15",6,1],
+    ["souHea","熱水供水","Buildings.Fluid.Sources.Boundary_pT","w:ports[1] w:ports[2]",{"medium":"water"},"p = 300000 + 12000, T=318.15, nPorts=2",0,4],
+    ["eco","混風箱","Buildings.Fluid.Actuators.Dampers.MixingBox","i:y a:port_Exh a:port_Out a:port_Sup a:port_Ret",{"medium":"air"},"mOut_flow_nominal=@m_flow_nominal, mRec_flow_nominal=@m_flow_nominal, mExh_flow_nominal=@m_flow_nominal, from_dp=true, linearized=true, strokeTime=15, y_start=0, dpDamExh_nominal=0.27, dpDamOut_nominal=0.27, dpDamRec_nominal=0.27, dpFixExh_nominal=10, dpFixOut_nominal=10, dpFixRec_nominal=10",0,3],
+    ["TCoiCoo","冷風溫度","Buildings.Fluid.Sensors.TemperatureTwoPort","a:port_a a:port_b o:T",{"medium":"air"},"m_flow_nominal=@mAirCol_flow_nominal",5,6],
+    ["VOut1","外氣風量計","Buildings.Fluid.Sensors.VolumeFlowRate","a:port_a a:port_b o:V_flow",{"medium":"air"},"m_flow_nominal=@m_flow_nominal, tau=1",1,2],
+    ["cor","核心區雙風管末端","Buildings.Examples.DualFanDualDuct.ThermalZones.SupplyBranch","a:port_b b:controlBus i:TRoo a:port_aHot a:port_aCol I:yFan",{"medium":"air","packages":["MediumA"]},"m_flow_nominal=@m0_flow_cor, VRoo=2698, from_dp=true",1,10],
+    ["sou","南區雙風管末端","Buildings.Examples.DualFanDualDuct.ThermalZones.SupplyBranch","a:port_b b:controlBus i:TRoo a:port_aHot a:port_aCol I:yFan",{"medium":"air","packages":["MediumA"]},"m_flow_nominal=@m0_flow_sou, VRoo=568.77, from_dp=true",3,10],
+    ["eas","東區雙風管末端","Buildings.Examples.DualFanDualDuct.ThermalZones.SupplyBranch","a:port_b b:controlBus i:TRoo a:port_aHot a:port_aCol I:yFan",{"medium":"air","packages":["MediumA"]},"m_flow_nominal=@m0_flow_eas, VRoo=360.08, from_dp=true",5,10],
+    ["nor","北區雙風管末端","Buildings.Examples.DualFanDualDuct.ThermalZones.SupplyBranch","a:port_b b:controlBus i:TRoo a:port_aHot a:port_aCol o:p_relHot o:p_relCol I:yFan",{"medium":"air","packages":["MediumA"]},"m_flow_nominal=@m0_flow_nor, VRoo=568.77, from_dp=true",7,10],
+    ["wes","西區雙風管末端","Buildings.Examples.DualFanDualDuct.ThermalZones.SupplyBranch","a:port_b b:controlBus i:TRoo a:port_aHot a:port_aCol I:yFan",{"medium":"air","packages":["MediumA"]},"m_flow_nominal=@m0_flow_wes, VRoo=360.08, from_dp=true",9,10],
+    ["conFanRet","回風機控制","Buildings.Examples.VAVReheat.BaseClasses.Controls.FanVFD","i:u_m o:y i:u I:uFan",{},"xSet_nominal = 30, initType=Modelica.Blocks.Types.Init.InitialState, y_start=@yFan_start, r_N_min=0.2, k=1, Ti=15, controllerType=Modelica.Blocks.Types.SimpleController.P",6,2],
+    ["splRetRoo1","核心區回風合流","Buildings.Fluid.FixedResistances.Junction","a:port_2 a:port_3 a:port_1",{"medium":"air"},"m_flow_nominal={@m_flow_nominal,@m_flow_nominal - @m0_flow_cor,@m0_flow_cor}, from_dp=true, linearized=false, dp_nominal = {30,0,70}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",1,11],
+    ["splRetSou","南區回風合流","Buildings.Fluid.FixedResistances.Junction","a:port_2 a:port_1 a:port_3",{"medium":"air"},"m_flow_nominal={@m0_flow_sou + @m0_flow_eas + @m0_flow_nor + @m0_flow_wes, @m0_flow_eas + @m0_flow_nor + @m0_flow_wes,@m0_flow_sou}, from_dp=true, linearized=false, dp_nominal = {20,0,50}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",3,11],
+    ["splRetEas","東區回風合流","Buildings.Fluid.FixedResistances.Junction","a:port_2 a:port_1 a:port_3",{"medium":"air"},"m_flow_nominal={@m0_flow_eas + @m0_flow_nor + @m0_flow_wes,@m0_flow_nor + @m0_flow_wes,@m0_flow_eas}, from_dp=true, linearized=false, dp_nominal = {20,0,30}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",5,11],
+    ["splRetNor","北區回風合流","Buildings.Fluid.FixedResistances.Junction","a:port_1 a:port_3 a:port_2",{"medium":"air"},"m_flow_nominal={@m0_flow_nor + @m0_flow_wes,@m0_flow_wes,@m0_flow_nor}, from_dp=true, linearized=false, dp_nominal = {20,10,10}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",7,11],
+    ["splSupRoo1Hot","核心區熱風分流","Buildings.Fluid.FixedResistances.Junction","a:port_2 a:port_3 a:port_1",{"medium":"air"},"m_flow_nominal={@m_flow_nominal,@m_flow_nominal - @m0_flow_cor,@m0_flow_cor}, from_dp=true, linearized=false, dp_nominal = {240,0,-80}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",1,8],
+    ["splSupSouHot","南區熱風分流","Buildings.Fluid.FixedResistances.Junction","a:port_1 a:port_2 a:port_3",{"medium":"air"},"m_flow_nominal={@m0_flow_sou + @m0_flow_eas + @m0_flow_nor + @m0_flow_wes, @m0_flow_eas + @m0_flow_nor + @m0_flow_wes,@m0_flow_sou}, from_dp=true, linearized=false, dp_nominal={20,0,-60}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",3,8],
+    ["splSupEasHot","東區熱風分流","Buildings.Fluid.FixedResistances.Junction","a:port_1 a:port_2 a:port_3",{"medium":"air"},"m_flow_nominal={@m0_flow_eas + @m0_flow_nor + @m0_flow_wes,@m0_flow_nor + @m0_flow_wes,@m0_flow_eas}, from_dp=true, linearized=false, dp_nominal={20,0,-40}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",5,8],
+    ["splSupNorHot","北區熱風分流","Buildings.Fluid.FixedResistances.Junction","a:port_1 a:port_3 a:port_2",{"medium":"air"},"m_flow_nominal={@m0_flow_nor + @m0_flow_wes,@m0_flow_wes,@m0_flow_nor}, from_dp=true, linearized=false, dp_nominal={20,0,-20}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",7,8],
+    ["TSetCoo","冷風設定","Buildings.Examples.DualFanDualDuct.Controls.CoolingCoilTemperatureSetpoint","o:TSet b:controlBus",{},"TOn=285.15, TOff=313.15",5,2],
+    ["weaDat","芝加哥氣象","Buildings.BoundaryConditions.WeatherData.ReaderTMY3","b:weaBus",{},"filNam=Modelica.Utilities.Files.loadResource(\"modelica://Buildings/Resources/weatherdata/USA_IL_Chicago-OHare.Intl.AP.725300_TMY3.mos\")",0,1],
+    ["weaBus","氣象匯流排","Buildings.BoundaryConditions.WeatherData.Bus","b: o:TDryBul",{},"",1,1],
+    ["flo","五區樓層","Buildings.Examples.VAVReheat.BaseClasses.Floor","a:portsCor[1] a:portsCor[2] a:portsSou[1] a:portsSou[2] a:portsEas[1] a:portsEas[2] a:portsNor[1] a:portsNor[2] a:portsWes[1] a:portsWes[2] b:weaBus V:TRooAir o:p_rel",{"medium":"air"},"",8,2],
+    ["TRooAir","五區溫度分配","Modelica.Blocks.Routing.DeMultiplex5","o:y1[1] o:y2[1] o:y3[1] o:y4[1] o:y5[1] v:u",{},"",9,1],
+    ["heaCoi","加熱盤管","Buildings.Fluid.HeatExchangers.DryCoilEffectivenessNTU","w:port_a1 w:port_b1 a:port_a2 a:port_b2",{"sides":["water","air"]},"m1_flow_nominal=@mWatHot_flow_nominal, m2_flow_nominal=@mAirHot_flow_nominal, Q_flow_nominal=@mAirHot_flow_nominal*1000*(12 - 45), configuration=Buildings.Fluid.Types.HeatExchangerConfiguration.CounterFlow, dp2_nominal=0, from_dp2=true, linearizeFlowResistance2=false, dp1_nominal=0, T_a1_nominal=285.15, T_a2_nominal=318.15",4,5],
+    ["TCoiHea","熱風溫度","Buildings.Fluid.Sensors.TemperatureTwoPort","a:port_a a:port_b o:T",{"medium":"air"},"m_flow_nominal=@mAirHot_flow_nominal",5,5],
+    ["splHotColDec","冷熱風分流","Buildings.Fluid.FixedResistances.Junction","a:port_3 a:port_1 a:port_2",{"medium":"air"},"m_flow_nominal=@m_flow_nominal*{1,1,1}, from_dp=true, linearized=false, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial, dp_nominal = {5,5,0}",5,3],
+    ["valPreHea","預熱閥","Buildings.Fluid.Actuators.Valves.TwoWayEqualPercentage","w:port_a w:port_b i:y",{"medium":"water"},"CvData=Buildings.Fluid.Types.CvTypes.OpPoint, dpValve_nominal=6000, from_dp=true, m_flow_nominal=@mWatPre_flow_nominal, use_strokeTime=false",1,4],
+    ["pumPreHea","預熱泵","Buildings.Fluid.Movers.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",{"medium":"water"},"energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial, m_flow_nominal=@mWatPre_flow_nominal, inputType=Buildings.Fluid.Types.InputType.Continuous, nominalValuesDefineDefaultPressureCurve=true, dp_nominal=6000",3,4],
+    ["splCol1","預熱混水","Buildings.Fluid.FixedResistances.Junction","w:port_1 w:port_2 w:port_3",{"medium":"water"},"from_dp=true, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial, linearized=true, dp_nominal = {0,0,0}, m_flow_nominal=@mWatPre_flow_nominal*{1,1,1}",2,4],
+    ["splCol2","預熱分流","Buildings.Fluid.FixedResistances.Junction","w:port_3 w:port_1 w:port_2",{"medium":"water"},"from_dp=true, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial, linearized=true, dp_nominal = {0,0,0}, m_flow_nominal=@mWatPre_flow_nominal*{1,1,1}",2,5],
+    ["valHea","加熱閥","Buildings.Fluid.Actuators.Valves.TwoWayLinear","w:port_a w:port_b i:y",{"medium":"water"},"CvData=Buildings.Fluid.Types.CvTypes.OpPoint, dpValve_nominal=6000, from_dp=true, m_flow_nominal=@mWatPre_flow_nominal, dpFixed_nominal=6000, use_strokeTime=false",1,5],
+    ["heaCoiCon","加熱控制","Buildings.Controls.Continuous.LimPID","i:u_s i:u_m o:y",{},"Td=60, initType=Modelica.Blocks.Types.Init.InitialState, yMax=1, yMin=0, Ti=120, controllerType=Modelica.Blocks.Types.SimpleController.P, k=1",6,5],
+    ["TSetHot","熱風設定","Buildings.Controls.SetPoints.Table","o:y i:u",{},"table=[273.15 + 5,273.15 + 40; 273.15 + 22,273.15 + 22]",7,5],
+    ["splSupRoo1Col","核心區冷風分流","Buildings.Fluid.FixedResistances.Junction","a:port_2 a:port_3 a:port_1",{"medium":"air"},"m_flow_nominal={@m_flow_nominal,@m_flow_nominal - @m0_flow_cor,@m0_flow_cor}, from_dp=true, linearized=false, dp_nominal = {240,0,-80}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",1,9],
+    ["splSupSouCol","南區冷風分流","Buildings.Fluid.FixedResistances.Junction","a:port_1 a:port_2 a:port_3",{"medium":"air"},"m_flow_nominal={@m0_flow_sou + @m0_flow_eas + @m0_flow_nor + @m0_flow_wes, @m0_flow_eas + @m0_flow_nor + @m0_flow_wes,@m0_flow_sou}, from_dp=true, linearized=false, dp_nominal={20,0,-60}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",3,9],
+    ["splSupEasCol","東區冷風分流","Buildings.Fluid.FixedResistances.Junction","a:port_1 a:port_2 a:port_3",{"medium":"air"},"m_flow_nominal={@m0_flow_eas + @m0_flow_nor + @m0_flow_wes,@m0_flow_nor + @m0_flow_wes,@m0_flow_eas}, from_dp=true, linearized=false, dp_nominal={20,0,-40}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",5,9],
+    ["splSupNorCol","北區冷風分流","Buildings.Fluid.FixedResistances.Junction","a:port_1 a:port_3 a:port_2",{"medium":"air"},"m_flow_nominal={@m0_flow_nor + @m0_flow_wes,@m0_flow_wes,@m0_flow_nor}, from_dp=true, linearized=false, dp_nominal={20,0,-20}, energyDynamics=Modelica.Fluid.Types.Dynamics.FixedInitial",7,9],
+    ["pStaPre_Set","風管靜壓設定","Modelica.Blocks.Sources.Constant","o:y",{},"k=30",0,7],
+    ["conFanSupCol","冷風機控制","Buildings.Examples.VAVReheat.BaseClasses.Controls.FanVFD","i:u i:u_m o:y I:uFan",{},"initType=Modelica.Blocks.Types.Init.InitialState, y_start=@yFan_start, xSet_nominal = 30, r_N_min=0.2",2,7],
+    ["pStaBui_Set","建築壓差設定","Modelica.Blocks.Sources.Constant","o:y",{},"k=30",7,2],
+    ["conPreHeatCoi","預熱控制","Buildings.Examples.DualFanDualDuct.Controls.PreHeatCoil","o:yPum i:TSupSetHea i:TMix i:TAirSup o:yVal",{},"",4,4],
+    ["gaiPumPreCoi","泵流量增益","Modelica.Blocks.Math.Gain","o:y i:u",{},"k=@mWatPre_flow_nominal",5,4],
+    ["conCooCoi","冷卻控制","Buildings.Controls.Continuous.LimPID","o:y i:u_m i:u_s",{},"Td=60, initType=Modelica.Blocks.Types.Init.InitialState, yMax=1, yMin=0, Ti=120, controllerType=Modelica.Blocks.Types.SimpleController.P, k=1, reverseActing=false",6,6],
+    ["TMixSet","混風設定","Buildings.Examples.DualFanDualDuct.Controls.MixedAirTemperatureSetpoint","b:controlBus i:TSupHeaSet i:TSupCooSet o:TSet",{},"",3,2],
+    ["conTMix","混風控制","Buildings.Controls.OBC.CDL.Reals.PID","o:y i:u_s i:u_m",{},"k=0.05, Ti=1200, reverseActing=false",6,4]
+  ];
+  const ductLinks=[
+    ["fil.port_b","preHeaCoi.port_a1"],
+    ["controlBus","modeSelector.cb"],
+    ["occSch.tNexOcc","controlBus.dTNexOcc"],
+    ["TOut.y","controlBus.TOut"],
+    ["occSch.occupied","controlBus.occupied"],
+    ["min.y","controlBus.TRooMin"],
+    ["ave.y","controlBus.TRooAve"],
+    ["TRet.T","conEco.TRet"],
+    ["TMix.T","conEco.TMix"],
+    ["controlBus","conEco.controlBus"],
+    ["TSetRoo.controlBus","controlBus"],
+    ["fil.port_a","TMix.port_b"],
+    ["cor.controlBus","controlBus"],
+    ["sou.controlBus","controlBus"],
+    ["eas.controlBus","controlBus"],
+    ["nor.controlBus","controlBus"],
+    ["wes.controlBus","controlBus"],
+    ["conEco.yOA","eco.y"],
+    ["eco.port_Exh","amb.ports[1]"],
+    ["amb.ports[2]","VOut1.port_a"],
+    ["VOut1.port_b","eco.port_Out"],
+    ["eco.port_Sup","TMix.port_a"],
+    ["preHeaCoi.port_b1","TPreHeaCoi.port_a"],
+    ["TRet.port_b","eco.port_Ret"],
+    ["splRetNor.port_1","splRetEas.port_2"],
+    ["splRetEas.port_1","splRetSou.port_2"],
+    ["splRetSou.port_1","splRetRoo1.port_2"],
+    ["splSupRoo1Hot.port_2","splSupSouHot.port_1"],
+    ["splSupSouHot.port_2","splSupEasHot.port_1"],
+    ["splSupEasHot.port_2","splSupNorHot.port_1"],
+    ["cooCoi.port_b2","TCoiCoo.port_a"],
+    ["valCoo.port_b","cooCoi.port_a1"],
+    ["cooCoi.port_b1","sinCoo.ports[1]"],
+    ["conEco.VOut_flow","VOut1.V_flow"],
+    ["weaDat.weaBus","weaBus"],
+    ["weaBus.TDryBul","TOut.u"],
+    ["amb.weaBus","weaBus"],
+    ["cor.port_b","flo.portsCor[1]"],
+    ["splRetRoo1.port_3","flo.portsCor[2]"],
+    ["sou.port_b","flo.portsSou[1]"],
+    ["splRetSou.port_3","flo.portsSou[2]"],
+    ["eas.port_b","flo.portsEas[1]"],
+    ["splRetEas.port_3","flo.portsEas[2]"],
+    ["nor.port_b","flo.portsNor[1]"],
+    ["splRetNor.port_3","flo.portsNor[2]"],
+    ["wes.port_b","flo.portsWes[1]"],
+    ["splRetNor.port_2","flo.portsWes[2]"],
+    ["weaBus","flo.weaBus"],
+    ["flo.TRooAir","min.u"],
+    ["flo.TRooAir","ave.u"],
+    ["TRooAir.y1[1]","sou.TRoo"],
+    ["TRooAir.y2[1]","eas.TRoo"],
+    ["TRooAir.y3[1]","nor.TRoo"],
+    ["TRooAir.y4[1]","wes.TRoo"],
+    ["TRooAir.y5[1]","cor.TRoo"],
+    ["TRooAir.u","flo.TRooAir"],
+    ["fanSupCol.port_b","cooCoi.port_a2"],
+    ["fanSupHot.port_b","heaCoi.port_a2"],
+    ["heaCoi.port_b2","TCoiHea.port_a"],
+    ["TPreHeaCoi.port_b","splHotColDec.port_3"],
+    ["splHotColDec.port_1","fanSupCol.port_a"],
+    ["pumPreHea.port_b","preHeaCoi.port_a2"],
+    ["souHea.ports[1]","valPreHea.port_a"],
+    ["valPreHea.port_b","splCol1.port_1"],
+    ["splCol1.port_2","pumPreHea.port_a"],
+    ["splCol2.port_3","splCol1.port_3"],
+    ["splCol2.port_1","preHeaCoi.port_b2"],
+    ["splCol2.port_2","sinHea.ports[1]"],
+    ["heaCoi.port_a1","valHea.port_b"],
+    ["valHea.port_a","souHea.ports[2]"],
+    ["heaCoi.port_b1","sinHea.ports[2]"],
+    ["TSetHot.y","heaCoiCon.u_s"],
+    ["heaCoiCon.u_m","TCoiHea.T"],
+    ["heaCoiCon.y","valHea.y"],
+    ["valCoo.port_a","souCoo.ports[1]"],
+    ["splSupRoo1Col.port_2","splSupSouCol.port_1"],
+    ["splSupSouCol.port_2","splSupEasCol.port_1"],
+    ["splSupEasCol.port_2","splSupNorCol.port_1"],
+    ["cor.port_aHot","splSupRoo1Hot.port_3"],
+    ["cor.port_aCol","splSupRoo1Col.port_3"],
+    ["sou.port_aHot","splSupSouHot.port_3"],
+    ["sou.port_aCol","splSupSouCol.port_3"],
+    ["eas.port_aHot","splSupEasHot.port_3"],
+    ["eas.port_aCol","splSupEasCol.port_3"],
+    ["nor.port_aHot","splSupNorHot.port_3"],
+    ["nor.port_aCol","splSupNorCol.port_3"],
+    ["splSupNorHot.port_2","wes.port_aHot"],
+    ["splSupNorCol.port_2","wes.port_aCol"],
+    ["nor.p_relHot","conFanSupHot.u_m"],
+    ["pStaPre_Set.y","conFanSupHot.u"],
+    ["pStaPre_Set.y","conFanSupCol.u"],
+    ["nor.p_relCol","conFanSupCol.u_m"],
+    ["flo.p_rel","conFanRet.u_m"],
+    ["controlBus.TOut","TSetHot.u"],
+    ["conFanRet.y","fanRet.y"],
+    ["conFanSupHot.y","fanSupHot.y"],
+    ["conFanSupCol.y","fanSupCol.y"],
+    ["pStaBui_Set.y","conFanRet.u"],
+    ["TCoiCoo.port_b","splSupRoo1Col.port_1"],
+    ["TCoiHea.port_b","splSupRoo1Hot.port_1"],
+    ["splRetRoo1.port_1","fanRet.port_a"],
+    ["TRet.port_a","fanRet.port_b"],
+    ["splHotColDec.port_2","fanSupHot.port_a"],
+    ["gaiPumPreCoi.y","pumPreHea.m_flow_in"],
+    ["conPreHeatCoi.yPum","gaiPumPreCoi.u"],
+    ["conPreHeatCoi.TSupSetHea","TSupSetHea.TSet"],
+    ["conPreHeatCoi.TMix","TMix.T"],
+    ["TPreHeaCoi.T","conPreHeatCoi.TAirSup"],
+    ["conPreHeatCoi.yVal","valPreHea.y"],
+    ["modeSelector.yFan","conFanSupCol.uFan"],
+    ["modeSelector.yFan","conFanSupHot.uFan"],
+    ["modeSelector.yFan","conFanRet.uFan"],
+    ["cor.yFan","modeSelector.yFan"],
+    ["modeSelector.yFan","sou.yFan"],
+    ["modeSelector.yFan","eas.yFan"],
+    ["modeSelector.yFan","nor.yFan"],
+    ["modeSelector.yFan","wes.yFan"],
+    ["modeSelector.yEco","conEco.uEna"],
+    ["conCooCoi.y","valCoo.y"],
+    ["TCoiCoo.T","conCooCoi.u_m"],
+    ["TSetCoo.TSet","conCooCoi.u_s"],
+    ["controlBus","TSetCoo.controlBus"],
+    ["controlBus","TSupSetHea.controlBus"],
+    ["controlBus","TMixSet.controlBus"],
+    ["TSupSetHea.TSet","TMixSet.TSupHeaSet"],
+    ["TSetCoo.TSet","TMixSet.TSupCooSet"],
+    ["conTMix.y","conEco.uOATSup"],
+    ["TMixSet.TSet","conTMix.u_s"],
+    ["TMix.T","conTMix.u_m"]
+  ];
+  for(const [id,name,cls,pins,options,template] of ductParts) {
+    // Only parameter references in the built-in modifiers can be substituted.
+    const keys=[...new Set(Array.from(template.matchAll(/@(\w+)/g),m=>m[1]))];
+    const fields=Object.fromEntries(keys.map(k=>[k,ductDefaults[k]]));
+    add("dd_"+id,name,equipment,cls,pins,fields,{...options,custom:args=>template?
+      [template.replace(/@(\w+)/g,(_,k)=>"("+args[keys.indexOf(k)]+")")]:[]});
+  }
   function equipmentCircuit(spec) {
     const components=[];
     const hydronic=spec.key.startsWith("HydronicConfigurations.");
     const stacked=spec.key==="Movers.StaticReset" || spec.key==="DXSystems.SpaceCooling";
-    const column=hydronic?156:168, row=stacked?120:hydronic?132:144;
+    const dual=spec.key==="DualFanDualDuct.ClosedLoop";
+    const column=dual?360:hydronic?156:168, row=dual?288:stacked?120:hydronic?132:144;
     const put=(id,type,x,y,values={},rotation=270)=>components.push({id,type,x:x*column,y:y*row,rotation,...values});
     const source=(id,x,y,k)=>put(id,"constant",x,y,{k},90);
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
     const family=spec.key.split(".")[0];
-    if (!["DXSystems","VAVCO2"].includes(family) && spec.key!=="Movers.StaticReset") put("MediumW","waterMedium",0,0,{},0);
-    if (["DXSystems","HeatExchangers","VAVCO2"].includes(family) || spec.key==="Movers.StaticReset") put("MediumA","medium",family==="VAVCO2"?7:1,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
-    if (family==="VAVCO2") {
+    if (!["DXSystems","VAVCO2","Multizone","DualFanDualDuct"].includes(family) && spec.key!=="Movers.StaticReset") put("MediumW","waterMedium",0,0,{},0);
+    if (["DXSystems","HeatExchangers","VAVCO2","Multizone"].includes(family) && !spec.key.includes("PlateHeat") || spec.key==="Movers.StaticReset") put("MediumA","medium",family==="VAVCO2"?7:1,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+    if(family==="DualFanDualDuct") {
+      put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("MediumW","waterMedium",1,0,{},0);
+      for(const [id,,,,,,x,y] of ductParts) {
+        const type="dd_"+id;
+        put(id,type,x,y,Object.fromEntries(Object.keys(parts[type].fields).map(k=>[k,k])),["modeSelector","controlBus"].includes(id)?180:270);
+      }
+      return assembleCircuit(spec,components,ductLinks);
+    } else if (family==="Multizone") {
+      put("volA","airSpace",2,2,{V:"roomVolume",T_start:"indoorStart"});
+      put("volOut","airSpace",6,2,{V:1e10,T_start:"outdoorStart"},90);
+      put("oriOutBot","flowOpening",4,3,{A:"openingArea"});
+      put("oriOutTop","flowOpening",4,0,{A:"openingArea"});
+      put("colOut","airColumn",6,0,{h:"columnHeight"},180);
+      put("colRooTop","airColumn",2,0,{h:"columnHeight"},180);
+      put("preHeaFlo","heatInput",1,2);
+      put("q_flow","heatStep",0,2,{},90);
+      links=["q_flow.y preHeaFlo.Q_flow","oriOutBot.port_b volOut.ports[1]","preHeaFlo.port volA.heatPort",
+        "volA.ports[1] oriOutBot.port_a","volA.ports[2] colRooTop.port_b","colRooTop.port_a oriOutTop.port_a",
+        "volOut.ports[2] colOut.port_b","colOut.port_a oriOutTop.port_b"];
+    } else if (family==="Storage") {
+      put("TWat","tankTemp",0,3,{},90);
+      put("sou_1","tankSupply",1,3,{},90);
+      put("sin_1","tankReturn",7,3);
+      put("P","tankPressure",8,3);
+      put("sine","ambientWave",2,0,{},90);
+      put("add","weightedSum",4,3);
+      put("dH","integralSignal",5,3);
+      links=["TWat.y sou_1.T_in","P.y sin_1.p_in","add.y dH.u"];
+      for(const i of [1,2]) {
+        const y=i===1?2:5, tank=i===1?"tanSim":"tanEnh", meter=i===1?"HOut_flow":"HOut_flow1";
+        put(tank,i===1?"tankLayers":"tankEnhanced",3,y,{hTan:"tankHeight",dIns:"insulation",m_flow_nominal:"mDesign",VTan:"tankVolume"});
+        put(meter,"enthalpyMeter",4,y,flow("mDesign"));
+        put("res_"+i,"waterLoss",6,y,{...flow("mDesign"),dp_nominal:5000,from_dp:true});
+        links.push("sou_1.ports["+i+"] "+tank+".port_a",tank+".port_b "+meter+".port_a",meter+".port_b res_"+i+".port_a",
+          "res_"+i+".port_b sin_1.ports["+i+"]",meter+".H_flow add.u"+i);
+        for(const side of ["Sid","Top"]) {
+          const id="TBC"+side+i;
+          put(id,"temperatureInput",side==="Sid"?2:3,y-1,{},180);
+          links.push("sine.y "+id+".T",id+".port "+tank+".heaPor"+side);
+        }
+      }
+    } else if (spec.key==="HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl") {
+      const m="m1_flow_nominal",n="m2_flow_nominal";
+      put("sou_1","testWater",0,2,{p:309000,T:"T_a1_nominal"},90);
+      put("val","plateValve",2,2,flow(m));
+      put("hex","plateNTU",3,2,{m1_flow_nominal:m,m2_flow_nominal:n});
+      put("sin_1","testWater",5,2,{p:300000,T:293.15});
+      put("sou_2","testWater",5,3,{p:305000,T:"T_a2_nominal"});
+      put("temSen","waterProbe",2,3,flow(n),90);
+      put("sin_2","testWater",0,3,{p:300000,T:303.15},90);
+      put("TSet","tempPulse",1,0,{},90);
+      put("P","hotPID",2,0);
+      links=["val.port_b hex.port_a1","sou_1.ports[1] val.port_a","sou_2.ports[1] hex.port_a2",
+        "hex.port_b2 temSen.port_a","TSet.y P.u_s","temSen.T P.u_m","P.y val.y","hex.port_b1 sin_1.ports[1]","temSen.port_b sin_2.ports[1]"];
+    } else if (spec.key==="HeatExchangers.WetCoilCounterFlowMassFlow") {
+      put("sou_1","testWater",2,2,{p:300000,T:"T_a1_nominal"},90);
+      put("hex","flowWetCoil",3,2,Object.fromEntries(Object.keys(spec.parameters).filter(k=>k!=="phiIn").map(k=>[k,k])));
+      put("sin_1","variableWaterSink",5,2,{T:"T_a1_nominal"});
+      put("sou_2","inletAir",5,3,{p:101325,T:"T_a2_nominal"});
+      put("senRelHum","humidityProbe",2,3,flow("m2_flow_nominal"),90);
+      put("sin_2","variableAirSink",1,3,{T:"T_a2_nominal"},90);
+      source("relHum",7,4,"phiIn");source("temSou_2",7,3,"T_a2_nominal");
+      put("x_pTphi","humidityX",6,4,{},90);
+      put("mWatGai","coilFlowWater",3,0,{},90);
+      put("mAirGai","coilFlowAir",3,5);
+      put("mWat_flow","gain",5,0,{k:"-m1_flow_nominal"});
+      put("mAir_flow","gain",1,5,{k:"-m2_flow_nominal"},90);
+      links=["x_pTphi.X sou_2.X_in","relHum.y x_pTphi.phi","temSou_2.y x_pTphi.T","temSou_2.y sou_2.T_in",
+        "mWatGai.y mWat_flow.u","mWat_flow.y sin_1.m_flow_in","mAirGai.y mAir_flow.u","mAir_flow.y sin_2.m_flow_in",
+        "sou_1.ports[1] hex.port_a1","hex.port_b1 sin_1.ports[1]","hex.port_a2 sou_2.ports[1]",
+        "hex.port_b2 senRelHum.port_a","senRelHum.port_b sin_2.ports[1]"];
+    } else if (family==="VAVCO2") {
       put("PAtm","constant",0,2,{k:"pAtm"},180);put("yDam","constant",1,4,{k:"damperRatio"},0);
       put("bouIn","outsidePressure",1-24/column,3-24/row);
       put("mixBox","mixingBox",2,3+36/row,{l:"leakRatio",mOut_flow_nominal:"ductFlow",mRec_flow_nominal:"ductFlow",mExh_flow_nominal:"ductFlow"});
@@ -963,8 +1304,9 @@ const StudioParts = (() => {
       "intConMod=Buildings.HeatTransfer.Types.InteriorConvection.Temperature",dynamics];
   }
   const labels = {
+    hTan:"水槽高度（m）",VTan:"水槽容積（m³）",dIns:"保溫厚度（m）",dp_turbulent:"紊流轉換壓差（Pa）",eps_nominal:"額定熱交換效率",
     referenceFlow:"風管基準質量流率（kg/s）",peakFlow:"最高效率點風量（m³/s）",peakDp:"最高效率點壓差（Pa）",peakEta:"風機效率",
-    scaM_flow:"風量倍率",l:"風門洩漏比",mOut_flow_nominal:"額定外氣流率（kg/s）",mRec_flow_nominal:"額定再循環流率（kg/s）",
+    scaM_flow:"風量倍率",l:"洩漏比",mOut_flow_nominal:"額定外氣流率（kg/s）",mRec_flow_nominal:"額定再循環流率（kg/s）",
     mExh_flow_nominal:"額定排氣流率（kg/s）",dpDamExh_nominal:"排氣風門壓降（Pa）",dpDamOut_nominal:"外氣風門壓降（Pa）",
     dpDamRec_nominal:"回風風門壓降（Pa）",dpFixExh_nominal:"排氣固定壓降（Pa）",dpFixOut_nominal:"外氣固定壓降（Pa）",
     dpFixRec_nominal:"回風固定壓降（Pa）",yMax:"輸出上限",raisingSlewRate:"最大上升速率（1/s）",tau:"時間常數（s）",

@@ -355,7 +355,7 @@ function labelPlacement(components, routes, geometry) {
   // Keep the preferred anchors first. Search nearby lanes only in crowded diagrams.
   function* candidates(offsets, centerY) {
     yield* offsets;
-    for (let r = 12; r <= 216; r += 12) {
+    for (let r = 12; r <= (components.length>60?720:216); r += 12) {
       for (let d = 0; d <= r; d += 12) {
         for (const shift of d ? [d,-d] : [0]) {
           yield [shift,centerY+r];
@@ -1462,6 +1462,11 @@ function makeNode(item) {
   name.textContent = item.id;
   const value = document.createElement("small");
   value.textContent = CircuitEngine.componentAnnotation(model, item);
+  // Long design expressions crowd the duct branches after automatic layout.
+  if (item.type.startsWith("dd_") && value.textContent.length > 14) {
+    details.title = value.textContent;
+    value.textContent = "";
+  }
   if (item.type === "medium")
     value.textContent = typeof item.pDefault === "number" ?
       `${Number((item.pDefault / 1000).toPrecision(4))} kPa · ${item.tDefault} K` :

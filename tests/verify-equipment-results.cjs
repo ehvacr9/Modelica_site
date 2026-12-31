@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
-const [web, desktop] = process.argv.slice(2);
+const [web, desktop, ...selected] = process.argv.slice(2);
 assert(web && desktop, "請指定網頁與桌面模擬輸出資料夾");
 for (const file of ["studio-parts","engine","result-units","result-view"])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname,"..",file+".js"),"utf8"), {filename:file});
@@ -14,7 +14,14 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 
 // Absolute engineering limits on the common grid, in SI units.
 // Control events are also compared independently at their actual timestamps.
+const dual = "DualFanDualDuct.ClosedLoop";
 const checks = {
+  "HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl": {"temSen.T":0.001,"hex.Q2_flow":0.01},
+  "Storage.Stratified": {"dH.y":0.001,"tanSim.m_flow":1e-6,"tanEnh.m_flow":1e-6},
+  "HeatExchangers.WetCoilCounterFlowMassFlow": {"hex.Q2_flow":0.1,"hex.mWat_flow":1e-7,"hex.m2_flow":1e-5},
+  "Multizone.NaturalVentilation": {"volA.T":0.001,"oriOutTop.m_flow":0.0001,"oriOutBot.m_flow":0.0001},
+  [dual]: {"fanSupCol.P":50,"fanSupHot.P":30,"fanRet.P":2,"TCoiCoo.T":0.1,"TCoiHea.T":0.1,"TRet.T":0.1,
+    ...Object.fromEntries([1,2,3,4,5].map(i=>["flo.TRooAir["+i+"]",0.1]))},
   "Movers.StaticReset": Object.fromEntries([1,2,3].flatMap(i=>[
     ["fan"+i+".P",0.01],["fan"+i+".m_flow",1e-6],["pDucSta"+i+".p_rel",0.001],["fan"+i+".y",1e-6]
   ])),
@@ -30,9 +37,21 @@ const checks = {
   DXSystems: {"rooSinSpe.TRoo":0.001,"rooMulSpe.TRoo":0.001,"rooVarSpe.TRoo":0.001,
     "sinSpePow.y":360,"mulSpePow.y":360,"varSpePow.y":360}
 };
-function load(file, model) {
+function load(file, model, webNames) {
   let raw;
-  if (fs.existsSync(file+".csv")) raw = engine.parseCsv(fs.readFileSync(file+".csv"));
+  if (fs.existsSync(file+".csv")) {
+    let bytes=fs.readFileSync(file+".csv");
+    // Full desktop AHU exports exceed the browser's column budget.
+    if (model.tutorial===dual && file.endsWith("_res")) {
+      const [header,...rows]=bytes.toString().trim().split(/\r?\n/);
+      const wanted=new Set(webNames);
+      const indices=Array.from(header.matchAll(/"([^"]+)"/g),m=>m[1])
+        .flatMap((n,i)=>wanted.has(n)?[i]:[]);
+      bytes=Buffer.from([Array.from(header.matchAll(/"([^"]+)"/g),m=>m[0]),...rows.map(r=>r.split(","))]
+        .map(row=>indices.map(i=>row[i]).join(",")).join("\n")+"\n");
+    }
+    raw=engine.parseCsv(bytes);
+  }
   else {
     const [names,columns] = JSON.parse(fs.readFileSync(file+".json","utf8"));
     raw={names,columns,timeIndex:names.indexOf("time")};
@@ -58,7 +77,7 @@ function transitions(data,key,mode) {
 }
 function verify(key) {
   const model=engine.createTutorial(key), limits=checks[key] || checks[key.split(".")[0]];
-  const a=load(path.join(web,key),model), b=load(path.join(desktop,key+"_res"),model);
+  const a=load(path.join(web,key),model), b=load(path.join(desktop,key+"_res"),model,a.names);
   const maximum={}, events={};
   let common=0;
   for (const [name,i] of a.index) {
@@ -67,6 +86,8 @@ function verify(key) {
     if (j===undefined && key==="Movers.StaticReset" && /^damExp[123]\.rho$/.test(name)) continue;
     if (j===undefined && key.startsWith("VAVCO2.") &&
         /^(mixBox\.dam(Exh|OA|Rec)\.rho|roo\.roo(4[5-9]|50)\.(vav\.rho|con\.(xSetNor\.y|con\.(addP\.u1|u_s))))$/.test(name)) continue;
+    if (j===undefined && key===dual && name.startsWith("$cse")) continue;
+    if (j===undefined && key==="Multizone.NaturalVentilation" && /^oriOut(Top|Bot)\.rho$/.test(name)) continue;
     assert.notEqual(j,undefined,key+" 桌面版缺少 "+name);
     let max=0, valid=0;
     for (const [k,x] of a.grid.entries()) {
@@ -99,6 +120,19 @@ function verify(key) {
     assert(dt<=limit,name+" 事件時間差 "+dt);
     events[name]={count:x.length,dt};
   }
+  if (key===dual) {
+    checkEvents("occSch.occupied",0.001);
+    checkEvents("modeSelector.yFan",0.001);
+    checkEvents("modeSelector.yEco",15);
+    checkEvents("controlBus.controlMode",15);
+    const energy=data=>["fanSupCol.P","fanSupHot.P","fanRet.P"].reduce((total,key)=>{
+      const p=data.columns[data.index.get(key)];
+      return total+p.reduce((sum,x,i)=>i?sum+(p[i-1]+x)*(data.time[i]-data.time[i-1])/7200000:sum,0);
+    },0);
+    const kWh=[energy(a),energy(b)];
+    assert(Math.abs(kWh[0]-kWh[1])<0.002*kWh[1],"風機耗電差異超過 0.2%");
+    console.log({kWh});
+  }
   if (key.startsWith("Chillers.")) checkEvents("chi.on",0.0001);
   if (key.startsWith("CoolingTowers.")) checkEvents("onOffCon.y",0.01);
   if (key.startsWith("DXSystems.")) {
@@ -109,4 +143,4 @@ function verify(key) {
   console.log(key, {web:a.time.length,desktop:b.time.length,common,events,
     max:Object.fromEntries(Object.keys(limits).map(name=>[name,maximum[name]]))});
 }
-for (const key of engine.equipmentExamples.keys()) verify(key);
+for (const key of selected.length ? selected : engine.equipmentExamples.keys()) verify(key);
