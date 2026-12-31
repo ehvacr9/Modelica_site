@@ -112,6 +112,37 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
   });
 
+  test("air handler recognition follows ports, not IDs or diagram order", () => {
+    const host=document.getElementById("app"), old=host.style.cssText;
+    host.style.cssText+=";width:1510px;height:1050px";
+    try {
+      app.loadSystem2();
+      $("tab-plant-view").click();
+      const snapshot=()=>{frame(0);return $("plant-canvas").toDataURL();};
+      const initial=snapshot();
+      assert(!$("room-option").hidden && $("plant-title").textContent.includes("熱回收"),"未辨識單區空調");
+      app.eval('model.components.reverse();model.wires.forEach(w=>{[w.from,w.to]=[w.to,w.from]});render()');
+      assert(snapshot()===initial,"連線方向不應影響辨識");
+      app.eval('model.components.find(p=>p.id==="fan").id="supply";for(const w of model.wires) for(const e of [w.from,w.to]) if(e.id==="fan") e.id="supply";render()');
+      const renamed=snapshot();
+      assert(!$("room-option").hidden && renamed!==initial,"更名未同步");
+      app.eval('model.components.find(p=>p.id==="mAir_flow").value=1.45;render()');
+      const changed=snapshot();
+      assert(changed!==renamed && !$("room-option").hidden,"風量未更新");
+      const wire=app.eval("model.wires.pop()");
+      app.eval("render()");
+      snapshot();
+      assert($("room-option").hidden,"拆線未切回配置");
+      app.eval("model.wires").push(wire);
+      app.eval("render()");
+      assert(snapshot()===changed && !$("room-option").hidden,"接回未恢復剖視");
+    } finally {
+      host.style.cssText=old;
+      $("tab-model-view").click();
+      app.loadSystem1();
+    }
+  });
+
   test("tabs hide settings and initial controls are disabled", () => {
     assert($("result-sidebar").hidden && !$("model-settings").hidden, "建模頁不應顯示結果側欄");
     $("tab-plotting").click();

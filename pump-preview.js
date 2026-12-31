@@ -161,15 +161,105 @@ const PumpPreview=(()=>{
     const byType=type=>data.components.find(p=>p.type===type);
     const room=byType("mixingVolume"), wall=byType("thermalConductor");
     const outside=byType("fixedTemperature"), gain=byType("fixedHeatFlow");
-    if(!room || !wall || !outside || !gain || data.components.length!==4+Number(!!byType("medium")) || data.wires.length!==3) return;
-    const connected=(a,b)=>data.wires.some(({from,to})=>
-      (from.id===a.id && to.id===b.id)||(from.id===b.id && to.id===a.id));
-    if(!connected(wall,outside) || !connected(wall,room) || !connected(gain,room)) return;
     const read=p=>{
       try {return CircuitEngine.evaluateParameter(data,p.value);}
       catch {return NaN;}
     };
+    if(byType("coolingCoil")) return coolingNetwork(data,room,wall,gain,byType,read);
+    if(!room || !wall || !outside || !gain || data.components.length!==4+Number(!!byType("medium")) || data.wires.length!==3) return;
+    const connected=(a,b)=>data.wires.some(({from,to})=>
+      (from.id===a.id && to.id===b.id)||(from.id===b.id && to.id===a.id));
+    if(!connected(wall,outside) || !connected(wall,room) || !connected(gain,room)) return;
     return {room,wall,outside,gain,volume:read(room),temperature:read(outside)-273.15,conductance:read(wall),power:read(gain)};
+  }
+
+  // Walk the physical ports, independent of instance names and drawing order.
+  function coolingNetwork(data,room,wall,gain,byType,read) {
+    const partsById=new Map(data.components.map(p=>[p.id,p]));
+    const links=new Map();
+    for(const {from,to} of data.wires) {
+      for(const [a,b] of [[from,to],[to,from]]) {
+        const key=a.id+":"+a.port;
+        if(!links.has(key)) links.set(key,[]);
+        links.get(key).push(b);
+      }
+    }
+    const peer=(part,port,type,end)=> {
+      const matches=links.get(part?.id+":"+port)?.filter(b=>b.port===end &&
+        partsById.get(b.id)?.type===type);
+      if(matches?.length===1) return partsById.get(matches[0].id);
+    };
+    const hex=byType("heatRecovery"),coil=byType("coolingCoil"),fan=byType("airFan");
+    const air=byType("outside"),source=byType("waterSource"),sink=byType("waterSink");
+    const weather=byType("weatherReader"),bus=byType("weatherBus"),temp=byType("prescribedTemperature");
+    const before=peer(hex,"n","temperatureSensor","p"),after=peer(fan,"p","temperatureSensor","n");
+    const flow=peer(fan,"signal","realConstant","p"),water=peer(source,"n","realConstant","p");
+    const parts=[room,wall,gain,hex,coil,fan,air,source,sink,weather,bus,temp,flow,water];
+    if(parts.some(p=>!p) || flow===water || (before && before===after)) return;
+    const edges=[
+      [weather,"p",bus,"p"],[weather,"p",air,"signal"],[bus,"n",temp,"n"],
+      [temp,"p",wall,"p"],[wall,"n",room,"p"],[gain,"p",room,"p"],
+      [fan,"n",room,"fluid1"],[room,"fluid2",hex,"fluid1"],
+      [air,"p",hex,"p"],[air,"n",hex,"fluid2"],
+      [source,"p",coil,"p"],[coil,"n",sink,"p"],
+      [flow,"p",fan,"signal"],[water,"p",source,"n"],
+      [before||hex,"n",coil,"fluid1"],[coil,"fluid2",after||fan,"p"]
+    ];
+    if(before) edges.push([hex,"n",before,"p"]);
+    if(after) edges.push([after,"n",fan,"p"]);
+    if(edges.length!==data.wires.length || edges.some(([a,p,b,q])=>peer(a,p,b.type,q)!==b)) return;
+    if(data.components.some(p=>!parts.includes(p) && p!==before && p!==after && !["medium","waterMedium"].includes(p.type))) return;
+    return {room,wall,gain,outside:weather,temperature:read(weather)-273.15,volume:read(room),
+      conductance:read(wall),power:read(gain),cooling:{hex,coil,fan,before,after,flow:read(flow),water:read(water)}};
+  }
+
+  function airHandler({hex,coil,fan,before,after,flow,water},fmt) {
+    const supply=0x409fd1, exhaust=0xd6a261, y=-4.9;
+    box(0,-4.92,-.18,10.46,3.34,.42,iron);
+    box(0,-4.92,.035,10.42,3.32,.08,0xcbd6dd);
+    // Parallel outdoor intake and discharge, with a shared recovery core.
+    for(const [x,color] of [[-3.95,exhaust],[3.95,supply]]) {
+      box(x,-3.42,2.51,.64,3.55,.53,color);
+      box(x,y,1.65,.64,.6,1.74,color);
+      box(x,-1.74,2.45,1,.83,.3,steel);
+      for(let i=-3;i<=3;i++) box(x+i*.12,-1.74,2.61,.075,.65,.04,iron);
+      for(const t of [-4.4,-3.08,-2.43]) box(x,t,2.51,.7,.08,.59,steel);
+      turn(x,-3.79,2.82,1,[[-.33,.05],[.07,.05],[.07,.17],[.36,0]].map(([t,r])=>[x>0?t:-t,r]),0xffffff);
+    }
+    box(-4.89,y,.87,1.26,.72,.57,supply);
+    box(-4.89,y,1.67,1.26,.72,.57,exhaust);
+    for(const z of [.87,1.67]) {
+      box(-5.53,y,z,.12,.92,.78,iron);
+      for(let i=-2;i<=2;i++) box(-5.61,y,z+.124*i,.13,.84,.064,steel);
+    }
+    box(-3.61,y,1.13,1.6,1.35,2.05,iron);
+    for(let i=0;i<12;i++) box(-4.27+i*.12,y-.69,1.14,.088,.08,1.81,i%2?supply:exhaust);
+    box(.71,y,.87,6.53,.85,.69,steel);
+    for(const x of [-2.5,-1.17,.5,1.55,3.18]) box(x,y,.87,.09,.97,.81,iron);
+    for(const [sensor,x] of [[before,-1.86],[after,1]]) if(sensor) {
+      shaft(x,y,1.38,2,.36,.05,iron);
+      box(x,y,1.64,.37,.28,.31,gold);
+      box(x,y-.15,1.65,.24,.04,.16,dark);
+    }
+    box(-.34,y,.93,1.45,1.36,1.71,dark);
+    for(let i=0;i<13;i++) box(-.94+i*.1,y-.7,.94,.056,.1,1.49,0x60ccd2);
+    for(const [x,z,c] of [[-.84,.46,blue],[.15,1.42,aqua]]) {
+      shaft(x,-6.14,z,1,1.21,.096,c);
+      shaft(x,-6.61,z,1,.09,.15,iron);
+      shaft(-.34,-5.7,z,0,1.27,.08,c);
+    }
+    box(2.37,y,.94,1.51,1.34,1.72,iron);
+    shaft(2.37,-5.6,.94,1,.16,.69,steel);
+    shaft(2.37,-5.7,.94,1,.09,.6,blue);
+    for(let i=0;i<8;i++) {
+      const blade=(a,r)=>[2.37+r*cos(a),-5.76,.94+r*sin(a)];
+      const a=i*tau/8;
+      faces.push([blade(a,.12),blade(a+.16,.58),blade(a+.6,.55),blade(a+.36,.12),0xe3f4ff]);
+    }
+    shaft(2.37,-5.78,.94,1,.13,.16,iron);
+    tags.push(["熱回收 "+hex.id,-3.57,-5.66,.12,true],
+      ["冷卻盤管 "+coil.id+" · "+fmt(water)+" kg/s",-.32,-6.48,.16,true],
+      ["送風機 "+fan.id+" · "+fmt(flow)+" kg/s",2.47,-5.8,.12,true]);
   }
 
   function furnish(x,y) {
@@ -211,7 +301,7 @@ const PumpPreview=(()=>{
     }
   }
 
-  function roomScene({room,wall,outside,gain,volume,temperature,conductance,power}) {
+  function roomScene({room,wall,outside,gain,volume,temperature,conductance,power,cooling}) {
     const snow=temperature<=0;
     const white=0xf8f9f6,trim=0x49627a,oak=0xe7bd8b;
     const fmt=n=>Number.isFinite(n)?String(Number(n.toFixed(2))):"—";
@@ -284,14 +374,16 @@ const PumpPreview=(()=>{
     for(let i=-5;i<=5;i++) box(-2+i*.153,-1.85,.52,.108,.64,.63,heat);
     if(Number.isFinite(power)&&power!==0) for(const x of [-2.56,-2,-1.44])
       turn(x,-1.85,1.32,2,[[-.34,.046],[.1,.046],[.1,.145],[.36,0]].map(([z,r])=>[Math.sign(power)*z,r]),heat);
-    tags.push(["室外 "+metric(outside,temperature,"°C"),-6.65,-1.32,.12],
+    if(cooling) airHandler(cooling,fmt);
+    tags.push([(cooling?"外氣參考 ":"室外 ")+metric(outside,temperature,"°C"),-6.65,-1.32,.12],
       ["室內熱源 "+metric(gain,power,"W"),-2,-1.85,1.47],
       ["外殼熱導 "+metric(wall,conductance,"W/K"),0,3,3.13],
       ["室內空氣 "+metric(room,volume,"m³"),2.35,-2.48,.12]);
     bounds=[];
-    for(const x of [-8.35,5.24]) for(const y of [-3.25,3.25])
+    for(const x of [-8.35,5.24]) for(const y of [cooling?-6.8:-3.25,3.25])
       for(const z of [-.39,3.15]) bounds.push([x*scale,y*scale,z]);
     shadows.push([-1.55*scale,0,13.6*scale,6.6*scale]);
+    if(cooling) shadows.push([0,-4.92*scale,10.46*scale,3.34*scale]);
     const vertices=new Set();
     for(const f of faces) for(let i=0;i<4;i++) vertices.add(f[i]);
     for(const p of vertices){p[0]*=scale;p[1]*=scale;}
@@ -418,15 +510,21 @@ const PumpPreview=(()=>{
     ctx.textAlign="center";
     const taken=[];
     for (const [name,...point] of tags) {
-      const [px,py]=project(point),x=px/density,y=py/density;
+      const [px,py]=project(point),anchor=px/density,y=py/density;
       const half=ctx.measureText(name).width/2+7;
-      let ty=y-21;
-      if(x<0 || x>W || y<0 || y>H) continue;
-      while(ty>12 && taken.some(([a,b,r])=>Math.abs(a-x)<half+r+3 && Math.abs(b-ty)<25)) ty-=26;
-      if(ty<12) continue;
+      const x=Math.max(half+2,Math.min(W-half-2,anchor));
+      const direction=point[3] && y<H-34?1:-1;
+      let ty=y+direction*21;
+      if(anchor<0 || anchor>W || y<0 || y>H) continue;
+      for(const side of [direction,-direction]) {
+        ty=y+side*21;
+        while(ty>12 && ty<H-12 && taken.some(([a,b,r])=>Math.abs(a-x)<half+r+3 && Math.abs(b-ty)<25)) ty+=side*26;
+        if(ty>=12 && ty<=H-12) break;
+      }
+      if(ty<12 || ty>H-12) continue;
       taken.push([x,ty,half]);
       ctx.strokeStyle="#7990a7";ctx.lineWidth=1;
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,ty);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(anchor,y);ctx.lineTo(x,ty);ctx.stroke();
       ctx.beginPath();ctx.roundRect(x-half,ty-10,half*2,21,5);
       ctx.fillStyle="#ffffffed";ctx.fill();ctx.strokeStyle="#bfcede";ctx.stroke();
       ctx.fillStyle="#163e65";ctx.fillText(name,x,ty+4);
@@ -459,12 +557,12 @@ const PumpPreview=(()=>{
     const network=roomNetwork(data);
     el("room-option").hidden=!network;
     roomMode=!!network && el("room-mode").checked;
-    el("plant-caption").querySelector("span").textContent=roomMode?"牆窗、家具及熱源外型為示意":"依畫布配置 · 非施工尺寸";
+    el("plant-caption").querySelector("span").textContent=roomMode && network.cooling?"藍色送風 · 橙色回風 · 流量為設定值 · 配置示意":roomMode?"牆窗、家具及熱源外型為示意":"依畫布配置 · 非施工尺寸";
     ready=!!data.components.length;
     canvas.hidden=el("plant-controls").hidden=!ready;
     el("plant-empty").hidden=ready;
     el("plant-caption").hidden=!ready;
-    el("plant-title").textContent=roomMode?"單區房間 · 熱傳示意":[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
+    el("plant-title").textContent=roomMode?(network.cooling?"單區空調 · 熱回收與冷卻":"單區房間 · 熱傳示意"):[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
     if(ready) {
       build(data,paths,network);
       redraw();
