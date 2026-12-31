@@ -7,34 +7,13 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-26">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-27">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
     <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label>
-      <div class="simulation-actions">
-        <details id="simulation-settings-menu" class="simulation-settings-menu">
-          <summary id="simulation-settings-toggle" class="button subtle" aria-controls="simulation-settings-panel" title="調整模擬時間">
-            模擬時間 <strong id="duration-label">1 秒</strong><span aria-hidden="true">▾</span>
-          </summary>
-          <div id="simulation-settings-panel" class="simulation-settings-panel" aria-label="模擬時間設定">
-            <label for="simulation-duration">模擬時長</label>
-            <div class="simulation-settings-field">
-              <input id="simulation-duration" type="number" step="any" min="0" value="1" required>
-              <select id="duration-unit" aria-label="模擬時長單位">
-                <option value="1">秒</option><option value="60">分鐘</option><option value="3600">小時</option><option value="86400">天</option>
-              </select>
-            </div>
-            <p id="tutorial-start">起始時間 0 秒</p>
-            <label for="stop-time">結束時間</label>
-            <div class="simulation-settings-field">
-              <input id="stop-time" type="number" min="0" step="any" value="1" required><span>秒</span>
-            </div>
-          </div>
-        </details>
-        <button id="simulate" class="button primary">▶　執行模擬</button>
-      </div>
+      <button id="simulate" class="button primary">▶　執行模擬</button>
     </div>
   </header>
   <main class="layout" id="sheet-workspace">
@@ -128,6 +107,27 @@
     <nav class="sheet-bar" aria-label="Case 工作區">
       <div id="sheet-tabs" role="tablist" aria-label="Case 分頁"></div>
       <button id="add-sheet" type="button" title="新增 Case" aria-label="新增 Case">＋</button>
+      <details id="simulation-settings-menu" class="simulation-settings-menu">
+        <summary id="simulation-settings-toggle" class="button subtle" aria-controls="simulation-settings-panel" title="調整模擬時間">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="8"/><path d="M10 5v5l3 2"/></svg>
+          <span class="duration-title">模擬時間</span><strong id="duration-label">1 秒</strong><span aria-hidden="true">▴</span>
+        </summary>
+        <div id="simulation-settings-panel" class="simulation-settings-panel" aria-label="模擬時間設定">
+          <h3 id="time-case"></h3>
+          <label for="simulation-duration">模擬時長</label>
+          <div class="simulation-settings-field">
+            <input id="simulation-duration" type="number" step="any" min="0" value="1" required>
+            <select id="duration-unit" aria-label="模擬時長單位">
+              <option value="1">秒</option><option value="60">分鐘</option><option value="3600">小時</option><option value="86400">天</option>
+            </select>
+          </div>
+          <p id="tutorial-start">起始時間 0 秒</p>
+          <label for="stop-time">結束時間</label>
+          <div class="simulation-settings-field">
+            <input id="stop-time" type="number" min="0" step="any" value="1" required><span>秒</span>
+          </div>
+        </div>
+      </details>
     </nav>
     <div id="case-menu" role="menu" aria-label="Case 操作" hidden>
       <button role="menuitem" id="rename-case">重新命名</button>
@@ -255,6 +255,6 @@
   <script src="./tutorials.js?v=20261231-20"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-26"></script>
+  <script src="./app.js?v=20261231-27"></script>
 </body>
 </html>

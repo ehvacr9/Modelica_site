@@ -1745,16 +1745,16 @@ document.getElementById("app").addEventListener("load", async event => {
     const menu = $("simulation-settings-menu");
     const toggle = $("simulation-settings-toggle");
     const panel = $("simulation-settings-panel");
-    const timeBox=toggle.getBoundingClientRect(), runBox=$("simulate").getBoundingClientRect();
+    const timeBox=toggle.getBoundingClientRect(), bar=doc.querySelector(".sheet-bar").getBoundingClientRect();
     assert(toggle.scrollWidth<=toggle.clientWidth && toggle.scrollHeight<=toggle.clientHeight &&
-      timeBox.right<=runBox.left && Math.abs(timeBox.top-runBox.top)<2,
-      "模擬時間按鈕應完整顯示，與執行模擬並排且不重疊");
+      timeBox.left>=$("add-sheet").getBoundingClientRect().right && timeBox.right<=bar.right &&
+      timeBox.top>=bar.top && timeBox.bottom<=bar.bottom,"模擬時間應固定在 Case 列右側");
     assert(menu && !menu.open && $("duration-label").textContent==="3 小時" && $("stop-time").value === "10800" &&
       $("stop-time").closest("#simulation-settings-panel") === panel &&
       !doc.querySelector("#model-settings .simulation-settings"),
       "模擬時間應獨立於元件屬性面板，且保留範例時間");
     toggle.click();
-    assert(menu.open && app.getComputedStyle(panel).display !== "none",
+    assert(menu.open && app.getComputedStyle(panel).display !== "none" && panel.getBoundingClientRect().bottom<=bar.top,
       "模擬設定按鈕未開啟結束時間設定");
     const node = doc.querySelector('.node[aria-label$=" TOut"]');
     node.setPointerCapture = () => {};
@@ -1957,6 +1957,7 @@ document.getElementById("app").addEventListener("load", async event => {
       assert(second.textContent==="冷房測試","畫布改名失敗");
       app.loadSystem2();
       change("stop-time",7200);
+      assert($("time-case").textContent.includes("冷房測試") && $("duration-label").textContent==="2 小時","時間設定應顯示目前 Case 名稱與時長");
       const result={names:["time","vol.T","fan.m_flow"],columns:[[0,3600,7200],[290,291,292],[0,1,0]],timeIndex:0};
       app.showResults(result);
       $("tab-plotting").click();
@@ -1965,6 +1966,7 @@ document.getElementById("app").addEventListener("load", async event => {
       $("workspace-search").value="fan";
       app.eval("replayTime=3600;selectedVariables=new Set([2]);filterWorkspace()");
       first.click();
+      assert($("time-case").textContent.includes("Case 1") && $("duration-label").textContent==="3 小時","切換後時長應跟隨 Case");
       assert(app.eval("model")===original && !$("parameters").hidden &&
         $("parameter-rows").rows[0].querySelectorAll("textarea")[1].value==="6*" &&
         app.eval('selected==="vol" && !simulationResult && view.x===83 && view.scale===1.2'),"參數草稿、元件或視角遺失");

@@ -3525,6 +3525,7 @@ function syncSimulationTime(keepUnit=false) {
   const amount=seconds/Number(unit.value);
   $("simulation-duration").value=String(+amount.toPrecision(12));
   $("duration-label").textContent=+amount.toPrecision(7)+" "+unit.selectedOptions[0].textContent;
+  $("simulation-settings-toggle").setAttribute("aria-label","模擬時間 "+$("duration-label").textContent);
   $("tutorial-start").textContent="起始時間 "+start+" 秒";
   $("stop-time").value=model.stopTime;
   $("stop-time").max=start+1e6;
@@ -3977,6 +3978,8 @@ function selectSheet(sheet) {
 }
 
 function updateSheetTabs() {
+  $("time-case").textContent=activeSheet.name+" · 模擬時間";
+  $("simulation-settings-toggle").title="調整「"+activeSheet.name+"」的模擬時間";
   for (const sheet of sheets) {
     const current=sheet===activeSheet;
     sheet.item.classList.toggle("current",current);
