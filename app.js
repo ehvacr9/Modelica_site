@@ -126,6 +126,7 @@ function invalidate(field=null) {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  $("curve-editor").hidePopover();
   variableGroups.clear();
   workspaceValues = [];
   updateAutoSpeedLabel();
@@ -2747,7 +2748,7 @@ function variableQuantity(name) {
 
 // A Case shares one result table and replay clock across all its plots.
 function newPlot(id, x) {
-  return {id, x, y:new Set(), colors:new Map(), styles:new Map(), custom:new Set()};
+  return {id, x, y:new Set(), colors:new Map(), styles:new Map(), widths:new Map(), custom:new Set()};
 }
 let editingX=false;
 let currentPlot=newPlot(1,null);
@@ -2760,6 +2761,48 @@ const lineStyles = new Map([
   ["dashdot", ["點畫線", "10 4 2 4"]]
 ]);
 
+function openCurveEditor(picker,series,apply) {
+  const panel=$("curve-editor");
+  if (panel.matches(":popover-open")) panel.hidePopover();
+  const plot=currentPlot, name=series.name;
+  const color=$("curve-color"), style=$("curve-style"), width=$("curve-width");
+  $("curve-name").textContent=name;
+  color.value=series.color;
+  style.replaceChildren(...Array.from(lineStyles,([key,[text]])=>new Option(text,key)));
+  style.value=series.style;
+  width.value=series.width;
+  $("curve-size").textContent=width.value+" px";
+  color.oninput=color.onchange=()=>{
+    series.color=color.value;
+    plot.colors.set(series.index,color.value);
+    plot.custom.add(name);
+    apply();
+  };
+  style.onchange=()=>{
+    series.style=style.value;
+    plot.styles.set(name,style.value);
+    apply();
+  };
+  width.oninput=width.onchange=()=>{
+    series.width=Number(width.value);
+    plot.widths.set(name,series.width);
+    $("curve-size").textContent=width.value+" px";
+    apply();
+  };
+  panel.showPopover({source:picker});
+  const rect=picker.getBoundingClientRect();
+  panel.style.left=Math.max(6,Math.min(rect.left,innerWidth-panel.offsetWidth-6))+"px";
+  panel.style.top=Math.max(6,rect.bottom+panel.offsetHeight+10<innerHeight ? rect.bottom+5 : rect.top-panel.offsetHeight-5)+"px";
+  color.focus({preventScroll:true});
+}
+$("curve-editor").ontoggle=event=>{
+  if (event.newState==="closed") {
+    $("curve-color").oninput=$("curve-color").onchange=null;
+    $("curve-width").oninput=$("curve-width").onchange=null;
+    $("curve-style").onchange=null;
+  }
+};
+
 function plotColor(index) {
   return currentPlot.colors.get(index) || curvePalette[index % curvePalette.length];
 }
@@ -2771,7 +2814,7 @@ function savePlots() {
     active:currentPlot.id, nextPlot,
     items:plots.map(p=>({
       id:p.id,x:names[p.x],y:[...p.y].map(i=>names[i]),
-      styles:[...p.styles],
+      styles:[...p.styles], widths:[...p.widths],
       colors:[...p.colors].map(([i,color])=>[names[i],color]), custom:[...p.custom]
     }))
   };
@@ -2785,6 +2828,7 @@ function restorePlots(saved) {
       const p=newPlot(item.id,indices.get(item.x) ?? time);
       for (const name of item.y) if (indices.has(name)) p.y.add(indices.get(name));
       for (const [name,color] of item.colors) if (indices.has(name)) p.colors.set(indices.get(name),color);
+      p.widths=new Map((item.widths || []).filter(([name])=>indices.has(name)));
       p.styles=new Map((item.styles || []).filter(([name,key])=>indices.has(name) && lineStyles.has(key)));
       p.custom=new Set(item.custom.filter(name=>indices.has(name)));
       return p;
@@ -3005,49 +3049,45 @@ function drawPlot(result, times, horizontal) {
   const y = v => 180 - (v - bottomV) / spanV * 170;
   const xs = Array.from(horizontal.values,x);
   const curves = result.map((series, index) => {
-    const color = series.color || curvePalette[index % curvePalette.length];
     const line = document.createElementNS(svg.namespaceURI, series.mask ? "path" : "polyline");
-    line.setAttribute("fill", "none");
-    line.setAttribute("stroke", color);
-    line.setAttribute("stroke-width", "2.5");
-    line.setAttribute("vector-effect", "non-scaling-stroke");
-    const marker = document.createElementNS(svg.namespaceURI, "circle");
-    marker.setAttribute("r", "3");
-    marker.setAttribute("fill", color);
-    const [label,dash]=lineStyles.get(series.style);
-    if (dash) line.setAttribute("stroke-dasharray",dash);
-    if (series.style==="dot") line.setAttribute("stroke-linecap","round");
-    // Keep a continuous stroke behind any coincident broken strokes.
-    const firstDashed=svg.querySelector("[stroke-dasharray]");
-    if (!dash && firstDashed) svg.insertBefore(line,firstDashed);
-    else svg.append(line);
-    svg.append(marker);
-    const legend = document.createElement("span");
-    legend.className = "plot-series"; legend.setAttribute("role", "listitem");
-    const swatch = document.createElement("span");
-    swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
-    swatch.dataset.style=series.style;
-    swatch.title=label;
-    const reading = document.createElement("strong");
-    reading.className = "plot-reading";
-    const picker=document.createElement("span");
+    line.setAttribute("fill","none");
+    line.setAttribute("vector-effect","non-scaling-stroke");
+    const marker=document.createElementNS(svg.namespaceURI,"circle");
+    const legend=document.createElement("span");
+    legend.className="plot-series";
+    legend.setAttribute("role","listitem");
+    const reading=document.createElement("strong");
+    reading.className="plot-reading";
+    const picker=document.createElement("button");
+    picker.type="button";
     picker.className="plot-style-picker";
-    const select=document.createElement("select");
-    select.setAttribute("aria-label","設定 "+series.name+" 線型");
-    select.title=series.name+" · "+label+"（點選更改線型）";
-    for (const [key,[text]] of lineStyles) {
-      const option=document.createElement("option");
-      option.label=text;
-      option.value=key;
-      select.add(option);
+    picker.setAttribute("aria-label","設定 "+series.name+" 顏色、線型及粗細");
+    picker.setAttribute("aria-controls","curve-editor");
+    picker.setAttribute("aria-haspopup","dialog");
+    const swatch=document.createElement("span");
+    swatch.className="plot-series-swatch";
+    picker.append(swatch);
+    function applyAppearance() {
+      const [label,dash]=lineStyles.get(series.style);
+      line.setAttribute("stroke",series.color);
+      line.setAttribute("stroke-width",series.width);
+      line.setAttribute("stroke-linecap",series.style==="dot" ? "round" : "butt");
+      if (dash) line.setAttribute("stroke-dasharray",series.style==="dot" ? "1 "+Math.max(5,series.width+2) : dash);
+      else line.removeAttribute("stroke-dasharray");
+      marker.setAttribute("fill",series.color);
+      marker.setAttribute("r",Math.max(3,series.width/2+1));
+      swatch.style.backgroundColor=series.color;
+      swatch.style.height=series.width+"px";
+      swatch.dataset.style=series.style;
+      picker.title=series.name+" · "+label+" · "+series.width+" px（點選設定）";
+      // Keep solid lines behind coincident broken strokes.
+      const firstDashed=svg.querySelector("polyline[stroke-dasharray],path[stroke-dasharray]");
+      if (!dash && firstDashed) svg.insertBefore(line,firstDashed);
+      else if (!line.parentNode || (dash && line.matches(":has(~ polyline:not([stroke-dasharray]), ~ path:not([stroke-dasharray]))"))) svg.append(line);
     }
-    select.value=series.style;
-    select.onchange=()=>{
-      currentPlot.styles.set(series.name,select.value);
-      drawSelectedVariables();
-      $("plot-label").querySelectorAll(".plot-style-picker select")[index].focus({preventScroll:true});
-    };
-    picker.append(swatch,select);
+    applyAppearance();
+    svg.append(marker);
+    picker.onclick=()=>openCurveEditor(picker,series,applyAppearance);
     legend.append(picker, document.createTextNode(series.name), reading);
     $("plot-label").append(legend);
     const ys = Array.from(series.values,y);
@@ -3179,8 +3219,6 @@ function syncVariableSelection() {
     if (editingX && !selected) check.checked=false;
     check.type=editingX ? "radio" : "checkbox";
     check.name=editingX ? "plot-x-variable" : "";
-    button.parentElement.querySelector(".workspace-color").hidden=editingX;
-    button.parentElement.querySelector(".workspace-color").value=plotColor(Number(button.dataset.index));
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
     button.title = editingX ? "設為 X 軸："+simulationResult.names[index] : `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
@@ -3229,7 +3267,7 @@ function drawSelectedVariables() {
   const series = [...currentPlot.y].map(index => {
     const values=columns[index], yMask=stopped.get(index)?.mask;
     const mask=xMask && yMask ? xMask.map((v,i)=>v || yMask[i]) : xMask || yMask;
-    return {values,mask,name:names[index],style:currentPlot.styles.get(names[index]) || "solid",entry:workspaceValues[index],variable:axisLabel(index),color:plotColor(index),
+    return {index,values,mask,name:names[index],width:currentPlot.widths.get(names[index]) ?? 2.5,style:currentPlot.styles.get(names[index]) || "solid",entry:workspaceValues[index],variable:axisLabel(index),color:plotColor(index),
       step:steps?.has(names[index]),...sampleBounds(values,mask)};
   });
   drawPlot(series, columns[timeIndex], horizontal);
@@ -3385,19 +3423,7 @@ function showResults(raw, saved = null) {
     checkbox.addEventListener("change", () => {
       if (editingX || checkbox.checked !== currentPlot.y.has(index)) showVariable(index, false);
     });
-    const color = document.createElement("input");
-    color.type = "color"; color.className = "workspace-color";
-    color.value = plotColor(index);
-    color.setAttribute("aria-label", `設定 ${name} 線條顏色`);
-    color.title = `設定 ${name} 線條顏色`;
-    const updateColor = () => {
-      currentPlot.custom.add(name);
-      currentPlot.colors.set(index, color.value);
-      drawSelectedVariables();
-    };
-    color.addEventListener("input", updateColor);
-    color.addEventListener("change", updateColor);
-    controls.append(checkbox, color, button);
+    controls.append(checkbox, button);
     const source = result.sources.get(name);
     if (source) {
       const tag = document.createElement("span");

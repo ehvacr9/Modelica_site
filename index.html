@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-64">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-65">
 </head>
 <body>
   <header class="topbar">
@@ -89,6 +89,12 @@
       <section id="plotting" class="plotting-panel" role="tabpanel" aria-labelledby="tab-plotting" hidden>
         <div id="plot-tabs"></div>
         <button id="add-plot" type="button" disabled>＋ 新增繪圖區</button>
+        <div id="curve-editor" popover="auto" role="dialog" aria-labelledby="curve-name">
+          <header><strong id="curve-name"></strong><button type="button" popovertarget="curve-editor" popovertargetaction="hide" aria-label="關閉曲線設定">×</button></header>
+          <label>顏色<input type="color" id="curve-color"></label>
+          <label>線型<select id="curve-style"></select></label>
+          <label>粗細<input type="range" id="curve-width" min="1" max="6" step="0.5"><output id="curve-size" for="curve-width"></output></label>
+        </div>
         <template id="plot-template"><article class="plot-card">
         <div class="plot-heading">
           <div class="plot-nav" role="group" aria-label="繪圖區">
@@ -271,6 +277,6 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./app.js?v=20261231-64"></script>
+  <script src="./app.js?v=20261231-65"></script>
 </body>
 </html>

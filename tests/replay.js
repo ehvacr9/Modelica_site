@@ -83,13 +83,18 @@ document.getElementById("app").addEventListener("load", async event => {
     input("replay-progress","10000");
     assert(value(1)==="4","結束值錯誤");
   });
+  function curveEditor() {
+    $("plot-label").querySelector(".plot-style-picker").click();
+    assert($("curve-editor").matches(":popover-open"),"未開啟曲線設定");
+    return $("curve-color");
+  }
   test("curve checkboxes, select-all and custom colors stay synchronized across toggles and replay", () => {
     app.showResults({names:["time","vol.T","theCon.Q_flow"],timeIndex:0,
       columns:[[0,1],[293.15,290],[1,2]]});
     $("tab-plotting").click();
     const all = $("select-all-variables"), rows = [...$("workspace-variables").querySelectorAll("[data-variable-row]")];
     const checks = rows.map(row => row.querySelector(".workspace-check"));
-    const color = rows[1].querySelector(".workspace-color");
+    const color = curveEditor();
     assert(checks.length === 3 && checks[1].checked && all.indeterminate && !all.checked,
       "初始曲線勾選與表頭部分選取狀態不一致");
     color.value = "#123456"; color.dispatchEvent(new app.Event("input", {bubbles:true}));
@@ -224,8 +229,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const valueRect = valueColumn.getBoundingClientRect();
     assert(valueRect.left < valueLeft && Math.abs(nameRect.width - 96) < 1 &&
       valueRect.left >= nameRect.right - 1, "數值欄未隨分隔線左移，或覆蓋名稱欄");
-    const swatch = $("workspace-variables").querySelector(".workspace-color").getBoundingClientRect();
-    assert(swatch.right <= nameRect.right, "顏色方塊不可超出名稱欄");
+    assert(!$("workspace-variables").querySelector('input[type="color"],select'),"變數工作區應只有勾選控制");
     assert(app.getComputedStyle(valueCell).textAlign === "left", "數值欄應靠左對齊");
   });
   test("workspace height resizes by pointer, keyboard and touch without changing results", () => {
@@ -301,7 +305,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const order = () => [...body.querySelectorAll("[data-variable-row]")].map(row => Number(row.dataset.variableRow)).join(",");
     const sort = field => doc.querySelector(`.workspace-sort[data-sort="${field}"]`);
     const row = body.querySelector('[data-variable-row="1"]');
-    const color = row.querySelector(".workspace-color");
+    const color = curveEditor();
     color.value = "#123456"; color.dispatchEvent(new app.Event("input", {bubbles:true}));
     input("replay-progress", "5000");
     sort("value").click();
@@ -592,7 +596,9 @@ document.getElementById("app").addEventListener("load", async event => {
     const styles=()=>[...$("plot").querySelectorAll("polyline")].map(l=>l.getAttribute("stroke-dasharray"));
     assert(new Set(styles()).size===4,"重疊曲線未自動區分線型");
     assert(!$("workspace-variables").querySelector("select"),"變數工作區不應有線型選單");
-    const control=$("plot-label").querySelector(".plot-style-picker select");
+    curveEditor();
+    input("curve-width","4.5");
+    const control=$("curve-style");
     assert(control.options.length===4 && control.options[0].label==="實線","圖例應提供四種線型");
     control.value="dashdot";
     control.dispatchEvent(new app.Event("change"));
@@ -601,6 +607,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const saved=app.saveSheet();
     app.clearResults();
     app.restoreSheet(saved);
+    assert($("plot").querySelector("polyline").getAttribute("stroke-width")==="4.5","粗細未還原");
     assert(styles()[0]==="10 4 2 4" && $("replay-progress").value==="5000","切換 Case 後線型或進度遺失");
     app.loadSystem1();
   });
@@ -610,14 +617,14 @@ document.getElementById("app").addEventListener("load", async event => {
     app.showResults(raw);
     $("tab-plotting").click();
     const tabs=()=>[...$("plot-tabs").querySelectorAll(".plot-tab")];
-    const color=()=>doc.querySelector('[data-variable-row="1"] .workspace-color');
+    const color=curveEditor;
     const firstColor=color().value;
     $("add-plot").click();
     assert(tabs().map(t=>t.textContent).join()==="Plot1,Plot2" && $("plot-empty").hidden===false,"新增應顯示空白圖表");
     chooseAxis("x",2);
     chooseAxis("y",1,3);
-    color().value="#123456";
-    color().dispatchEvent(new app.Event("input"));
+    curveEditor();
+    input("curve-color","#123456");
     input("replay-progress","5000");
     assert([...$("plot-tabs").querySelectorAll(".plot-reading")].map(el=>el.textContent).join("|")==="291 K|291 K|30","各圖讀值應同步更新");
     tabs()[0].click();
