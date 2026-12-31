@@ -17,6 +17,24 @@ test("ClosedLoop export contains the same event blocks as the web run", async ()
   const other = CircuitEngine.createTutorial("Boiler.System1");
   assert(await CircuitEngine.executableModel(other) === CircuitEngine.generate(other), "不應影響其他範例");
 });
+test("preflight distinguishes competing temperatures from conflicting signal outputs",()=>{
+  const data={stopTime:10,components:["a","b"].map(id=>({id,type:"fixedTemperature",value:290})),
+    wires:[{from:{id:"a",port:"p"},to:{id:"b",port:"p"}}]};
+  assert(CircuitEngine.checkModel(data).some(i=>i.level==="warning" && i.title.includes("溫度來源")),"缺少熱傳約束提醒");
+  data.components.forEach(p=>p.type="realConstant");
+  assert(CircuitEngine.checkModel(data).some(i=>i.level==="error" && i.title.includes("多個來源")),"未偵測多重輸出");
+  data.wires=[];
+  assert(!CircuitEngine.checkModel(data).length,"未用的輸出可留空");
+});
+test("preflight aggregates missing ports and reports design assumptions",()=>{
+  const model=CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop");
+  const initial=CircuitEngine.checkModel(model);
+  assert(initial.some(i=>i.level==="info" && i.detail.includes("742")),"缺少機房容量基準");
+  model.wires=[];
+  model.stopTime=0;
+  const errors=CircuitEngine.checkModel(model).filter(i=>i.level==="error");
+  assert(errors.filter(i=>i.port).length>2 && errors.some(i=>i.title.includes("時間")),"應一次列出時間及端口問題");
+});
 test("Guideline 36 preserves closed-loop equipment, request types and settings", () => {
   const data = CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop");
   const code = CircuitEngine.generate(data,true);

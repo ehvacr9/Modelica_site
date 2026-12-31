@@ -3516,10 +3516,75 @@ $("stop-time").addEventListener("change", event => {
   }
   if (model.stopTime !== value) { model.stopTime = value; if (model.tutorial) renderProperties(); invalidate(); }
 });
-$("simulate").addEventListener("click", async () => {
+function locateIssue(issue) {
+  $("check-dialog").close();
+  activateTab("tab-model-view",viewTabs);
+  pending=null;
+  $("wire-hint").textContent="就緒";
+  selectInspectorComponent(issue.id);
+  render();
+  const node=[...$("canvas-world").querySelectorAll(".node")].find(n=>n.dataset.componentId===issue.id);
+  if (!node) return;
+  const label=[...node.querySelectorAll(".port-name")].find(n=>n.dataset.port===issue.port);
+  const target=label?.parentElement || node;
+  const canvas=$("canvas");
+  zoomAt(Math.max(view.scale,1),0,0);
+  const box=target.getBoundingClientRect(), area=canvas.getBoundingClientRect();
+  view.x+=area.left+area.width/2-box.left-box.width/2;
+  view.y+=area.top+area.height/2-box.top-box.height/2;
+  updateView();
+  if (label) target.focus({preventScroll:true});
+}
+
+function showModelCheck(issues) {
+  const levels={error:"需修正",warning:"請確認",info:"設計參考"};
+  const list=$("check-items");
+  list.replaceChildren();
+  const errors=issues.filter(i=>i.level==="error").length;
+  const warnings=issues.filter(i=>i.level==="warning").length;
+  const count=`${model.components.length} 個元件 · ${model.wires.length} 條連線`;
+  $("check-summary").textContent=count+"　"+(errors || warnings ?
+    `${errors} 項需修正 · ${warnings} 項請確認` : "未發現阻擋模擬的問題");
+  for (const [level,text] of Object.entries(levels)) for (const issue of issues) {
+    if (issue.level!==level) continue;
+    const row=document.createElement("div"), content=document.createElement("div");
+    row.className="check-row";
+    const tag=document.createElement("span"),title=document.createElement("strong"),detail=document.createElement("p");
+    tag.className="check-tag "+level; tag.textContent=text;
+    title.textContent=issue.title; detail.textContent=issue.detail;
+    content.append(tag,title,detail); row.append(content);
+    if (issue.id) {
+      const button=document.createElement("button");
+      button.className="button subtle";
+      button.textContent=issue.port ? "定位端口" : "定位元件";
+      button.setAttribute("aria-label",button.textContent+" "+issue.id+" "+issue.title);
+      button.onclick=()=>locateIssue(issue);
+      row.append(button);
+    }
+    list.append(row);
+  }
+  $("check-run").hidden=errors>0;
+  $("check-run").textContent=warnings ? "確認並執行模擬" : "執行模擬";
+  $("check-dialog").showModal();
+  list.scrollTop=0;
+}
+$("check-dialog").addEventListener("keydown",event=>event.stopPropagation());
+$("close-check").onclick=()=>$("check-dialog").close();
+$("check-model").onclick=()=>showModelCheck(CircuitEngine.checkModel(model));
+$("check-run").onclick=()=>{
+  $("check-dialog").close();
+  startSimulation(true);
+};
+$("simulate").addEventListener("click",()=>startSimulation());
+async function startSimulation(confirmed=false) {
   if (simulationController) return;
   if (moduleOperation) { notify("請等待資源包下載或清除完成。", true); return; }
   if (!activateTab("tab-modeling", primaryTabs)) return;
+  const issues=CircuitEngine.checkModel(model);
+  if (issues.some(i=>i.level==="error" || (!confirmed && i.level==="warning"))) {
+    showModelCheck(issues);
+    return;
+  }
   const button = $("simulate"), current = revision;
   const controller = new AbortController();
   simulationController = controller;
@@ -3572,7 +3637,7 @@ $("simulate").addEventListener("click", async () => {
     ($("tab-plotting").getAttribute("aria-selected") === "true" ? $("tab-plotting") : button).focus();
     if ($("modules-dialog").open) await refreshModuleStatus();
   }
-});
+}
 function updateSimulationProgress(text, percent) {
   $("simulation-status").textContent = text;
   const progress = $("simulation-progress");

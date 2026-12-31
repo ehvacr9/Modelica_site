@@ -406,6 +406,19 @@ h3 { font-size: 14px; margin: 9px 0; }
 .canvas-navigation { gap: 5px; }
 .canvas-navigation output { font-size: 12px; min-width: 38px; }
 .canvas-tools { gap: 5px; }
+#check-model { color: #075a86; }
+#check-dialog { width: 600px; background: white; }
+#check-dialog h2 { font-size: 18px; margin-bottom: 6px; }
+#check-summary { margin: 0 0 12px; color: #28536e; }
+#check-items { max-height: 48dvh; overflow: auto; }
+.check-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid #d9e3eb; padding: 10px 3px; }
+.check-row strong { font-weight: 600; }
+.check-row p { margin: 3px 0 0; color: #445869; font-size: 13px; }
+.check-row .button { flex: none; }
+.check-tag { display: inline-block; margin-right: 8px; padding: 1px 6px; font-size: 12px; border-radius: 4px; color: #195e91; background: #eaf4fe; }
+.check-tag.error { color: #a12323; background: #ffeded; }
+.check-tag.warning { color: #8b4c00; background: #fff0d4; }
+#check-dialog .module-actions { justify-content: flex-end; }
 .icon-button { width: 31px; border-color: #c8c8c8; border-radius: 6px; }
 .canvas-container, .code-view, .plotting-panel {
   border: 1px solid #c9c9c9;

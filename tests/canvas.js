@@ -697,6 +697,8 @@ document.getElementById("app").addEventListener("load", async event => {
     }
     for (const load of loaders) {
       load();
+      const issues=engine.checkModel(app.eval("model"));
+      assert(!issues.some(i=>i.level!=="info"),JSON.stringify(issues));
       const code = app.eval("CircuitEngine.generate(model,true)");
       inspect(true);
       const before = inspect(false);
@@ -1846,6 +1848,29 @@ document.getElementById("app").addEventListener("load", async event => {
       view.settingsFit && view.modulesFit && view.exportFits && view.simulationFits && view.canvasControlsFit && view.resultScrollWidth <= view.width &&
       view.plottingVisible),
       `手機版應垂直排列工作區、隱藏桌面分隔線且不產生水平溢出：${JSON.stringify(mobile)}`);
+  });
+
+  test("preflight locates a missing signal and keeps unit warnings advisory",()=>{
+    $("tab-modeling").click();
+    $("tab-model-view").click();
+    app.loadSystem2();
+    const data=app.eval("model");
+    try {
+      const original=data.wires;
+      data.wires=original.filter(w=>!(w.to.id==="fan" && w.to.port==="signal"));
+      $("simulate").click();
+      assert($("check-dialog").open && $("check-run").hidden && !$("simulation-dialog").open,"缺線應先停止模擬");
+      $("check-items").querySelector("button[aria-label^='定位端口 fan']").click();
+      assert(!$("check-dialog").open && doc.activeElement.closest(".node")?.dataset.componentId==="fan","未定位風機端口");
+      data.wires=original;
+      data.components.find(p=>p.id==="fan").value=2;
+      assert(app.eval("CircuitEngine.checkModel(model)").some(i=>i.level==="warning" && i.title.includes("10%")),"未提示額定流率差距");
+      data.components.find(p=>p.id==="fan").value="V";
+      const before=JSON.stringify(data);
+      $("check-model").click();
+      assert($("check-dialog").open && !$("check-run").hidden && $("check-items").textContent.includes("核對參數單位"),$("check-dialog").innerText);
+      assert(JSON.stringify(data)===before,"檢查不應更動模型");
+    } finally { $("check-dialog").close(); app.loadSystem2(); }
   });
 
   let failures = 0;

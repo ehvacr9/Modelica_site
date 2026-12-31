@@ -106,31 +106,33 @@ const CircuitEngine = (() => {
     return groups;
   }
 
-  function resolveMedia(data) {
-    const result = new Map();
-    for (const group of mediumCircuits(data)) {
-      const start = group[0];
-      let chosen;
-      for (const node of group) {
-        if (node.id === undefined) continue;
-        if (chosen && chosen.id !== node.id)
-          throw new Error(`同一流體迴路的介質不一致。${chosen.part.id} 指定 ${chosen.id}，${node.part.id} 指定 ${node.id}。請先將兩端切換為相同介質。`);
-        chosen = node;
-      }
-      const id = chosen?.id ?? data.components.find(part => part?.type === start.field.type)?.id;
-      if (!id) throw new Error(start.part.id + " 需要" + start.field.label + "。");
-      if (group.some(({part})=>types[part.type].fixedMedium) &&
-          (data.components.find(p=>p.id===id)?.mediumClass ?? waterMediumClasses[0]) !== "Buildings.Media.Water")
-        throw new Error("Guideline 36 冰水機房的介質固定為 Buildings.Media.Water。");
-      for (const {part,field} of group) {
-        if (!result.has(part.id)) result.set(part.id, {});
-        result.get(part.id)[field.key] = id;
-      }
+  const system2Types = ["airFan", "heatRecovery", "coolingCoil", "outside", "waterSource", "waterSink", "weatherReader", "weatherBus", "waterMedium"];
+
+  function resolveCircuit(data,group,result) {
+    const start = group[0];
+    let chosen;
+    for (const node of group) {
+      if (node.id === undefined) continue;
+      if (chosen && chosen.id !== node.id)
+        throw new Error(`同一流體迴路的介質不一致。${chosen.part.id} 指定 ${chosen.id}，${node.part.id} 指定 ${node.id}。請先將兩端切換為相同介質。`);
+      chosen = node;
     }
-    return result;
+    const id = chosen?.id ?? data.components.find(part => part?.type === start.field.type)?.id;
+    if (!id) throw new Error(start.part.id + " 需要" + start.field.label + "。");
+    if (group.some(({part})=>types[part.type].fixedMedium) &&
+        (data.components.find(p=>p.id===id)?.mediumClass ?? waterMediumClasses[0]) !== "Buildings.Media.Water")
+      throw new Error("Guideline 36 冰水機房的介質固定為 Buildings.Media.Water。");
+    for (const {part,field} of group) {
+      if (!result.has(part.id)) result.set(part.id, {});
+      result.get(part.id)[field.key] = id;
+    }
   }
 
-  const system2Types = ["airFan", "heatRecovery", "coolingCoil", "outside", "waterSource", "waterSink", "weatherReader", "weatherBus", "waterMedium"];
+  function resolveMedia(data) {
+    const result = new Map();
+    for (const group of mediumCircuits(data)) resolveCircuit(data,group,result);
+    return result;
+  }
   const keywords = new Set("algorithm and annotation block break class connect connector constant constrainedby der discrete each else elseif elsewhen encapsulated end enumeration equation expandable extends external false final flow for function if impure import in initial inner input loop model not operator or outer output package parameter partial protected public pure record redeclare replaceable return stream then true type when while within".split(" "));
   const weatherSignals = ["TDryBul", "TWetBul", "TDewPoi", "TBlaSky", "relHum", "HDirNor", "HGloHor",
     "HDifHor", "HHorIR", "winDir", "winSpe", "ceiHei", "nOpa", "nTot", "lat", "lon", "alt", "pAtm",
@@ -465,7 +467,7 @@ const CircuitEngine = (() => {
     }
     for (const [name] of parameters) resolve(name);
     return {
-      evaluate:value => evaluate(value).number, resolve:name => resolve(name).number,
+      measure:evaluate, evaluate:value => evaluate(value).number, resolve:name => resolve(name).number,
       parameters:parameters.map(([name,value]) => [name,compiled.get(name) ?? value])
     };
   }
@@ -853,15 +855,186 @@ const CircuitEngine = (() => {
     return instances;
   }
 
+  // Use the very same nets for the interactive report and Modelica validation.
+  function connectionState(data) {
+    const parents = new Map(), degree = new Map();
+    function find(key) {
+      if (!parents.has(key)) return key;
+      const root = find(parents.get(key));
+      parents.set(key,root);
+      return root;
+    }
+    for (const wire of data.wires) {
+      if (!wire?.from || !wire?.to) throw new Error("連線包含不存在的元件或端點。");
+      const [a,b] = [wire.from,wire.to].map(e=>find(e.id+"."+e.port));
+      if (a!==b) parents.set(a,b);
+      for (const e of [wire.from,wire.to]) {
+        const key = e.id+"."+e.port;
+        degree.set(key,(degree.get(key)||0)+1);
+      }
+    }
+    return {find,degree};
+  }
+
+  function portChecks(data, {find,degree}) {
+    const sources = new Map(), inputs = [], missing = [], conflicts = [];
+    for (const part of data.components) {
+      const type = types[part.type];
+      for (const port of ports(part)) {
+        const key = part.id+"."+port;
+        const direction = type.signals?.[port] || type.weather?.[port];
+        const entry = {part,port,key,net:find(key),direction};
+        if (direction==="output") {
+          if (!degree.has(key)) continue;
+          if (!sources.has(entry.net)) sources.set(entry.net,[]);
+          sources.get(entry.net).push(entry);
+        } else if (!type.optional?.includes(port)) inputs.push(entry);
+      }
+    }
+    for (const group of sources.values()) if (group.length>1) conflicts.push(group);
+    for (const input of inputs) {
+      if (!degree.has(input.key) || (input.direction==="input" && !sources.has(input.net))) missing.push(input);
+    }
+    return {missing,conflicts};
+  }
+
+  function checkModel(data) {
+    try { return inspectModel(data); }
+    catch (e) { return [{level:"error",title:"模型設定",detail:e.message}]; }
+  }
+
+  function inspectModel(data) {
+    const issues = [];
+    const add = (level,title,detail,part,port) => issues.push({level,title,detail,id:part?.id,port});
+    const error = (title,detail,part,port) => add("error",title,detail,part,port);
+    const warn = (title,detail,part) => add("warning",title,detail,part);
+    const parts = new Map(data.components.map(p=>[p.id,p]));
+    if (!data.components.some(p=>!["medium","waterMedium","stateGraphRoot","towerData"].includes(p.type)))
+      error("尚未建立可模擬的模型","從左側元件庫加入設備或載入範例。");
+    const start = tutorials.get(data.tutorial)?.startTime ?? 0;
+    if (!Number.isFinite(data.stopTime) || data.stopTime<=start || data.stopTime-start>1e6)
+      error("模擬時間無效",`請在模擬設定中將結束時間設為大於 ${start} 且不超過 ${start+1e6} 秒。`);
+    const state = connectionState(data);
+    const {missing,conflicts} = portChecks(data,state);
+    const domains = {water:"水",air:"空氣",heat:"熱傳",weather:"天氣",signal:"控制訊號",boolean:"布林訊號",integer:"整數訊號"};
+    for (const {part,port,key,direction} of missing) {
+      const domain = connectorDomain(part.type,port);
+      const name = connectorName(part.type,port,part) || port;
+      const wired = state.degree.has(key);
+      const target = domain==="weather" ? "天氣資料來源" : direction==="input" ? "相容的訊號輸出" : "相容的端口";
+      error(`${part.id} · ${name} ${wired?"缺少來源":"尚未連接"}`,
+        `${domains[domain]||"此"}端口需接到${target}。${wired?"只連接輸入端無法提供訊號。":""}`,part,port);
+    }
+    for (const group of conflicts) {
+      error("同一線路有多個來源",group.map(e=>e.key).join("、")+"。請保留單一輸出或加入切換元件。",group[0].part,group[0].port);
+    }
+    try {
+      for (const group of mediumCircuits(data)) {
+        try { resolveCircuit(data,group,new Map()); }
+        catch (e) { error("介質設定",e.message,group[0].part); }
+      }
+    } catch (e) { error("介質設定",e.message); }
+
+    let context;
+    try { context=expressionContext(data); }
+    catch (e) {
+      for (const [name,item] of expressionContext(data,true)) {
+        if (item.error) error("參數 · "+name,item.error);
+      }
+    }
+    if (context) {
+      const num = v => context.evaluate(v);
+      const primaryFields = {
+        airFan:["額定空氣流率","kg/s"],heatRecovery:["第一側額定流率","kg/s"],
+        temperatureSensor:["額定空氣流率","kg/s"],coolingCoil:["額定空氣流率","kg/s"],
+        mixingVolume:["房間體積","m^3"],fixedTemperature:["固定溫度","K"],
+        fixedHeatFlow:["熱流率","W"],thermalConductor:["熱導","W/K"],waterSource:["供水溫度","K"]
+      };
+      const temperatureNets=new Map();
+      for (const part of data.components) {
+        if (["fixedTemperature","prescribedTemperature"].includes(part.type)) {
+          const net=state.find(part.id+".p");
+          if (temperatureNets.has(net))
+            warn("同一熱傳節點有多個溫度來源",temperatureNets.get(net)+" 與 "+part.id+" 同時指定溫度，可能造成方程式過度約束。請確認是否需要在兩者之間加入熱阻。",part);
+          else temperatureNets.set(net,part.id);
+        }
+        const fields = [...(editableParameters[part.type]||[])];
+        function real(field,label,unit,min,max) { fields.push({field,label,unit,min,max,type:"real"}); }
+        if (primaryFields[part.type]) real("value",...primaryFields[part.type]);
+        if (part.type==="coolingCoil") {
+          real("waterFlow","額定水流率","kg/s",1e-12,1e12);
+          if (part.useQFlowNominal!==false) {
+            real("coolingCapacity","額定冷卻負荷","W",-1e12,-1e-12);
+            real("waterTemperature","額定進水溫度","K",1e-12,1e4);
+            real("airTemperature","額定進氣溫度","K",1e-12,1e4);
+            real("airHumidity","額定進氣含濕量","1",0,1);
+          }
+        }
+        if (part.type==="heatRecovery") real("effectiveness","熱交換效率","1",0,1);
+        if (part.type==="mixingVolume" && part.mFlow!==undefined)
+          fields.push({field:"mFlow",label:"額定空氣流率",unit:"kg/s",type:"real"});
+        for (const field of fields) {
+          if (field.type!=="real") continue;
+          const value = parameterSetting(part,field);
+          if (value===undefined && field.optional) continue;
+          let actual;
+          try { actual=context.measure(value); }
+          catch (e) { error(part.id+" · "+field.label,e.message,part); continue; }
+          if (actual.number<field.min || actual.number>field.max)
+            error(part.id+" · "+field.label,`請將數值設在 ${field.min} 至 ${field.max} 之間。`,part);
+          if (actual.unit && field.unit) {
+            let expected;
+            try { expected=parseUnit(field.unit).powers; }
+            catch { continue; } // Some display-only units are not expression symbols.
+            if (!sameUnit(actual.unit,expected))
+              warn(part.id+" · "+field.label,`目前代入 ${formatUnit(actual.unit)||"無因次"}，此欄預期 ${field.unit}。請核對參數單位。`,part);
+          }
+        }
+        if (part.type==="g36Plant" && !issues.some(i=>i.id===part.id && i.level==="error")) {
+          const read=key=>num(parameterSetting(part,fields.find(f=>f.field===key)));
+          const flow=read("mChi_flow_nominal"), delta=read("dTChi");
+          const design=flow*delta*4198/1000;
+          if (design>0 && Math.abs(design-742)>0.01)
+            add("info","冰水機房設計基準",`控制器每台採用 ${+design.toFixed(3)} kW，主機性能資料每台為 742 kW。範例可保留此設定，實際選型請核對額定流量與溫差。`,part);
+        }
+      }
+      // Compare unbranched fluid connections only, never across exchanger sides.
+      function flow(end) {
+        const p=parts.get(end.id);
+        if (!p || state.degree.get(end.id+"."+end.port)!==1) return;
+        const domain=connectorDomain(p.type,end.port);
+        if (domain!=="air" && domain!=="water") return;
+        const second=["fluid1","fluid2"].includes(end.port);
+        let v;
+        if (["airFan","temperatureSensor"].includes(p.type)) v=p.value;
+        if (p.type==="mixingVolume") v=p.mFlow;
+        if (p.type==="heatRecovery") v=second ? p.secondAirFlow??p.value : p.value;
+        if (p.type==="coolingCoil") v=second ? p.value : p.waterFlow;
+        if (v!==undefined) return {p,domain,value:num(v)};
+      }
+      if (!issues.some(i=>i.level==="error")) for (const wire of data.wires) {
+        const a=flow(wire.from), b=flow(wire.to);
+        if (!a || !b || a.domain!==b.domain || !(a.value>0 && b.value>0)) continue;
+        if (Math.max(a.value,b.value)>1.1*Math.min(a.value,b.value))
+          warn("相連設備的額定流率相差超過 10%",
+            `${a.p.id} 為 ${+a.value.toPrecision(6)} kg/s，${b.p.id} 為 ${+b.value.toPrecision(6)} kg/s。若設計流量相同，可共用一個參數。`,b.p);
+      }
+    }
+    // Include generator constraints such as branch references, enums and dependencies.
+    try { generate(data,true); }
+    catch (e) {
+      if (!issues.some(i=>i.level==="error")) {
+        const part=data.components.find(p=>e.message.startsWith(p.id+" "));
+        error("模型設定",e.message,part);
+      }
+    }
+    return issues;
+  }
+
   function generate(data, simulation = false) {
     if (!data || !Array.isArray(data.components) || !Array.isArray(data.wires) ||
         data.components.length > 100 || data.wires.length > 300) throw new Error("元件或連線格式無效，或超出數量上限。");
-    const parts = new Map(), connected = new Set(), pairs = new Set(), netParents = new Map();
-    function findNet(key) {
-      if (!netParents.has(key)) netParents.set(key, key);
-      if (netParents.get(key) !== key) netParents.set(key, findNet(netParents.get(key)));
-      return netParents.get(key);
-    }
+    const parts = new Map(), pairs = new Set();
     const spec = tutorials.get(data.tutorial);
     if (data.tutorial !== undefined && !spec) throw new Error("未知的教學範例。");
     const startTime = spec?.startTime ?? 0;
@@ -870,10 +1043,8 @@ const CircuitEngine = (() => {
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     // Build the connector nets before declarations so all aliases of a room's
     // heat port can use the same temperature guess, even on branched wires.
-    for (const wire of data.wires) {
-      if (!wire?.from || !wire?.to) throw new Error("連線包含不存在的元件或端點。");
-      netParents.set(findNet(wire.from.id + "." + wire.from.port), findNet(wire.to.id + "." + wire.to.port));
-    }
+    const state = connectionState(data);
+    const findNet = state.find;
     const roomStarts = new Map();
     for (const volume of volumes) {
       const net = findNet(volume.id + ".p");
@@ -1109,42 +1280,21 @@ const CircuitEngine = (() => {
       }
       const pair = [a, b].sort().join("|");
       if (a === b || pairs.has(pair)) throw new Error("連線不可重複或連接至自身。");
-      pairs.add(pair); aliases.forEach(alias => connected.add(alias));
+      pairs.add(pair);
       lines.push(`  connect(${a}, ${b});`);
     }
-    const netOutputs = new Map(), weatherOutputs = new Map();
-    for (const [id, part] of parts) {
-      for (const [port, direction] of Object.entries(types[part.kind].signals || {})) {
-        const key = `${id}.${port}`;
-        if (direction === "output" && connected.has(key)) {
-          const net = findNet(key);
-          netOutputs.set(net, (netOutputs.get(net) || 0) + 1);
-        }
-      }
-      for (const [port, direction] of Object.entries(types[part.kind].weather || {})) {
-        const key = `${id}.${port}`;
-        if (direction === "output" && connected.has(key)) {
-          const net = findNet(key);
-          weatherOutputs.set(net, (weatherOutputs.get(net) || 0) + 1);
-        }
-      }
-    }
-    if ([...netOutputs.values()].some(count => count > 1))
+    const {missing,conflicts} = portChecks(data,state);
+    for (const [source] of conflicts) {
+      if (connectorDomain(source.part.type,source.port)==="weather")
+        throw new Error("同一個天氣總線不可連接多個天氣資料來源。");
       throw new Error("同一條控制訊號線不可連接多個輸出。");
-    if ([...weatherOutputs.values()].some(count => count > 1))
-      throw new Error("同一個天氣總線不可連接多個天氣資料來源。");
+    }
     if (data.components.length && Number.isFinite(data.stopTime) && data.stopTime > 0) {
       lines.push(`  annotation(experiment(StartTime=${startTime}, StopTime=${data.stopTime}, Interval=${outputInterval(data.stopTime-startTime)}, Tolerance=${spec?.tolerance ?? tolerance}));`);
     }
     lines.push(`end ${name};`);
     if (simulation) {
-      const missing = [];
-      for (const [id, part] of parts) for (const port of part.ports) {
-        const key = `${id}.${port}`, direction = types[part.kind].signals?.[port] || types[part.kind].weather?.[port];
-        if (!types[part.kind].optional?.includes(port) && direction !== "output" && (!connected.has(key) ||
-            (direction === "input" && !(connectorDomain(part.kind, port) === "weather" ? weatherOutputs : netOutputs).has(findNet(key))))) missing.push(key);
-      }
-      if (missing.length) throw new Error("模擬前請連接所有端點：" + missing.join(", "));
+      if (missing.length) throw new Error("模擬前請連接所有端點：" + missing.map(e=>e.key).join(", "));
       if (typeof data.stopTime !== "number" || !Number.isFinite(data.stopTime) || data.stopTime <= startTime || data.stopTime-startTime > 1e6)
         throw new Error("模擬時間必須大於 0 且不超過 1000000 秒。");
     }
@@ -1437,7 +1587,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

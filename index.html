@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-13">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-17">
 </head>
 <body>
   <header class="topbar">
@@ -48,7 +48,7 @@
       <section id="modeling" role="tabpanel" aria-labelledby="tab-modeling">
         <div class="modeling-toolbar">
           <div id="canvas-navigation" class="canvas-navigation" aria-label="畫布視角控制"><button id="zoom-out" class="button subtle" title="縮小畫布" aria-label="縮小畫布">−</button><output id="zoom-level" aria-label="畫布縮放比例">100%</output><button id="zoom-in" class="button subtle" title="放大畫布" aria-label="放大畫布">＋</button><button id="fit-view" class="button subtle">填滿視窗</button><button id="optimize-layout" class="button subtle" title="一鍵優化布局（Ctrl+Shift+A／⌘+Shift+A）" aria-keyshortcuts="Control+Shift+A Meta+Shift+A">⊞ 一鍵優化布局</button></div>
-          <div class="canvas-tools"><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
+          <div class="canvas-tools"><button id="check-model" class="button subtle" aria-haspopup="dialog" aria-controls="check-dialog">✓ 智慧建模檢查</button><button id="delete" class="icon-button" title="刪除選取元件">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
         <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>實線：熱傳、流體、電力、天氣或控制訊號連線；介質關聯開啟時以灰色虛線顯示（非端口連線）</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
@@ -102,6 +102,16 @@
       </div>
     </aside>
   </main>
+  <dialog id="check-dialog" class="modules-dialog" aria-labelledby="check-title" aria-describedby="check-summary">
+    <h2 id="check-title">智慧建模檢查</h2>
+    <p id="check-summary"></p>
+    <div id="check-items"></div>
+    <p class="muted">本機檢查參數、端口、介質與模型設定。初始化、設備出力與控制事件仍需實際模擬確認。</p>
+    <div class="module-actions">
+      <button class="button subtle" id="close-check" autofocus>返回畫布</button>
+      <button class="button primary" id="check-run">執行模擬</button>
+    </div>
+  </dialog>
   <dialog id="component-dialog" class="modules-dialog example-dialog" aria-labelledby="component-heading">
     <h2 id="component-heading"></h2>
     <p id="component-class" class="muted"></p>
@@ -204,7 +214,7 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-12"></script><script src="./engine.js?v=20261231-16"></script>
+  <script src="./studio-parts.js?v=20261231-12"></script><script src="./engine.js?v=20261231-17"></script>
   <script src="./router.js?v=20261230-4"></script>
   <script src="./layout.js?v=20261231-12"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
@@ -212,6 +222,6 @@
   <script src="./tutorials.js?v=20261231-14"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-16"></script>
+  <script src="./app.js?v=20261231-17"></script>
 </body>
 </html>
