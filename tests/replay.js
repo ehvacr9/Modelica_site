@@ -143,6 +143,44 @@ document.getElementById("app").addEventListener("load", async event => {
     }
   });
 
+  test("room feedback follows control ports and hysteresis settings", () => {
+    app.installModel(app.eval('CircuitEngine.createTutorial("SpaceCooling.System3")'));
+    $("tab-plant-view").click();
+    const caption=()=>{frame(0);return $("plant-caption").textContent;};
+    try {
+      const initial=caption();
+      assert(!$("room-option").hidden && initial.includes("23.5 °C → 0 kg/s") &&
+        initial.includes("24.5 °C → 0.498 kg/s"),"原始冰水控制條件不符");
+      const model=app.eval("model");
+      delete model.tutorial;
+      const part=type=>model.components.find(p=>p.type===type);
+      const sensor=part("heatProbe");
+      const signal=model.wires.find(w=>w.from.id===sensor.id);
+      for(const w of model.wires) for(const end of [w.from,w.to]) if(end.id===sensor.id) end.id="customProbe";
+      sensor.id="customProbe";
+      part("cdlHysteresis").uLow=-1.25;
+      part("cdlBooleanToReal").realFalse=0.75;
+      model.parameters.TRooSet="298.15[K]";
+      app.render();
+      const edited=caption();
+      assert(edited.includes("24.5 °C → 0 kg/s") && edited.includes("26.25 °C → 0.75 kg/s"),"未更新自建控制設定 "+edited);
+      model.wires.splice(model.wires.indexOf(signal),1);
+      app.render();caption();
+      assert($("room-option").hidden,"斷開感測器後仍顯示控制");
+      model.wires.push({from:signal.to,to:signal.from});
+      app.render();
+      assert(caption()===edited,"反向接回未恢復控制");
+      const other=model.wires.find(w=>w.to.id===part("subtract").id);
+      other.to.port="pin2";
+      signal.to.port="pin0";
+      app.render();caption();
+      assert($("room-option").hidden,"減法輸入接反仍誤判為原控制");
+    } finally {
+      $("tab-model-view").click();
+      app.loadSystem1();
+    }
+  });
+
   test("tabs hide settings and initial controls are disabled", () => {
     assert($("result-sidebar").hidden && !$("model-settings").hidden, "建模頁不應顯示結果側欄");
     $("tab-plotting").click();

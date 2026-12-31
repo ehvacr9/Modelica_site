@@ -161,8 +161,8 @@ const PumpPreview=(()=>{
     const byType=type=>data.components.find(p=>p.type===type);
     const room=byType("mixingVolume"), wall=byType("thermalConductor");
     const outside=byType("fixedTemperature"), gain=byType("fixedHeatFlow");
-    const read=p=>{
-      try {return CircuitEngine.evaluateParameter(data,p.value);}
+    const read=(p,key="value")=>{
+      try {return CircuitEngine.evaluateParameter(data,p[key]);}
       catch {return NaN;}
     };
     if(byType("coolingCoil")) return coolingNetwork(data,room,wall,gain,byType,read);
@@ -193,16 +193,34 @@ const PumpPreview=(()=>{
     const air=byType("outside"),source=byType("waterSource"),sink=byType("waterSink");
     const weather=byType("weatherReader"),bus=byType("weatherBus"),temp=byType("prescribedTemperature");
     const before=peer(hex,"n","temperatureSensor","p"),after=peer(fan,"p","temperatureSensor","n");
-    const flow=peer(fan,"signal","realConstant","p"),water=peer(source,"n","realConstant","p");
-    const parts=[room,wall,gain,hex,coil,fan,air,source,sink,weather,bus,temp,flow,water];
+    const flow=peer(fan,"signal","realConstant","p");
+    const converter=peer(source,"n","cdlBooleanToReal","pin1");
+    const water=converter || peer(source,"n","realConstant","p");
+    const feedback=[], controlEdges=[];
+    let control;
+    if(converter) {
+      const controller=peer(converter,"pin0","cdlHysteresis","pin1");
+      const diff=peer(controller,"pin0","subtract","pin1");
+      const set=peer(diff,"pin0","realConstant","p");
+      const probe=peer(diff,"pin2","heatProbe","pin1");
+      if(!controller || !diff || !set || !probe || set===flow || peer(probe,"pin0","mixingVolume","p")!==room) return;
+      feedback.push(controller,diff,set,probe);
+      controlEdges.push([room,"p",probe,"pin0"],[probe,"pin1",diff,"pin2"],
+        [set,"p",diff,"pin0"],[diff,"pin1",controller,"pin0"],[controller,"pin1",converter,"pin0"]);
+      // Hysteresis input is setpoint minus room temperature.
+      const target=read(set)-273.15, low=read(controller,"uLow"), high=read(controller,"uHigh");
+      control={controller,probe,target,cold:target-high,hot:target-low,
+        coldFlow:read(converter,"realTrue"),hotFlow:read(converter,"realFalse")};
+    }
+    const parts=[room,wall,gain,hex,coil,fan,air,source,sink,weather,bus,temp,flow,water,...feedback];
     if(parts.some(p=>!p) || flow===water || (before && before===after)) return;
-    const edges=[
+    const edges=[...controlEdges,
       [weather,"p",bus,"p"],[weather,"p",air,"signal"],[bus,"n",temp,"n"],
       [temp,"p",wall,"p"],[wall,"n",room,"p"],[gain,"p",room,"p"],
       [fan,"n",room,"fluid1"],[room,"fluid2",hex,"fluid1"],
       [air,"p",hex,"p"],[air,"n",hex,"fluid2"],
       [source,"p",coil,"p"],[coil,"n",sink,"p"],
-      [flow,"p",fan,"signal"],[water,"p",source,"n"],
+      [flow,"p",fan,"signal"],[water,converter?"pin1":"p",source,"n"],
       [before||hex,"n",coil,"fluid1"],[coil,"fluid2",after||fan,"p"]
     ];
     if(before) edges.push([hex,"n",before,"p"]);
@@ -210,10 +228,40 @@ const PumpPreview=(()=>{
     if(edges.length!==data.wires.length || edges.some(([a,p,b,q])=>peer(a,p,b.type,q)!==b)) return;
     if(data.components.some(p=>!parts.includes(p) && p!==before && p!==after && !["medium","waterMedium"].includes(p.type))) return;
     return {room,wall,gain,outside:weather,temperature:read(weather)-273.15,volume:read(room),
-      conductance:read(wall),power:read(gain),cooling:{hex,coil,fan,before,after,flow:read(flow),water:read(water)}};
+      conductance:read(wall),power:read(gain),cooling:{hex,coil,fan,before,after,flow:read(flow),control,water:converter?undefined:read(water)}};
   }
 
-  function airHandler({hex,coil,fan,before,after,flow,water},fmt) {
+  function roomControl({probe,controller,target},fmt) {
+    // Wall-mounted room sensor between the windows.
+    box(0,2.89,1.64,.82,.18,.8,iron);
+    box(0,2.77,1.64,.74,.09,.72,0xf6f8fc);
+    box(0,2.71,1.75,.56,.05,.28,aqua);
+    for(const x of [-.19,0,.19]) shaft(x,2.7,1.43,1,.04,.054,iron);
+    // Control enclosure and signal conduit to the chilled-water inlet.
+    const violet=0x8055b8;
+    box(4.2,-5.91,.23,1.27,.83,.29,iron);
+    box(4.2,-5.91,1.21,1.16,.73,1.76,steel);
+    box(4.2,-6.29,1.21,1.01,.07,1.6,0xf1f4fa);
+    box(4.2,-6.34,1.61,.8,.06,.5,dark);
+    box(4.2,-6.38,1.61,.66,.04,.36,violet);
+    for(let i=0;i<5;i++) box(4.2,-6.34,.65+i*.085,.68,.05,.035,iron);
+    shaft(1.68,-6.09,.17,0,5.04,.046,violet);
+    shaft(-.84,-6.09,.32,2,.33,.046,violet);
+    box(-.84,-6.09,.54,.32,.33,.34,violet);
+    tags.push(["室溫感測 "+probe.id+" · 設定 "+fmt(target)+" °C",0,2.73,1.99],
+      ["冰水控制 "+controller.id,4.2,-6.27,2.1]);
+  }
+
+  function controlCaption(c) {
+    if(![c.cold,c.hot,c.coldFlow,c.hotFlow].every(Number.isFinite) || c.cold>=c.hot)
+      return "請檢查室溫設定、遲滯上下限及冰水流量";
+    const round=n=>Number(n.toFixed(3));
+    return "冰水流量設定 · 室溫 < "+round(c.cold)+" °C → "+round(c.coldFlow)+
+      " kg/s · > "+round(c.hot)+" °C → "+round(c.hotFlow)+" kg/s · 區間內維持前一狀態";
+  }
+
+  function airHandler({hex,coil,fan,before,after,flow,water,control},fmt) {
+    if(control) roomControl(control,fmt);
     const supply=0x409fd1, exhaust=0xd6a261, y=-4.9;
     box(0,-4.92,-.18,10.46,3.34,.42,iron);
     box(0,-4.92,.035,10.42,3.32,.08,0xcbd6dd);
@@ -258,7 +306,7 @@ const PumpPreview=(()=>{
     }
     shaft(2.37,-5.78,.94,1,.13,.16,iron);
     tags.push(["熱回收 "+hex.id,-3.57,-5.66,.12,true],
-      ["冷卻盤管 "+coil.id+" · "+fmt(water)+" kg/s",-.32,-6.48,.16,true],
+      ["冷卻盤管 "+coil.id+(control?"":" · "+fmt(water)+" kg/s"),-.32,-6.48,.16,true],
       ["送風機 "+fan.id+" · "+fmt(flow)+" kg/s",2.47,-5.8,.12,true]);
   }
 
@@ -557,12 +605,13 @@ const PumpPreview=(()=>{
     const network=roomNetwork(data);
     el("room-option").hidden=!network;
     roomMode=!!network && el("room-mode").checked;
-    el("plant-caption").querySelector("span").textContent=roomMode && network.cooling?"藍色送風 · 橙色回風 · 流量為設定值 · 配置示意":roomMode?"牆窗、家具及熱源外型為示意":"依畫布配置 · 非施工尺寸";
+    const control=roomMode && network.cooling?.control;
+    el("plant-caption").querySelector("span").textContent=control?controlCaption(control):roomMode && network.cooling?"藍色送風 · 橙色回風 · 流量為設定值 · 配置示意":roomMode?"牆窗、家具及熱源外型為示意":"依畫布配置 · 非施工尺寸";
     ready=!!data.components.length;
     canvas.hidden=el("plant-controls").hidden=!ready;
     el("plant-empty").hidden=ready;
     el("plant-caption").hidden=!ready;
-    el("plant-title").textContent=roomMode?(network.cooling?"單區空調 · 熱回收與冷卻":"單區房間 · 熱傳示意"):[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
+    el("plant-title").textContent=control?"單區空調 · 室溫回授控制":roomMode?(network.cooling?"單區空調 · 熱回收與冷卻":"單區房間 · 熱傳示意"):[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
     if(ready) {
       build(data,paths,network);
       redraw();
