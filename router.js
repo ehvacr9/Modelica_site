@@ -16,8 +16,25 @@ const WireRouter = (() => {
   const bank=(side)=>row(side,-36,-24,-12,0,12,24);
   const fiveZone=[...row(2,-24,-12,0,12,24),...row(1,24,12,0,-12,-24),
     ...row(0,-12,12),...row(3,24,12,0,-12,-24),[0,-24]];
+  const dxPins=[[0,0],[2,0],[0,24],[1,0],[3,0]];
+  const topSignal=[[0,0],[2,0],[1,0]];
   const ahuPins={
-    outsidePressure:[[2,-12],[2,12],[0,0]],supplyDpFan:[[0,0],[2,0],[1,0]],returnDpFan:[[0,0],[2,0],[3,0]],
+    // Equipment ports follow the physical circuit first, then the signal leads.
+    coolPID:[[0,0],[3,0],[2,0]],
+    coilValveEq:topSignal,speedPump:topSignal,
+    testProbe:topSignal, inletAir:[[0,0],[3,0],[2,0]],
+    tempBand:topSignal,twoStage:topSignal,dxP:topSignal,
+    testTower:[[0,0],[3,0],[2,0],[1,0],[1,24]],
+    towerVolume:[[2,0],[3,0],[0,-24],[0,12]],
+    dxFan:topSignal, dxRoom:[[0,0],[3,0],[0,-24],[1,0]],
+    dxSingleSpeed:dxPins,dxMultiStage:dxPins,dxVariableSpeed:dxPins,
+    co2Suite:[[0,12],[0,-12],[3,0],[1,0]],
+    primaryPump:[[0,0],[2,0],[1,12],[1,-12]],waterRef:[[2,-12],[2,12]],
+    waterPressure:[[1,0],[3,0],[0,0]],ductPressure:[[3,0],[1,0],[0,0]],
+    branchLoad:[[0,0],[2,0],[3,-12],[3,12],[1,0]],
+    returnDelay3:[[0,0],[2,0],[3,0]],returnDelay4:[[0,0],[2,0],[3,0],[1,0]],
+    curveFan:topSignal,eulerFan:topSignal,efficiencyFan:topSignal,resetDamper:topSignal,
+    outsidePressure:[[2,-12],[2,12],[0,0]],supplyDpFan:topSignal,returnDpFan:[[0,0],[2,0],[3,0]],
     mixingBox:[[0,12],[2,-12],[2,12],[0,-12],[3,0]],
     injection:[[0,12],[0,-12],[2,12],[2,-12],[1,-24],[1,0],[1,24]],
     airSix:[...row(2,24,12,0,-12,-24),[1,0]],

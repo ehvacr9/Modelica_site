@@ -272,6 +272,21 @@ function portPosition(endpoint) {
   return WireRouter.port(item, endpoint.port);
 }
 
+const gradientColors = {
+  mixingVolume: ["#e6e6e6", "#303030"],
+  outside: ["#e6e6e6", "#303030"],
+  waterSink: ["#e6e6e6", "#303030"],
+  waterSource: ["#aad5ff", "#000000"],
+  airFan: ["#aad5ff", "#000000"],
+  pressureFan: ["#aad5ff", "#000000"],
+  waterPump: ["#60caff", "#002d86"],
+  presetPump: ["#60caff", "#002d86"],
+  ...Object.fromEntries(["airBoundary","airSix","dxOutside","testAir","outsidePressure","ahuAir3"].map(t=>[t,["#777f8e","#171f29"]])),
+  ...Object.fromEntries(["speedPump","fixedSpeedPump","primaryPump","curveFan","eulerFan","efficiencyFan",
+    "supplyDpFan","returnDpFan","dxFan","inletAir","inletWater","eirSource","testWater","waterRef","returnWater"]
+    .map(t=>[t,["#65c4ff","#003379"]]))
+};
+
 function symbol(type, rotation = 0) {
   const symbolRotation = (rotation - defaultRotation(type) + 360) % 360;
   const ns = "http://www.w3.org/2000/svg";
@@ -279,17 +294,6 @@ function symbol(type, rotation = 0) {
   svg.setAttribute("viewBox", "0 0 120 72");
   svg.setAttribute("aria-hidden", "true");
   svg.classList.add("symbol");
-  const gradientColors = {
-    mixingVolume: ["#e6e6e6", "#303030"],
-    outside: ["#e6e6e6", "#303030"],
-    waterSink: ["#e6e6e6", "#303030"],
-    waterSource: ["#aad5ff", "#000000"],
-    airFan: ["#aad5ff", "#000000"],
-    pressureFan: ["#aad5ff", "#000000"],
-    waterPump: ["#60caff", "#002d86"],
-    presetPump: ["#60caff", "#002d86"],
-    airBoundary: ["#777f8e", "#171f29"]
-  };
   let gradientId;
   if (gradientColors[type]) {
     gradientId = `symbol-gradient-${++symbolSequence}`;

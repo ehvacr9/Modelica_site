@@ -400,7 +400,10 @@ const StudioParts = (() => {
   add("temperaturePass","水溫設定值傳遞",logic,"Modelica.Blocks.Routing.RealPassThrough","i:u o:y");
   function equipmentCircuit(spec) {
     const components=[];
-    const put=(id,type,x,y,values={},rotation=270)=>components.push({id,type,x:x*192,y:y*156,rotation,...values});
+    const hydronic=spec.key.startsWith("HydronicConfigurations.");
+    const stacked=spec.key==="Movers.StaticReset" || spec.key==="DXSystems.SpaceCooling";
+    const column=hydronic?156:168, row=stacked?120:hydronic?132:144;
+    const put=(id,type,x,y,values={},rotation=270)=>components.push({id,type,x:x*column,y:y*row,rotation,...values});
     const source=(id,x,y,k)=>put(id,"constant",x,y,{k},90);
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
@@ -408,19 +411,19 @@ const StudioParts = (() => {
     if (!["DXSystems","VAVCO2"].includes(family) && spec.key!=="Movers.StaticReset") put("MediumW","waterMedium",0,0,{},0);
     if (["DXSystems","HeatExchangers","VAVCO2"].includes(family) || spec.key==="Movers.StaticReset") put("MediumA","medium",family==="VAVCO2"?7:1,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
     if (family==="VAVCO2") {
-      source("PAtm",0,2,"pAtm");source("yDam",1,4,"damperRatio");
-      put("bouIn","outsidePressure",168/192,444/156);
-      put("mixBox","mixingBox",2,504/156,{l:"leakRatio",mOut_flow_nominal:"ductFlow",mRec_flow_nominal:"ductFlow",mExh_flow_nominal:"ductFlow"});
-      put("roo","co2Suite",7,3,{scaM_flow:"scaM_flow",l:"leakRatio"});
+      put("PAtm","constant",0,2,{k:"pAtm"},180);put("yDam","constant",1,4,{k:"damperRatio"},0);
+      put("bouIn","outsidePressure",1-24/column,3-24/row);
+      put("mixBox","mixingBox",2,3+36/row,{l:"leakRatio",mOut_flow_nominal:"ductFlow",mRec_flow_nominal:"ductFlow",mExh_flow_nominal:"ductFlow"});
+      put("roo","co2Suite",6,3,{scaM_flow:"scaM_flow",l:"leakRatio"});
       for(const [id,x,y,dp,from_dp] of [["res31",3,2,0.546,true],["res33",5,2,0.164,false],["res57",3,4,0.118,true]])
         put(id,"ductReference",x,y,{referenceFlow:"ductFlow",dp_nominal:dp,from_dp},y===4?90:270);
       put("fan32","supplyDpFan",4,2,flow("fanFlow"));
-      put("fan56","returnDpFan",5,4,flow("fanFlow"),180);
+      put("fan56","returnDpFan",5,4,flow("fanFlow"),90);
       put("onSig","onPulse",0,0,{period:"fanPeriod",startTime:"fanStart"},90);
       put("booToRea","cdlBooleanToReal",1,0,{realTrue:"staticSet"});
       put("conSupFan","ductP",2,0);put("switch1","realSelect",3,0);
       source("off",2,1,0);put("ramLim","rateLimiter",4,0);
-      put("dp32","gain",4,1,{k:150},0);put("dp56","gain",6,1,{k:60},0);
+      put("dp32","gain",4,1,{k:150},0);put("dp56","gain",5,1,{k:60},0);
       links=[
         "PAtm.y bouIn.p_in",
         "roo.p_rel conSupFan.u_m",
@@ -452,7 +455,7 @@ const StudioParts = (() => {
       for(const i of [1,2,3]) {
         const y=3*i-2;
         put("fan"+i,["curveFan","eulerFan","efficiencyFan"][i-1],2,y+1);
-        put("conPID"+i,"coolPID",2,y,{k:0.5,Ti:15,reverseActing:true},0);
+        put("conPID"+i,"coolPID",2,y,{k:0.5,Ti:15,reverseActing:true});
         put("gai"+i,"gain",3,y,{k:"pressureGain"},90);
         put("pDucSta"+i,"ductPressure",4,y);
         for (const j of [1,2]) put("dp"+i+j,"airLoss",j*2+1,y+1,{...flow("mDesign"),dp_nominal:"dpSection",from_dp:false});
@@ -611,7 +614,7 @@ const StudioParts = (() => {
         put("sin"+i,"testWater",5,y);
       }
       put("chi","eirMcQuay",3,2,{dp1_nominal:"dpWater",dp2_nominal:"dpWater"});
-      put("TSet","tempRamp",3,4,{duration:3600,startTime:10800,height:8,offset:283.15},180);
+      put("TSet","tempRamp",3,4,{duration:3600,startTime:10800,height:8,offset:283.15},0);
       put("pulse","runPulse",2,0,{period:"cycleTime"},90);
       put("greaterThreshold","mslGreater",3,0,{threshold:0.5},0);
       links=[
@@ -657,11 +660,11 @@ const StudioParts = (() => {
       put("TEnt","waterProbe",5,3,flow("mDesign"));
       put("tow","testTower",6,3,{Q_flow_nominal:"towerLoad"});
       put("weaDat","sfWeather",7,0,{},180);put("weaBus","wetBus",7,1,{},0);
-      source("TSetLea",5,1,"TLeaving");put("conFan","coolPID",6,1,{Td:10},0);
+      source("TSetLea",5,1,"TLeaving");put("conFan","coolPID",6,1,{Td:10});
       put("exp","testWater",2,4,{},90);put("fixHeaFlo","testHeat",1,3,{Q_flow:"waterHeat"},90);
       put("TVol","heatProbe",2,2,{},180);
-      source("TSwi",0,1,"TSwitch");put("onOffCon","tempBand",2,1,{bandwidth:2});
-      source("zer",3,0,0);source("m_flow",3,2,"mDesign");put("swi","realSelect",4,1,{},0);
+      source("TSwi",0,1,"TSwitch");put("onOffCon","tempBand",2,1,{bandwidth:2},180);
+      source("zer",3,0,0);put("m_flow","constant",3,2,{k:"mDesign"},0);put("swi","realSelect",4,1);
       links=[
         "weaDat.weaBus weaBus",
         "onOffCon.y swi.u2",

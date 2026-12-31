@@ -246,38 +246,127 @@ const tutorialIcons = (() => {
     ahuResistance:[control,path("fan","M24 28 H96 V44 H24 Z"),path("metal","M38 20 L60 30 L82 20 V52 L60 42 L38 52 Z")],
     ahuAir2:icons.airBoundary,ahuAir3:icons.airBoundary,ahuWater:icons.fcuWater1
   });
-  const coolingCoil = [...icons.dryCoil,path("water-line","M40 61 H80 M48 64 V70 M60 64 V70 M72 64 V70")];
+  // Buildings 14 equipment. Local axes are centred at (60,36); the outline
+  // rotates with the ports, while instrument scales keep their reading direction.
+  const water = d=>path("pipe",d), air = d=>path("air-line",d);
+  const housing = d=>path("exchanger",d), white = d=>path("white",d);
+  const shine = d=>path("highlight",d), red = d=>path("flow",d);
+  const drop="M60 14 C56 23 44 34 44 44 A16 16 0 0 0 76 44 C76 34 64 23 60 14 Z";
+  const reservoir=[path("fan",disk),face("white",drop),face("pipe","M49 43 Q49 51 56 54")];
+  const source=(isWater)=>[path("fan",disk),white("M81 14 L39 36 L81 58 Z"),
+    path(isWater?"cold-line":"air-line","M56 36 H74 M63 30 L56 36 L63 42")];
+  const resistance=(line)=>[line("M24 36 H96"),housing("M32 0 H88 V72 H32 Z"),
+    shine("M34 5 H86 M34 67 H86"),white("M33 23 L60 32 L87 23 V49 L60 40 L33 49 Z"),
+    line("M32 36 H88"),metal("M30 19 H36 V53 H30 Z M84 19 H90 V53 H84 Z")];
+  const shaft=[wire("M60 0 V14"),metal("M45 3 H75 V16 H45 Z"),shine("M47 6 H73")];
+  const vents=housing("M36 0 H84 V72 H36 Z");
+  const fins=shine("M41 4 V68 M48 4 V68 M56 4 V68 M64 4 V68 M72 4 V68 M79 4 V68");
+  const probe=(line)=>[line("M24 36 H96"),wire("M60 0 V9"),
+    path("probe","M54 48 V15 A6 6 0 0 1 66 15 V48 Q73 51 73 59 A13 13 0 0 1 47 59 Q47 51 54 48 Z"),
+    path("sensor","M57 51 V24 H63 V51 A9 9 0 1 1 57 51 Z"),
+    path("detail","M43 15 H52 M47 21 H52 M43 27 H52 M47 33 H52 M43 39 H52")];
+  const wet=[vents,fins,water("M24 24 H74 V34 H46 V42 H78 V24 H96"),
+    air("M24 48 H96 M87 43 L94 48 L87 53"),
+    ...[46,60,74].map(x=>path("pipe-body",`M${x} 52 q-9 14 0 15 q9 -1 0 -15Z`))];
+  const chiller=[wire("M60 0 V14 M60 58 V72"),
+    metal("M34 10 H86 V30 H34 Z M34 42 H86 V62 H34 Z"),
+    shine("M36 13 H84 M36 45 H84"),red("M24 24 H43 L48 17 L54 24 L60 17 L66 24 L72 17 L77 24 H96"),
+    water("M24 48 H43 L48 55 L54 48 L60 55 L66 48 L72 55 L77 48 H96"),
+    path("detail","M42 30 V42 M78 30 V42"),path("valve","M34 32 L50 40 V32 L34 40 Z"),
+    path("fan","M70 36 A8 8 0 1 0 86 36 A8 8 0 1 0 70 36 Z"),white("M73 39 L78 31 L83 39 Z")];
+  const fan=mark=>[
+    path("fan",disk),
+    white("M55 11 L91 36 L55 61 Z"),shine(mark)];
+  const pump=(variable)=>[path("fan",disk),white("M39 16 L90 36 L39 56 Z"),
+    ...(variable?[path("resistance","M34 62 L86 10 M71 10 H86 V25"),wire("M60 0 V7")]:[])];
+  const tower=[water("M24 36 H42 M60 60 V72"),wire("M84 0 V8 H76 M60 0 V8 M96 36 H81"),
+    metal("M37 12 H83 Q72 32 91 63 H29 Q48 32 37 12 Z"),shine("M44 16 Q48 32 37 55"),
+    housing("M40 8 H80 V16 H40 Z"),white("M44 11 L60 10 L76 14 L60 15 Z"),
+    water("M42 36 V26 H76 M34 57 H86"),path("cold-line","M45 32 V38 M55 32 V38 M65 32 V38 M75 32 V38 M50 44 V50 M60 44 V50 M70 44 V50")];
+  const dx=mark=>[wire("M60 0 V10 M24 12 H36 M60 63 V72"),vents,fins,
+    air("M24 36 H96 M86 31 L94 36 L86 41"),water("M36 21 H75 V29 H46 V43 H75 V51 H36 V21"),
+    path("dark","M42 46 H78 V64 H42 Z"),shine(mark)];
+  const mixer=[metal("M30 0 H90 V64 H30 Z"),white("M31 16 H89 V32 H31 Z M31 40 H89 V56 H31 Z M52 26 H68 V46 H52 Z"),
+    air("M24 24 H96 M24 48 H96 M60 24 V48"),path("resistance","M33 18 L47 30 M33 42 L47 54 M53 41 L67 31"),wire("M60 72 V57")];
+  const deltaP=(line,duct)=>[line("M60 0 V72"),wire("M24 36 H35"),
+    path("probe","M24 36 A36 36 0 1 0 96 36 A36 36 0 1 0 24 36 Z"),
+    face("probe-detail","M38 36 A22 22 0 0 1 82 36 M42 35 H38 M78 35 H82 M60 14 V19 M45 20 L48 24 M75 20 L72 24"),
+    face("sensor","M56 39 L72 23 L63 42 Z"),ink("M46 53 L52 42 L58 53 Z M64 55 V43 H71 Q78 48 71 50 H64"),
+    path("detail",duct?"M67 66 H75 M71 62 V70 M67 5 H75":"M67 6 H75 M71 2 V10 M67 67 H75")];
+  const delay=(four)=>[water("M24 36 H96 M60 72 V"+(four?0:36)),
+    metal("M33 11 Q60 -11 87 11 V61 Q60 72 33 61 Z"),shine("M38 13 V60"),
+    path("pipe-body","M34 31 Q47 23 60 31 T86 31 V60 Q60 70 34 60 Z"),
+    shine("M41 43 H77 M69 36 L77 43 L69 50")];
+  const chartIcon=d=>[...meter,ink(d)];
+  const scheduleIcon=d=>[control,face("table","M34 9 H86 V32 H34 Z"),
+    face("detail","M34 17 H86 M34 24 H86 M47 9 V32 M60 9 V32 M73 9 V32"),ink(d)];
+  const controller=(text)=>[control,face("axis","M30 57 H90 M30 12 V57"),ink(text)];
+  const pi="M43 48 V20 H54 Q68 20 64 30 Q62 36 54 36 H43 M70 20 H84 M77 20 V48 M70 48 H84";
+  const hysteresis="M42 49 H72 V21 H49 V49 M72 21 H85 M53 16 L60 21 L53 26 M66 44 L59 49 L66 54";
+  const pulse="M36 49 V20 H56 V49 H74 V20 H84";
   Object.assign(icons,{
-    tempRamp:[...meter,ink("M37 51 H48 L72 18 H83")],
-    runPulse:[...meter,ink("M37 50 V20 H56 V50 H74 V20 H84")],
-    speedStep:[...meter,ink("M37 20 H59 V50 H84")],
-    coolPID:icons.pid, tempBand:[...meter,ink("M42 49 H72 V21 H49 V49 M72 21 H85")], realSelect:icons.integerSwitch,
-    waterLoss:icons.ahuResistance,airLoss:icons.ahuResistance,testProbe:icons.waterProbe,
-    testWater:icons.fcuWater1,inletWater:icons.fcuWater1,returnWater:icons.fcuWater1,eirSource:icons.fcuWater1,
-    inletAir:icons.airBoundary,testAir:icons.airBoundary,humidityX:[control,ink("M42 51 L78 20 M44 17 A7 7 0 1 0 45 17 M75 41 A7 7 0 1 0 76 41")],
-    coilValveEq:valve,supplySchedule:icons.schedule,ratedWetCoil:coolingCoil,eirMcQuay:icons.electricEIR,
-    fixedSpeedPump:icons.waterPump,speedPump:[...icons.waterPump,ink("M36 60 L84 12 M71 12 H84 V25")],
-    testTower:icons.yorkTower,sfWeather:icons.fcuWeather,wetBus:icons.solarBus,
-    towerVolume:[control,path("fan","M30 28 Q45 18 60 28 T90 28 V65 H30 Z")],testHeat:icons.heatInput,
-    dxWeather:icons.fcuWeather,dxOutside:icons.airBoundary,dxRoom:room,dxFan:motor,dxRecovery:exchanger,
-    twoStage:icons.discreteTrim,dxP:icons.pid,dxEnergy:icons.energyIntegral,
-    dxSingleSpeed:icons.dryCoil,dxMultiStage:[...icons.dryCoil,ink("M36 63 H55 V54 H80")],
-    dxVariableSpeed:[...icons.dryCoil,ink("M36 66 L84 9 M71 9 H84 V22")]
-  });
-  const deltaP=[control,ink("M31 48 L43 21 L55 48 Z M64 51 V20 H77 Q92 30 77 38 H64")];
-  const manifold=[control,path("water-line","M24 36 H96 M42 36 V12 M60 36 V60 M78 36 V12")];
-  Object.assign(icons,{
-    curveFan:motor,eulerFan:[...motor,ink("M30 60 Q55 60 85 13")],efficiencyFan:[...motor,ink("M32 57 H88")],
-    ductReference:icons.ahuResistance,airSix:icons.airBoundary,resetDamper:icons.damper,damperRamp:icons.tempRamp,ductPressure:deltaP,waterPressure:deltaP,
-    co2Suite:[...floor,face("fan","M50 26 H70 V46 H50 Z")],
-    mixingBox:[control,ink("M24 22 H96 M24 50 H96 M37 12 L54 32 M65 40 L82 60 M60 22 V50 M52 43 L68 29")],
-    outsidePressure:icons.airBoundary,supplyDpFan:motor,returnDpFan:motor,ductP:icons.pid,onPulse:icons.runPulse,rateLimiter:icons.tempRamp,
-    waterRef:icons.ahuWater,primaryPump:icons.waterPump,liquidProbe:icons.waterProbe,returnDelay3:manifold,returnDelay4:manifold,
-    injection:[...manifold,metal("M33 24 L57 48 V24 L33 48 Z"),path("fan","M63 23 L87 36 L63 49 Z")],
-    branchLoad:icons.dryCoil,hydMode:icons.schedule,hydLoads:icons.fcuLoad,modeEnabled:icons.greater,pumpReset:icons.pid,
-    modePID:icons.pid,valveMax:[control,ink("M35 50 L58 20 L85 43 M35 24 L58 48 L85 15")],
+    tempRamp:chartIcon("M36 49 H47 L73 19 H85"),runPulse:chartIcon(pulse),
+    speedStep:chartIcon("M36 20 H60 V49 H85"),damperRamp:chartIcon("M36 56 L82 13"),
+    coolPID:controller(pi),tempBand:chartIcon(hysteresis),
+    realSelect:[control,wire("M24 36 H41 M60 72 V55 H41 M60 0 V25 M96 36 H77 L45 53"),
+      path("threshold","M60 26 V43"),path("signal","M38 32 H45 V39 H38 Z M38 51 H45 V58 H38 Z M73 32 H80 V39 H73 Z")],
+    humidityX:controller("M43 48 L76 17 M43 18 A6 6 0 1 0 44 18 M75 36 A6 6 0 1 0 76 36"),
+    supplySchedule:scheduleIcon("M34 44 H48 V57 H73 V44 H86"),
+    waterLoss:resistance(water),airLoss:resistance(air),ductReference:resistance(air),
+    testProbe:probe(air),liquidProbe:probe(water),testWater:reservoir,returnWater:reservoir,
+    waterRef:[water("M80 24 H96 M80 48 H96"),...reservoir],
+    inletWater:source(true),eirSource:source(true),inletAir:source(false),testAir:icons.airBoundary,
+    coilValveEq:[...shaft,wire("M60 16 V36"),water("M24 36 H96"),
+      path("valve","M29 20 L91 52 V20 L29 52 Z"),path("valve-dark","M60 36 L91 52 V20 Z"),
+      path("detail","M40 57 V72 H81 M43 68 Q72 68 79 55")],
+    ratedWetCoil:wet,eirMcQuay:chiller,fixedSpeedPump:pump(false),speedPump:pump(true),
+    testTower:tower,sfWeather:icons.fcuWeather,dxWeather:icons.fcuWeather,
+    wetBus:[path("bus","M24 36 L33 0 H87 L96 36 L87 72 H33 Z"),face("pipe-body",drop),
+      face("bus-dots","M45 10 H46 M59 10 H60 M73 10 H74")],
+    towerVolume:[water("M60 72 V60 M80 36 H96 M24 60 H40"),red("M24 24 H40"),
+      metal("M33 6 Q60 -6 87 6 V62 Q60 74 33 62 Z"),path("pipe-body","M34 32 Q47 24 60 32 T86 32 V61 Q60 72 34 61 Z"),
+      shine("M39 12 V58 M50 48 Q41 40 54 37 M63 53 Q54 45 67 42 M76 48 Q67 40 80 37")],
+    testHeat:[red("M24 36 H38 M44 15 H96 M44 36 H96 M44 57 H96"),
+      path("terminal","M34 0 H42 V72 H34 Z M60 7 L46 15 L60 23 Z M60 28 L46 36 L60 44 Z M60 49 L46 57 L60 65 Z")],
+    dxOutside:[air("M60 36 V72 M60 12 H96 M60 24 H96 M60 36 H96 M60 48 H96 M60 60 H96"),...icons.airBoundary],
+    dxRoom:[air("M24 36 H44 M60 55 V72"),wire("M24 60 H36 M60 0 V11"),
+      metal("M34 9 H96 V63 H34 Z"),white("M40 15 H90 V57 H40 Z"),
+      path("pipe-body","M44 19 H59 V37 H44 Z"),shine("M51 19 V37 M44 28 H59"),
+      red("M47 52 Q40 47 47 42 M56 52 Q49 47 56 42"),path("sensor","M69 44 V22 H73 V44 A5 5 0 1 1 69 44")],
+    dxFan:fan("M38 34 H51 M44 27 V41"),
+    dxRecovery:[vents,fins,air("M24 24 H96 M85 18 L94 24 L85 30 M96 48 H24 M35 42 L26 48 L35 54"),
+      white("M51 16 H69 V56 H51 Z"),red("M60 19 V52 M55 26 L60 19 L65 26 M55 45 L60 52 L65 45")],
+    twoStage:chartIcon("M36 51 H51 V35 H67 V18 H84"),dxP:controller("M53 49 V18 H65 A9 9 0 0 1 65 36 H53"),
+    dxEnergy:[control,ink("M52 19 Q45 14 44 25 L41 46 Q40 54 34 49 M56 24 L61 48 L67 35 L73 48 L78 24"),
+      face("axis","M35 56 H85 M78 52 L85 56 L78 60")],
+    dxSingleSpeed:dx("M47 59 H56 V51 H73"),dxMultiStage:dx("M46 60 H55 V55 H64 V50 H74"),
+    dxVariableSpeed:dx("M46 60 L74 49 M65 49 H74 V56"),
+    curveFan:fan("M36 47 V26 M36 47 H52 M37 42 Q44 42 50 27"),
+    eulerFan:fan("M36 47 V26 M36 47 H52 M37 42 Q43 18 51 40"),
+    efficiencyFan:fan("M36 47 V26 M36 47 H52 M37 34 H51"),
+    airSix:[air("M60 0 V36 M60 12 H96 M60 24 H96 M60 36 H96 M60 48 H96 M60 60 H96"),...icons.airBoundary],
+    resetDamper:[...shaft,metal("M24 22 H96 V50 H24 Z"),white("M25 25 H95 V47 H25 Z"),
+      air("M24 36 H96"),path("resistance","M60 16 V62 M38 26 L82 46"),metal("M52 61 H68 V72 H52 Z M56 36 A4 4 0 1 0 64 36 A4 4 0 1 0 56 36")],
+    ductPressure:deltaP(air,true),waterPressure:deltaP(water,false),
+    co2Suite:[control,air("M24 24 H34 V9 H87 M24 48 H34 V63 H87"),
+      metal("M39 15 H88 V57 H39 Z"),white("M41 17 H86 V55 H41 Z"),
+      path("detail","M55 15 V57 M72 15 V57 M39 36 H88"),
+      path("pipe-body","M42 19 H52 V24 H42 Z M59 19 H69 V24 H59 Z M75 19 H85 V24 H75 Z M42 48 H52 V53 H42 Z M59 48 H69 V53 H59 Z M75 48 H85 V53 H75 Z")],
+    mixingBox:mixer,outsidePressure:[air("M75 24 H96 M75 48 H96"),...icons.airBoundary],
+    supplyDpFan:fan("M35 41 L43 27 L51 41 Z"),returnDpFan:fan("M35 31 L43 45 L51 31 Z"),
+    ductP:controller("M37 47 L47 25 L57 47 Z M64 48 V20 H74 A8 8 0 0 1 74 36 H64"),
+    onPulse:[...meter,face("boolean",pulse)],rateLimiter:[...meter,face("threshold",pulse),ink("M36 52 L53 22 H62 L78 52 H85")],
+    primaryPump:[...pump(false),wire("M48 0 V5 M72 0 V5")],returnDelay3:delay(false),returnDelay4:delay(true),
+    injection:[control,water("M24 24 H96 M24 48 H96 M59 24 V48"),wire("M36 0 V16 M60 0 V17 M84 0 V13"),
+      path("valve","M28 16 L48 32 V16 L28 32 Z"),path("fan","M65 24 A12 12 0 1 0 89 24 A12 12 0 1 0 65 24 Z"),
+      white("M73 16 L85 24 L73 32 Z"),path("cold-line","M49 54 L40 48 L49 42 M82 54 L73 48 L82 42")],
+    branchLoad:[...shaft,wire("M60 16 V24 M48 72 V61 M72 72 V61"),vents,water("M24 36 H46 V20 H55 V53 H65 V20 H74 V36 H96"),
+      air("M41 58 H78 M72 54 L79 58 L72 62")],
+    hydMode:scheduleIcon("M34 57 H46 V43 H74 V57 H86"),hydLoads:scheduleIcon("M34 57 L48 39 L66 56 L86 43 M34 43 L46 57 L72 40 L86 57"),
+    modeEnabled:[request,ink("M43 18 L74 36 L43 54")],pumpReset:[...controller(pi),face("boolean","M36 13 H83 V8")],
+    modePID:[...controller(pi),face("axis","M36 64 H52 V61 H67 V64 H83")],
+    valveMax:[control,face("axis","M34 55 L77 12 M34 20 L84 43"),ink("M34 20 L58 31 L77 12")],
     temperaturePass:[control,ink("M24 36 H96 M63 21 L78 36 L63 51")]
   });
-
   return icons;
 })();

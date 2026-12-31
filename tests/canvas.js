@@ -1578,6 +1578,29 @@ document.getElementById("app").addEventListener("load", async event => {
     }
   });
 
+  test("equipment icons distinguish stages and fan curves, with signals facing the connected equipment", () => {
+    const engine = app.eval("CircuitEngine"), router = app.eval("WireRouter");
+    for (const types of [["dxSingleSpeed","dxMultiStage","dxVariableSpeed"],
+        ["curveFan","eulerFan","efficiencyFan"],["speedPump","fixedSpeedPump"],
+        ["ratedWetCoil","dxRecovery","branchLoad"],["airLoss","waterLoss","coilValveEq"]]) {
+      const paths = types.map(type=>[...app.symbol(type,270).querySelectorAll("g path")]
+        .map(p=>p.getAttribute("class")+p.getAttribute("d")).join(" "));
+      assert(new Set(paths).size===types.length,types.join("、")+" 圖示無法區分");
+    }
+    for (const key of engine.equipmentExamples.keys()) {
+      const data=engine.createTutorial(key);
+      for (const p of data.components) {
+        const pin=i=>router.port(p,"pin"+i);
+        if (p.type==="coolPID") assert(pin(1).dy===1 && pin(2).dx===1,key+" 控制器端口方向錯誤");
+        if (["curveFan","eulerFan","efficiencyFan","speedPump","dxFan","resetDamper","coilValveEq"].includes(p.type))
+          assert(pin(0).dx===-1 && pin(1).dx===1 && pin(2).dy===-1,key+" "+p.id+" 流向或控制端錯誤");
+        if (["dxSingleSpeed","dxMultiStage","dxVariableSpeed"].includes(p.type))
+          assert(pin(3).dy===-1 && pin(4).dy===1,p.id+" 控制與功率端口方向錯誤");
+        if (p.type==="returnDpFan") assert(pin(0).dx===1 && pin(1).dx===-1 && pin(2).dy===-1,"回風機流向錯誤");
+      }
+    }
+  });
+
   test("all component symbols fill the same centered 72 × 72 area through rotation", () => {
     for (const type of Object.keys(app.eval("definitions"))) for (const rotation of [0, 90, 180, 270]) {
       const svg = app.symbol(type, rotation);
