@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-45">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-49">
 </head>
 <body>
   <header class="topbar">
@@ -17,7 +17,11 @@
   </header>
   <main class="layout" id="sheet-workspace">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
-      <h2>元件庫</h2><p class="muted">拖曳元件至畫布，或點擊預覽後新增。</p>
+      <div class="library-heading">
+        <h2>元件庫</h2>
+        <input id="library-search" type="search" placeholder="搜尋元件或範例" aria-label="搜尋元件或範例" autocomplete="off" spellcheck="false">
+        <div id="library-status" role="status"></div>
+      </div>
       <div class="library-tree" aria-label="元件與範例清單">
       <div id="component-library" class="component-library"></div>
       <details id="example-library" class="example-library">
@@ -270,10 +274,11 @@
   <script src="./router.js?v=20261231-48"></script>
   <script src="./layout.js?v=20261231-48"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
-  <script src="./tutorial-icons.js?v=20261231-48"></script>
+  <script src="./tutorial-icons.js?v=20261231-49"></script>
   <script src="./tutorials.js?v=20261231-48"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
-  <script src="./app.js?v=20261231-48"></script>
+  <script src="./component-library.js?v=20261231-49"></script>
+  <script src="./app.js?v=20261231-49"></script>
 </body>
 </html>

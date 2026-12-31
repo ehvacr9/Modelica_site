@@ -244,7 +244,9 @@ OpenModelica 會合併代表同一物理量的別名變數。若各自宣告的�
 ## 工作區
 
 - 開啟網站時畫布為空白模型，可從元件庫新增元件，或從範例載入完整模型。
-- 元件庫以 Windows 檔案總管式樹狀清單呈現，分類及範例預設收合，點選標題可展開。依 HVAC 建模用途分為房間與熱傳、熱源與溫度邊界、空調設備、流體邊界、感測器、控制與訊號、氣象資料及介質，不以函式庫來源區分。元件保留完整 Modelica 類別與官方文件連結；點選可預覽圖示及繁中功能摘要，按「新增至畫布」才加入模型。關閉預覽不會改動模型，也可直接拖曳元件到畫布。元件庫、說明預覽與畫布共用本機 SVG 圖示。選取畫布元件後，可從右側屬性中的「元件說明」開啟相同預覽。
+- 元件庫收錄 211 個元件，依建模用途分成 14 個主分類。風機與風管、泵浦與水路、盤管與熱交換器可分開瀏覽。氣象資料與介質集中在同一類。控制相關元件分為排程與訊號源、運算與邏輯、空調控制器、CDL 與狀態機。
+- 搜尋支援中文名稱、英文縮寫、Modelica 類別路徑及範例名稱。可輸入 `FCU`、`CO2`、`泵浦 變速` 或 `Movers.StaticReset`。清空搜尋或按 Esc 會還原先前展開的分類。拖曳元件至畫布，或點擊預覽圖示、說明及官方文件，再選「新增至畫布」。
+- `component-library.js` 依元件識別碼排列。同一 Modelica 類別可有不同端口或參數設定，保留各自的元件項目。元件庫、預覽、畫布和範例縮圖共用 `tutorial-icons.js` 的 SVG 圖示。
 - 元件庫提供 `FixedTemperature`（室外溫度）、`ThermalConductor`（外牆熱導）、Buildings `MixingVolume`（房間空氣體積及熱容）、`FixedHeatFlow`（室內熱增益）及 `Buildings.Media.Air`（空氣介質 package）。
 - 元件庫也提供 `PrescribedTemperature`（訊號指定溫度）與 Buildings CDL `Constant`（實數常數），可將常數輸出接至指定溫度的輸入。熱接點與實數訊號不可混接，同一訊號網路不可有多個輸出；模擬前輸入須有訊號來源。
 - `MixingVolume`、室外空氣邊界及水側邊界可設定零至三個流體端口；選取同類型的另一端點後，元件上的「＋」可新增並連接下一個端口。縮減端口數之前須移除受影響的連線；舊模型未指定時保留各元件原本的預設數量。空氣與水流體端口不可互接或連至熱端口；`TemperatureTwoPort` 的 `T` 是可選的實數輸出。
@@ -273,7 +275,7 @@ OpenModelica 會合併代表同一物理量的別名變數。若各自宣告的�
 - 空氣和水介質的本機圖示參考官方的灰階分子風格，分別以粒子與水分子辨識；預覽仍提供官方圖示。
 - 畫布參考 OpenModelica 桌面風格顯示熱傳紅方塊、流體藍圓點、實數訊號方向三角形和氣象匯流排端點；球形元件使用本地徑向漸層。元件名稱下方顯示目前產生碼中的參數綁定或數值，會隨編輯更新。
 - 畫布元件圖示統一使用 72 × 72 的繪圖範圍，接點位於元件圖示邊緣，圖示旋轉時保留長寬比例；四端口熱交換器以相反方向呈現兩側流路，室外邊界和房間的接點位於圓形圖示兩側。舊模型匯入後若手動路徑不再符合端點位置，會自動重新繞線並提示，不改變模型連接。
-- 元件均直接產生為 Modelica Standard Library 4.1.0 或 Buildings 14.0.0 的模型類別；畫布與清單使用本機繪製的向量圖，參考原生元件的形狀與配色，方便離線辨識，但不是官方圖示的精確重製。官方圖示可在元件預覽中查看。參考來源：[FixedTemperature](https://build.openmodelica.org/Documentation/Modelica.Thermal.HeatTransfer.Sources.FixedTemperature.html)、[ThermalConductor](https://build.openmodelica.org/Documentation/Modelica.Thermal.HeatTransfer.Components.ThermalConductor.html)、[MixingVolume](https://build.openmodelica.org/Documentation/Buildings.Fluid.MixingVolumes.MixingVolume.html)、[風機](https://build.openmodelica.org/Documentation/Buildings.Fluid.Movers.FlowControlled_m_flow.html)、[冷卻盤管](https://build.openmodelica.org/Documentation/Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU.html)。
+- 元件均直接產生為 Modelica Standard Library 4.1.0 或 Buildings 14.0.0 的模型類別；畫布與清單使用本機繪製的向量圖，參考原生元件的形狀與配色，方便離線辨識，但不是官方圖示的精確重製。元件預覽提供官方文件連結。參考來源：[FixedTemperature](https://build.openmodelica.org/Documentation/Modelica.Thermal.HeatTransfer.Sources.FixedTemperature.html)、[ThermalConductor](https://build.openmodelica.org/Documentation/Modelica.Thermal.HeatTransfer.Components.ThermalConductor.html)、[MixingVolume](https://build.openmodelica.org/Documentation/Buildings.Fluid.MixingVolumes.MixingVolume.html)、[風機](https://build.openmodelica.org/Documentation/Buildings.Fluid.Movers.FlowControlled_m_flow.html)、[冷卻盤管](https://build.openmodelica.org/Documentation/Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU.html)。
 - 畫布元件符號以本地座標中心旋轉；System1 使用室外溫度 → 外牆熱導 → 房間的主線，室內熱增益以分支接入熱網路。實線依端口類型配色：實數訊號 `#00007F`、氣象匯流排 `#FFCC33`、空氣 `#00A86B`、水 `#007FFF`、熱傳 `#BF0000`；氣象匯流排抽出的實數訊號使用實數線色。布林 `#FF00FF` 與整數 `#FF7F00` 已預留線色，目前尚無對應的訊號元件。灰色虛線只表示 Medium package 綁定；無法繞線時使用紅色虛線及警告。
 - `Buildings.Media.Air` 是含水蒸氣的空氣介質模型，具有可設定的預設壓力、溫度及成分；更多模型定義見 [Buildings.Media.Air](https://build.openmodelica.org/Documentation/Buildings.Media.Air.html) 及 [Buildings.Examples.Tutorial.SpaceCooling.System1 的實作說明](https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System1.html)。
 - System1 範例對應 [Buildings.Examples.Tutorial.SpaceCooling.System1](https://build.openmodelica.org/Documentation/Buildings.Examples.Tutorial.SpaceCooling.System1.html)：室外溫度 −10°C（263.15 K）、外牆熱導度 10000/30 W/K、房間體積 180 m³、室內熱增益 1000 W，模擬 10800 秒。房間溫度 `vol.T` 可在模擬結果中檢視；Buildings 函式庫由使用者預先下載，再於模擬時從本機載入。

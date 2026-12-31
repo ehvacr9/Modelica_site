@@ -20,7 +20,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 27 && groups.every(group => !group.open),
+    assert(groups.length === 30 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
     const families = [...examples.querySelectorAll(":scope > details")];
     assert(families.map(group=>group.querySelector("summary small")?.textContent).join(",")===
@@ -89,14 +89,13 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(Object.entries(expected).every(([type, className]) =>
       definitions[type].modelicaClass === className), "元件類別未對應官方 Modelica 類型");
     const categories = {
-      "房間與熱傳":["thermalConductor","mixingVolume"],
-      "熱源與溫度邊界":["fixedTemperature","fixedHeatFlow","prescribedTemperature"],
-      "空調設備":["airFan","heatRecovery","coolingCoil"],
+      "房間與熱傳":["thermalConductor","mixingVolume","fixedTemperature","fixedHeatFlow","prescribedTemperature"],
+      "風機與風管":["airFan"],
+      "盤管與熱交換器":["heatRecovery","coolingCoil"],
       "流體邊界":["outside","waterSource","waterSink"],
-      "感測器":["temperatureSensor"],
-      "控制與訊號":["realConstant"],
-      "氣象資料":["weatherReader","weatherBus"],
-      "介質":["medium","waterMedium"]
+      "感測器與計量":["temperatureSensor"],
+      "排程與訊號源":["realConstant"],
+      "氣象與介質":["weatherReader","weatherBus","medium","waterMedium"]
     };
     const buttons = [...$("component-library").querySelectorAll(".library-item")];
     assert(buttons.length === Object.keys(definitions).length &&
@@ -104,6 +103,34 @@ document.getElementById("app").addEventListener("load", async event => {
         const group = doc.querySelector(`[data-category="${category}"]`);
         return group && types.every(type => [...group.querySelectorAll(".library-item")].some(button=>button.title===expected[type]));
       }), "元件應依 HVAC 使用情境分類且保留原始 Modelica 類別");
+  });
+
+  test("component catalog is exhaustive, searchable and restores expanded folders", () => {
+    const buttons = [...doc.querySelectorAll(".library-item")], input=$("library-search");
+    const types = buttons.map(b=>b.dataset.type);
+    const defs = app.eval("definitions");
+    assert(new Set(types).size===Object.keys(defs).length && types.length===Object.keys(defs).length &&
+      buttons.every(b=>b.title===defs[b.dataset.type].modelicaClass && b.draggable),"缺少元件或重複分類");
+    const folder = doc.querySelector('[data-category="泵浦與水路"]');
+    const search=q=>{
+      input.value=q;
+      input.dispatchEvent(new app.Event("input",{bubbles:true}));
+      return buttons.filter(b=>!b.hidden).map(b=>b.dataset.type);
+    };
+    const original=app.eval("JSON.stringify(model)");
+    folder.open=true;
+    try {
+      assert(search("泵浦").includes("speedPump") && !search("泵浦").includes("linearValve"),"分類名稱造成誤判");
+      assert(search("泵浦 變速").join()==="speedPump","不應把同組的定速泵浦列為變速泵浦");
+      assert(search("CHILLER McQuay").includes("eirMcQuay") && search("CO2").includes("co2Suite"),"中英文與下標搜尋失敗");
+      assert(search("Buildings.Fluid.Movers.FlowControlled_m_flow").includes("airFan"),"類別路徑查找失敗");
+      search("Movers.StaticReset");
+      assert($("example-library").open && doc.querySelectorAll(".example-item:not([hidden])").length===1,"找不到範例");
+      assert(!search("xyz987nothing").length && $("library-status").textContent.includes("找不到"),"空結果提示失敗");
+      input.dispatchEvent(new app.KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+      assert(!input.value && folder.open && !$("example-library").open && buttons.every(b=>!b.hidden),"搜尋前展開狀態未還原");
+      assert(app.eval("JSON.stringify(model)")===original,"搜尋不應改動模型");
+    } finally { search(""); folder.open=false; }
   });
 
   test("component symbols use distinct native-inspired colors while retaining local graphics", () => {

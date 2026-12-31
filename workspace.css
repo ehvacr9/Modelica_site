@@ -149,7 +149,7 @@
 .symbol .icon-shadow { fill: #929da9; }
 .symbol .icon-highlight { fill: none; stroke: #fff; stroke-width: 1.7; }
 .symbol .icon-resistance { fill: none; stroke: #394452; stroke-width: 3; }
-.symbol .icon-water-line { fill: none; stroke: #007fff; stroke-width: 8; stroke-linecap: butt; }
+.symbol .icon-water-line { fill: none; stroke: #0080ff; stroke-width: 8; stroke-linecap: butt; }
 .symbol .icon-pump-hub { fill: #0064c7; stroke: none; }
 .symbol .icon-radiator { fill: #953b31; stroke: #62251b; stroke-width: 1.5; }
 .symbol .icon-fin { fill: #ef7853; stroke: #913228; stroke-width: 1.5; }
@@ -172,10 +172,10 @@
 .symbol .icon-fan { fill: #0064c7; stroke: #222; stroke-width: 1.5; }
 .symbol .icon-white { fill: #fff; stroke: none; }
 .symbol .icon-blue { fill: #0000d0; stroke: none; }
-.symbol .icon-sensor { fill: #bf0000; stroke: #333; stroke-width: 1.5; }
+.symbol .icon-sensor { fill: #bf0000; stroke: #9f0000; stroke-width: 1.5; }
 .symbol .icon-exchanger { fill: #5f5f5f; stroke: #333; stroke-width: 1; }
 .symbol .icon-cold-line { fill: none; stroke: #0056e0; stroke-width: 3; }
-.symbol .icon-air-line { fill: none; stroke: #00a046; stroke-width: 3; }
+.symbol .icon-air-line { fill: none; stroke: #00a86b; stroke-width: 3; }
 .symbol .icon-weather { fill: #7c8eff; stroke: #5366bc; stroke-width: 1; }
 .symbol .icon-sun { fill: #ffdf36; stroke: none; }
 .symbol .icon-cloud { fill: #eee; stroke: #aaa; stroke-width: 1; }
@@ -386,7 +386,10 @@ body {
 h2 { font-size: 16px; margin-top: 5px; }
 h3 { font-size: 14px; margin: 9px 0; }
 .muted { font-size: 12px; line-height: 1.45; margin-top: 5px; }
-.library-tree { margin-top: 12px; padding: 5px 3px; border: 1px solid #c8c8c8; background: #fff; font-size: 12px; }
+.library-heading { position: sticky; top: -1px; z-index: 2; background: #f7f7f7; padding: 0 0 7px; }
+#library-search { width: 100%; min-width: 0; margin: 8px 0 5px; padding: 7px 9px; font: inherit; font-size: 13px; border: 1px solid #b8c5d3; border-radius: 5px; }
+#library-status { color: #53687e; font-size: 12px; }
+.library-tree { margin-top: 0; padding: 5px 3px; border: 1px solid #c8c8c8; background: #fff; font-size: 12px; }
 .library-group, .example-library, .example-library details { min-width: 0; margin: 0; padding: 0; border: 0; }
 .library-group .library-group, .example-library details { margin-left: 12px; }
 .library-tree .example-item span { min-width: 0; overflow-wrap: anywhere; }
@@ -434,10 +437,14 @@ h3 { font-size: 14px; margin: 9px 0; }
   white-space: normal;
 }
 .library-tree .library-item > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.library-tree .library-item .component-icon { width: 20px; height: 20px; border-radius: 0; background: transparent; }
-.library-tree .library-item .symbol { width: 20px; height: 20px; stroke: #344357; }
-.library-tree .library-item strong { display: inline; font-size: 12px; font-weight: 400; }
-.library-tree .library-item small { display: inline; margin: 0 0 0 4px; color: #666; font-size: 11px; }
+.library-section h3 { margin: 6px 4px 2px 16px; padding: 4px 6px; font-size: 12px; line-height: 1.4; font-weight: 600; color: #365675; background: #eff4f9; }
+.library-tree summary[data-count]::after { content: attr(data-count); margin-left: auto; padding-left: 4px; color: #63758b; font-size: 11px; font-variant-numeric: tabular-nums; }
+.library-tree .library-group > summary, .library-tree .example-library > summary { display: flex; align-items: center; padding-right: 8px; font-size: 13px; }
+.library-tree .library-item { gap: 9px; padding-block: 6px; }
+.library-tree .library-item .component-icon { flex: 0 0 30px; height: 30px; border-radius: 0; background: transparent; }
+.library-tree .library-item .symbol { width: 30px; height: 30px; stroke: #344357; }
+.library-tree .library-item strong { display: block; font-size: 13px; line-height: 1.4; font-weight: 400; }
+.library-tree .library-item small { display: block; line-height: 1.35; margin-top: 2px; color: #586778; font-size: 11px; }
 .library-tree .example-item::before { content: ""; flex: 0 0 14px; height: 16px; border: 1px solid #8da3b4; background: linear-gradient(#fff 25%, #dceaf5 26%, #dceaf5 35%, #fff 36%); }
 .component-icon {
   width: 28px;

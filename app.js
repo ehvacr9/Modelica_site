@@ -277,12 +277,9 @@ const gradientColors = {
   outside: ["#e6e6e6", "#303030"],
   waterSink: ["#e6e6e6", "#303030"],
   waterSource: ["#aad5ff", "#000000"],
-  airFan: ["#aad5ff", "#000000"],
-  pressureFan: ["#aad5ff", "#000000"],
-  waterPump: ["#60caff", "#002d86"],
-  presetPump: ["#60caff", "#002d86"],
-  ...Object.fromEntries(["airBoundary","airSix","dxOutside","testAir","outsidePressure","ahuAir3"].map(t=>[t,["#777f8e","#171f29"]])),
-  ...Object.fromEntries(["speedPump","fixedSpeedPump","primaryPump","curveFan","eulerFan","efficiencyFan",
+  ...Object.fromEntries(["airBoundary","airSix","dxOutside","testAir","outsidePressure","ahuAir2","ahuAir3","airSink"].map(t=>[t,["#777f8e","#171f29"]])),
+  ...Object.fromEntries(["airFan","plantFan","pressureFan","waterPump","presetPump","pressurePump",
+      "condenserPump","fcuWater1","fcuWater3","ahuWater","outdoorFlow","returnFlow","speedPump","fixedSpeedPump","primaryPump","curveFan","eulerFan","efficiencyFan",
     "supplyDpFan","returnDpFan","dxFan","inletAir","inletWater","eirSource","testWater","waterRef","returnWater"]
     .map(t=>[t,["#65c4ff","#003379"]]))
 };
@@ -314,133 +311,14 @@ function symbol(type, rotation = 0) {
   }
   const group = document.createElementNS(ns, "g");
   group.setAttribute("transform", `translate(60 36) rotate(${symbolRotation}) translate(-60 -36)`);
-  // Shared 72 × 72 drawing area centered on the routing origin (60, 36).
-  const square = "M 24 0 H 96 V 72 H 24 Z";
-  const roundedSquare = "M 28 0 H 92 Q 96 0 96 4 V 68 Q 96 72 92 72 H 28 Q 24 72 24 68 V 4 Q 24 0 28 0 Z";
-  const hysteresis = [
-    {d: roundedSquare, className:"icon-control"},
-    {d:"M 35 9 V 60 H 87 M 32 14 L 35 9 L 38 14 M 82 57 L 87 60 L 82 63", className:"icon-axis"},
-    {d:"M 48 18 V 60 M 74 18 V 60", className:"icon-threshold"},
-    {d:"M 35 50 H 74 V 18 H 86 M 74 18 H 48 V 50", className:"icon-feedback"},
-    {d:"M 43 32 L 48 41 L 53 32 Z M 69 36 L 74 27 L 79 36 Z", className:"icon-signal"},
-    {d:"M 35 50 H 74 M 48 18 H 86", className:"icon-switch"}
-  ];
-  const booleanToReal = [
-    {d: roundedSquare, className:"icon-control"},
-    // B → R and the low/high levels are symbols, not hard-coded output values.
-    {d:"M 36 35 V 13 H 42 C 51 13 51 24 42 24 H 36 M 42 24 C 52 24 52 35 42 35 H 36",className:"icon-boolean"},
-    {d:"M 72 35 V 13 H 78 C 88 13 88 25 78 25 H 72 M 77 25 L 85 35 M 54 24 H 65 M 60 19 L 65 24 L 60 29",className:"icon-feedback"},
-    {d:"M 36 58 H 60 V 46 H 84", className:"icon-feedback"},
-    {d:"M 36 58 H 60",className:"icon-switch"}
-  ];
-  const shapes = {
-    heatProbe: [
-      {d:"M 24 36 H 58",className:"icon-flow"},
-      {d:"M 62 36 H 96",className:"icon-control-line"},
-      {d:"M 54 51 V 6 A 6 6 0 0 1 66 6 V 51 C 76 58 71 72 60 72 S 44 58 54 51 Z",className:"icon-probe"},
-      {d:"M 56 52 V 20 H 64 V 52 A 9 9 0 1 1 56 52 Z",className:"icon-terminal"},
-      {d:"M 41 12 H 50 M 45 20 H 50 M 41 28 H 50",className:"icon-probe-detail"},
-      {d:"M 72 13 V 29 M 82 13 L 72 22 L 82 29",className:"icon-probe-detail",pivot:"77 21"}
-    ],
-    subtract: [
-      {d:roundedSquare,className:"icon-control"},
-      // u1 enters on the left, u2 at the bottom, y exits on the right.
-      {d:"M 24 36 H 41 M 60 55 V 72 M 79 36 H 96",className:"icon-control-line"},
-      {d:"M 41 36 A 19 19 0 1 0 79 36 A 19 19 0 1 0 41 36 Z",className:"icon-sum-ring"},
-      {d:"M 51 36 H 69",className:"icon-minus"}
-    ],
-    cdlHysteresis: hysteresis, mslHysteresis: hysteresis,
-    cdlBooleanToReal: booleanToReal, mslBooleanToReal: booleanToReal,
-    fixedTemperature: [
-      {d: square, className: "icon-temperature"},
-      {d: "M 42 46 V 59 M 42 52 L 51 46 M 42 52 L 51 59", className: "icon-detail"},
-      {d: "M 24 36 H 80 M 76 29 L 85 36 L 76 43 M 85 36 H 96", className: "icon-flow"}
-    ],
-    thermalConductor: [
-      {d: square, className: "icon-conductor"},
-      {d: "M 24 0 V 72 M 96 0 V 72", className: "icon-detail"}
-    ],
-    mixingVolume: [
-      {d: "M 24 36 C 24 12 39 0 60 0 C 78 0 93 9 96 18 V 54 C 93 63 78 72 60 72 C 39 72 24 60 24 36 Z", className: "icon-dark"},
-      {d: "M 30 40.5 C 39 31.5 49.5 49.5 60 40.5 S 81 31.5 90 40.5", className: "icon-light-line"}
-    ],
-    fixedHeatFlow: [
-      {d: "M 24 18 H 72 M 24 54 H 72", className: "icon-flow"},
-      {d: "M 64 10 L 78 18 L 64 26 Z M 64 46 L 78 54 L 64 62 Z M 82 0 H 96 V 72 H 82 Z", className: "icon-terminal"}
-    ],
-    prescribedTemperature: [
-      {d: square, className: "icon-temperature"},
-      {d: "M 44 24 V 48 M 44 36 L 56 24 M 44 36 L 56 48", className: "icon-detail"}
-    ],
-    realConstant: [
-      {d: square, className: "icon-control"},
-      {d: "M 38 48 V 20 M 38 48 H 82 M 44 30 H 76", className: "icon-control-line"}
-    ],
-    temperatureSensor: [
-      {d: "M 24 36 H 96", className: "icon-pipe"},
-      {d: "M 54 0 H 66 V 54 A 10 10 0 1 1 54 54 Z", className: "icon-sensor"},
-      {d: "M 44 12 H 51 M 44 20 H 51 M 44 28 H 51", className: "icon-detail"}
-    ],
-    airFan: [
-      {d:"M 24 29 H 96 V 43 H 24 Z",className:"icon-pipe-body"},
-      {d:"M 24 36 A 36 36 0 1 0 96 36 A 36 36 0 1 0 24 36 Z",className:"icon-fan"},
-      {d:"M 50 19 L 76 36 L 50 53 Z",className:"icon-white"}
-    ],
-    heatRecovery: [
-      {d:square,className:"icon-exchanger"},
-      {d:"M 24 24 H 96 M 24 48 H 96",className:"icon-light-line"},
-      {d:"M 45 20 L 51 24 L 45 28 M 75 44 L 69 48 L 75 52",className:"icon-light-line"}
-    ],
-    coolingCoil: [
-      {d:square,className:"icon-exchanger"},
-      {d:"M 24 24 H 96",className:"icon-cold-line"},
-      {d:"M 24 48 H 96",className:"icon-air-line"},
-      {d:"M 38 6 V 66 M 60 6 V 66 M 82 6 V 66",className:"icon-light-line"},
-      {d:"M 45 20 L 51 24 L 45 28",className:"icon-cold-line"},
-      {d:"M 75 44 L 69 48 L 75 52",className:"icon-air-line"}
-    ],
-    outside: [
-      {d:"M 96 36 C 96 12 81 0 60 0 C 42 0 27 9 24 18 V 54 C 27 63 42 72 60 72 C 81 72 96 60 96 36 Z",className:"icon-dark"},
-      {d:"M 30 36 C 40.5 24 51 48 61.5 36 S 81 24 90 36",className:"icon-light-line"}
-    ],
-    waterSource: [
-      {d:"M 24 36 A 36 36 0 1 0 96 36 A 36 36 0 1 0 24 36 Z",className:"icon-control"},
-      {d:"M 43 20 L 77 36 L 43 52 Z",className:"icon-white"}
-    ],
-    waterSink: [
-      {d:"M 24 36 A 36 36 0 1 0 96 36 A 36 36 0 1 0 24 36 Z",className:"icon-dark"},
-      {d:"M 48 24 V 48 M 48 30 H 64 Q 70 30 70 36 Q 70 42 64 42 H 48",className:"icon-light-line"}
-    ],
-    weatherReader: [
-      {d:square,className:"icon-weather"},
-      {d:"M 35 23 A 10 10 0 1 0 55 23 A 10 10 0 1 0 35 23 Z",className:"icon-sun"},
-      {d:"M 36 48 Q 27 47 30 38 Q 32 31 42 33 Q 48 22 60 28 Q 68 25 74 33 Q 87 32 88 41 Q 88 48 79 48 Z",className:"icon-cloud"}
-    ],
-    weatherBus: [
-      {d:"M 24 36 L 33 0 H 87 L 96 36 L 87 72 H 33 Z",className:"icon-bus"},
-      {d:"M 39 23 H 41 M 59 23 H 61 M 79 23 H 81 M 49 49 H 51 M 69 49 H 71",className:"icon-bus-dots"}
-    ],
-    medium: [
-      {d: roundedSquare, className: "icon-medium-background"},
-      {d: "M 36 20 A 5 5 0 1 0 46 20 A 5 5 0 1 0 36 20 Z M 56 15 A 5 5 0 1 0 66 15 A 5 5 0 1 0 56 15 Z M 76 25 A 5 5 0 1 0 86 25 A 5 5 0 1 0 76 25 Z M 53 34 A 5 5 0 1 0 63 34 A 5 5 0 1 0 53 34 Z M 34 48 A 5 5 0 1 0 44 48 A 5 5 0 1 0 34 48 Z M 55 54 A 5 5 0 1 0 65 54 A 5 5 0 1 0 55 54 Z M 75 49 A 5 5 0 1 0 85 49 A 5 5 0 1 0 75 49 Z", className: "icon-medium-atom"}
-    ],
-    waterMedium: [
-      {d: roundedSquare, className: "icon-medium-background"},
-      {d: "M 55 36 L 75 20 M 55 36 L 75 52", className: "icon-medium-bond"},
-      {d: "M 35 36 A 16 16 0 1 0 67 36 A 16 16 0 1 0 35 36 Z", className: "icon-medium-dark-atom"},
-      {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
-    ]
-  };
-  // Instrument faces stay readable when the medium or signal reverses.
-  const chart = [hysteresis, booleanToReal].includes(shapes[type]);
-  for (const {d, className, upright, pivot} of shapes[type] || tutorialIcons[type]) {
+  for (const {d, className, upright, pivot} of tutorialIcons[type]) {
     const path = document.createElementNS(ns, "path");
     path.setAttribute("d", d);
     path.setAttribute("class", className);
     const reversedProbe = type === "heatProbe" && symbolRotation === 180 &&
       className !== "icon-flow" && className !== "icon-control-line";
     const instrument = type === "waterSink" && className === "icon-light-line";
-    if ((chart || reversedProbe || instrument || upright || pivot) && symbolRotation) {
+    if ((reversedProbe || instrument || upright || pivot) && symbolRotation) {
       const center = reversedProbe ? "60 36" : pivot || "60 36";
       path.setAttribute("transform", `rotate(${-symbolRotation} ${center})`);
     }
@@ -3542,17 +3420,6 @@ for (const [id, className, invert] of [
   update();
 }
 
-const libraryGroups = new Map();
-for (const category of ["房間與熱傳", "熱源與溫度邊界", "空調設備", "電力與儲能", "流體邊界", "感測器", "控制與訊號", "氣象資料", "介質", "CDL 控制器", "狀態機"]) {
-  const group = document.createElement("details"), summary = document.createElement("summary");
-  group.className = "library-group";
-  group.dataset.category = category;
-  summary.textContent = category;
-  group.append(summary);
-  $("component-library").append(group);
-  libraryGroups.set(category, group);
-}
-
 function componentThumbnail(type) {
   const icon = symbol(type, defaultRotation(type));
   // Crop the canvas margins so the symbol fills a square library slot.
@@ -3572,18 +3439,21 @@ function showComponentPreview(type) {
   $("component-dialog").showModal();
 }
 
-for (const [type, def] of Object.entries(definitions)) {
+buildComponentLibrary(definitions, (type, def) => {
   const button = document.createElement("button");
   button.className = "library-item"; button.draggable = true; button.title = def.modelicaClass;
   const icon = document.createElement("span"); icon.className = "component-icon"; icon.append(componentThumbnail(type));
   const text = document.createElement("span"), name = document.createElement("strong");
   const className = document.createElement("small");
-  name.textContent = def.name; className.textContent = def.modelicaClass.split(".").at(-1);
+  name.textContent = def.name;
+  const origin = def.modelicaClass.startsWith("Modelica.") ? "MSL" :
+    def.modelicaClass.includes(".CDL.") ? "CDL" : "";
+  className.textContent = (origin ? origin+" · " : "")+def.modelicaClass.split(".").at(-1);
   text.append(name, className); button.append(icon, text);
   button.addEventListener("dragstart", event => event.dataTransfer.setData("text/plain", type));
   button.addEventListener("click", () => showComponentPreview(type));
-  libraryGroups.get(def.category).append(button);
-}
+  return button;
+});
 $("close-component").addEventListener("click", () => $("component-dialog").close());
 $("component-dialog").addEventListener("keydown", event => event.stopPropagation());
 $("add-preview-component").addEventListener("click", () => {
@@ -4226,6 +4096,7 @@ function applyParameters() {
   }
 }
 TutorialView.init();
+initLibrarySearch();
 $("sample").addEventListener("click", () => {
   $("example-thumbnail").replaceChildren(TutorialView.draw("SpaceCooling.System1"));
   $("example-dialog").showModal();

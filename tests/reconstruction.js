@@ -83,7 +83,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const definition = app.eval("definitions")[type];
     const group = doc.querySelector(`[data-category="${definition.category}"]`);
     if (!group.open) group.querySelector("summary").click();
-    const button = [...group.querySelectorAll(".library-item")].find(item => item.title === definition.modelicaClass);
+    const button = group.querySelector('.library-item[data-type="'+type+'"]');
     assert(button, `元件庫缺少 ${type}`);
     button.click();
     assert($("component-dialog").open, `${type} 的預覽未開啟`);
