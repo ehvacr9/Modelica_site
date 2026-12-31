@@ -857,3 +857,14 @@ h3 { font-size: 14px; margin: 9px 0; }
 @media (min-width: 900px) {
   .layout:has(#result-sidebar:not([hidden])) { --inspector-width:clamp(390px,30vw,480px); }
 }
+
+.workspace-table th { height:32px; z-index:3; }
+.workspace-time td { position:sticky; top:32px; z-index:2; background:#f5faff; box-shadow:0 1px #d7e3ef; }
+.workspace-group button { display:flex; width:100%; align-items:center; gap:7px; padding:7px; text-align:left; border:0; background:#f6f8fa; color:#163b5a; font:inherit; font-weight:600; cursor:pointer; overflow-wrap:anywhere; }
+.workspace-group button:hover { background:#eaf4ff; }
+.workspace-group button::before { content:"▸"; color:#52728e; }
+.workspace-group button[aria-expanded=true]::before { content:"▾"; }
+.workspace-group button span { color:#637789; font-weight:400; }
+.workspace-group button span:last-child { margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.workspace-group button span.active { color:#0067b7; font-weight:600; }
+.workspace-table tr[data-group] .workspace-name { padding-left:12px; }

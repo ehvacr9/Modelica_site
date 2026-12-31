@@ -126,6 +126,7 @@ function invalidate(field=null) {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  variableGroups.clear();
   workspaceValues = [];
   updateAutoSpeedLabel();
   restorePlots();
@@ -2922,6 +2923,7 @@ function selectAxis(x) {
   if (x) {
     const wrap=$("workspace-table-wrap");
     const row=wrap.querySelector(".workspace-check:checked")?.closest("tr");
+    if (row?.hidden) expandGroup(variableGroups.get(row.dataset.group),true);
     if (row) wrap.scrollTop+=row.getBoundingClientRect().top-wrap.getBoundingClientRect().top-wrap.clientHeight/2;
   }
 }
@@ -3141,6 +3143,11 @@ function syncVariableSelection() {
     check.checked=selected;
   });
   const all = $("select-all-variables");
+  for (const group of variableGroups.values()) {
+    const selected=group.rows.filter(row=>editingX ? Number(row.dataset.variableRow)===currentPlot.x : currentPlot.y.has(Number(row.dataset.variableRow))).length;
+    group.count.textContent=selected ? selected+" / "+group.rows.length : String(group.rows.length);
+    group.count.classList.toggle("active",selected>0);
+  }
   const count = simulationResult.names.length, checked = currentPlot.y.size;
   all.hidden=editingX;
   all.disabled = editingX || count === 0;
@@ -3149,7 +3156,7 @@ function syncVariableSelection() {
 }
 
 $("select-all-variables").addEventListener("change", event => {
-  for (const row of $("workspace-variables").rows) {
+  for (const row of $("workspace-variables").querySelectorAll("[data-variable-row]")) {
     const index = Number(row.dataset.variableRow);
     if (event.target.checked) currentPlot.y.add(index);
     else currentPlot.y.delete(index);
@@ -3381,6 +3388,7 @@ function showResults(raw, saved = null) {
       $("result-notes").textContent += "網頁獨有欄位列於最後。";
     }
   }
+  buildVariableGroups(body,saved?.expanded);
   updateWorkspaceValues();
   sortWorkspace();
   if (saved) {
@@ -3407,6 +3415,71 @@ function showResults(raw, saved = null) {
   $("result-state").textContent = "模擬完成";
 }
 
+// Group by the outer component. Keep the original column index for all selections.
+let variableGroups=new Map();
+
+function expandGroup(group,open) {
+  group.toggle.setAttribute("aria-expanded",String(open));
+  for (const row of group.rows) row.hidden=!open;
+}
+
+function buildVariableGroups(body,expanded) {
+  variableGroups=new Map();
+  const types=new Map(model.components.map(c=>[c.id,definitions[c.type]?.name]));
+  const opened=new Set(expanded);
+  for (const row of body.rows) {
+    const index=Number(row.dataset.variableRow);
+    if (index===simulationResult.timeIndex) {
+      row.classList.add("workspace-time");
+      continue;
+    }
+    const name=simulationResult.names[index];
+    const path=name.replace(/^der\((.+)\)$/,"$1");
+    const dot=path.indexOf(".");
+    if (dot<1) continue;
+    const id=path.slice(0,dot);
+    if (!variableGroups.has(id)) {
+      const header=document.createElement("tr");
+      header.className="workspace-group";
+      const cell=header.insertCell();
+      cell.colSpan=4;
+      const toggle=document.createElement("button");
+      toggle.type="button";
+      const detail=document.createElement("span"), count=document.createElement("span");
+      detail.textContent=types.get(id)||"";
+      toggle.append(document.createTextNode(id),detail,count);
+      cell.append(toggle);
+      const group={header,toggle,count,rows:[]};
+      toggle.onclick=()=>expandGroup(group,toggle.getAttribute("aria-expanded")!=="true");
+      variableGroups.set(id,group);
+    }
+    row.dataset.group=id;
+    const leaf=path.slice(dot+1);
+    row.querySelector(".workspace-variable").textContent=path===name ? leaf : "der("+leaf+")";
+    variableGroups.get(id).rows.push(row);
+  }
+  for (const [id,group] of variableGroups) expandGroup(group,opened.has(id));
+}
+
+function placeVariableRows(body,rows) {
+  const output=[], seen=new Set();
+  for (const row of rows) {
+    if (row.classList.contains("workspace-time")) {
+      output.unshift(row);
+      continue;
+    }
+    const group=variableGroups.get(row.dataset.group);
+    if (!group) { output.push(row); continue; }
+    if (!seen.has(group)) {
+      seen.add(group);
+      group.rows=[];
+      output.push(group);
+    }
+    group.rows.push(row);
+  }
+  body.replaceChildren(...output.flatMap(item=>seen.has(item) ? [item.header,...item.rows] : item));
+}
+
 function sortWorkspace() {
   const body = $("workspace-variables");
   document.querySelectorAll(".workspace-sort").forEach(button => {
@@ -3415,9 +3488,10 @@ function sortWorkspace() {
     if (active) button.closest("th").setAttribute("aria-sort", variableSort.direction === 1 ? "ascending" : "descending");
     else button.closest("th").removeAttribute("aria-sort");
   });
-  if (!simulationResult || !variableSort) return;
+  if (!simulationResult) return;
+  const rows = [...body.querySelectorAll("[data-variable-row]")];
+  if (!variableSort) return placeVariableRows(body,rows);
   const {field, direction} = variableSort;
-  const rows = [...body.rows];
   const collator = new Intl.Collator(undefined, {sensitivity:"base"});
   rows.sort((a, b) => {
     const ai = Number(a.dataset.variableRow), bi = Number(b.dataset.variableRow);
@@ -3430,7 +3504,7 @@ function sortWorkspace() {
     const comparison = field === "value" ? av - bv : collator.compare(av, bv);
     return comparison * direction || ai - bi;
   });
-  body.append(...rows);
+  placeVariableRows(body,rows);
 }
 
 document.querySelectorAll(".workspace-sort").forEach(button => button.addEventListener("click", () => {
@@ -4752,6 +4826,7 @@ function saveSheet() {
     failed:$("compiler-status").classList.contains("error"),
     result:simulationResult && {
       raw:simulationResult.original,plots:savePlots(),
+      expanded:[...variableGroups].filter(([,g])=>g.toggle.getAttribute("aria-expanded")==="true").map(([id])=>id),
       time:replayTime,speed:$("replay-speed").value,sort:variableSort,
       scroll:$("workspace-table-wrap").scrollTop,diagnostics:$("solver-diagnostics").open
     }

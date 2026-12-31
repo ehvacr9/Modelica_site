@@ -87,7 +87,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.showResults({names:["time","vol.T","theCon.Q_flow"],timeIndex:0,
       columns:[[0,1],[293.15,290],[1,2]]});
     $("tab-plotting").click();
-    const all = $("select-all-variables"), rows = [...$("workspace-variables").rows];
+    const all = $("select-all-variables"), rows = [...$("workspace-variables").querySelectorAll("[data-variable-row]")];
     const checks = rows.map(row => row.querySelector(".workspace-check"));
     const color = rows[1].querySelector(".workspace-color");
     assert(checks.length === 3 && checks[1].checked && all.indeterminate && !all.checked,
@@ -123,7 +123,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(!$("plot-y-title"), "繪圖區不應顯示 Y 軸單位標題");
     assert($("workspace-table").querySelector("thead").textContent.includes("單位"), "變數工作區缺少單位欄");
     assert($("workspace-variables").querySelector("tr td:nth-child(3)").textContent === "s", "時間變數單位錯誤");
-    assert($("workspace-variables").querySelectorAll("tr")[1].querySelector("td:nth-child(3)").textContent === "—",
+    assert($("workspace-variables").querySelectorAll("[data-variable-row]")[1].querySelector("td:nth-child(3)").textContent === "—",
       "未知單位應留白標示");
     assert([...$("plot-y-ticks").children].every(tick => Number.isFinite(Number(tick.textContent))), "縱軸應只顯示數值");
     assert([...$("plot-y-ticks").children].map(tick => tick.textContent).join(",") === "1,0.5,0,-0.5,-1", "常數訊號的縱軸錯誤");
@@ -180,8 +180,8 @@ document.getElementById("app").addEventListener("load", async event => {
   test("thermal flow and temperature results appear with correct plot units", () => {
     app.showResults({names:["time", "vol.T", "theCon.Q_flow"], timeIndex:0,
       columns:[[0,1],[293.15,266.263],[-1000,-37.68]]});
-    assert($("workspace-variables").textContent.includes("vol.T") &&
-      $("workspace-variables").textContent.includes("theCon.Q_flow"), "工作區缺少熱傳變數");
+    assert(doc.querySelector('[data-group="vol"] .workspace-variable').textContent==="T" &&
+      doc.querySelector('[data-group="theCon"] .workspace-variable').textContent==="Q_flow", "工作區缺少熱傳變數");
     $("tab-plotting").click();
     doc.querySelector('[data-index="1"]').click();
     assert(doc.querySelector('[data-index="1"]').closest("tr").querySelector("td:nth-child(3)").textContent === "K",
@@ -215,7 +215,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const nameColumn = $("workspace-name-column");
     const valueColumn = $("workspace-value-column");
     const separator = doc.querySelector('[data-column-boundary="0"]');
-    const valueCell = $("workspace-variables").querySelector("tr:nth-child(2) td:nth-child(2)");
+    const valueCell = $("workspace-variables").querySelector('[data-variable-row="1"] td:nth-child(2)');
     const valueLeft = valueColumn.getBoundingClientRect().left;
     separator.dispatchEvent(new app.PointerEvent("pointerdown", {bubbles:true, pointerId:8, clientX:100}));
     separator.dispatchEvent(new app.PointerEvent("pointermove", {bubbles:true, pointerId:8, clientX:-10000}));
@@ -246,7 +246,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const visibleRows = () => {
       const bounds = wrap.getBoundingClientRect();
       const headerBottom = wrap.querySelector("thead").getBoundingClientRect().bottom;
-      return [...$("workspace-variables").rows].filter(row => {
+      return [...$("workspace-variables").querySelectorAll("[data-variable-row]")].filter(row => {
         const rect = row.getBoundingClientRect();
         return rect.top >= headerBottom && rect.bottom <= bounds.bottom;
       }).length;
@@ -298,26 +298,26 @@ document.getElementById("app").addEventListener("load", async event => {
       timeIndex:0, columns:[[0,10],[0,2.00000004],[0,-1],[0,2.00000003],[0,2]]});
     $("tab-plotting").click();
     const body = $("workspace-variables"), all = $("select-all-variables");
-    const order = () => [...body.rows].map(row => Number(row.dataset.variableRow)).join(",");
+    const order = () => [...body.querySelectorAll("[data-variable-row]")].map(row => Number(row.dataset.variableRow)).join(",");
     const sort = field => doc.querySelector(`.workspace-sort[data-sort="${field}"]`);
     const row = body.querySelector('[data-variable-row="1"]');
     const color = row.querySelector(".workspace-color");
     color.value = "#123456"; color.dispatchEvent(new app.Event("input", {bubbles:true}));
     input("replay-progress", "5000");
     sort("value").click();
-    assert(order() === "2,4,3,1,0" && sort("value").closest("th").getAttribute("aria-sort") === "ascending",
+    assert(order() === "0,2,4,3,1" && sort("value").closest("th").getAttribute("aria-sort") === "ascending",
       "數值升冪應比較原始數值，而非格式化字串");
     sort("value").click();
     assert(order() === "0,1,3,4,2" && sort("value").closest("th").getAttribute("aria-sort") === "descending",
       "數值降冪不正確");
     sort("name").click();
-    assert(order() === "2,0,3,1,4" && sort("name").textContent.includes("▲"), "名稱升冪不正確");
+    assert(order() === "0,2,3,1,4" && sort("name").textContent.includes("▲"), "名稱升冪不正確");
     sort("name").click();
-    assert(order() === "4,1,3,0,2" && sort("name").textContent.includes("▼"), "名稱降冪不正確");
+    assert(order() === "0,4,1,3,2" && sort("name").textContent.includes("▼"), "名稱降冪不正確");
     sort("unit").click();
-    assert(order() === "1,0,2,3,4", "單位升冪或未知單位排序不正確");
+    assert(order() === "0,1,2,3,4", "單位升冪或未知單位排序不正確");
     sort("unit").click();
-    assert(order() === "2,0,1,3,4", "單位降冪應仍將未知單位置於最後");
+    assert(order() === "0,2,1,3,4", "單位降冪應仍將未知單位置於最後");
     assert(row.querySelector(".workspace-check").checked && color.value === "#123456" &&
       all.indeterminate && $("replay-progress").value === "5000" &&
       $("plot").querySelector("polyline").getAttribute("stroke") === "#123456",
@@ -331,13 +331,36 @@ document.getElementById("app").addEventListener("load", async event => {
     app.eval("variableSort = null");
   });
 
+  test("component tree keeps time first, selection and expansion across replay and Case restore",()=>{
+    app.loadSystem2();
+    app.showResults({names:["fan.P","vol.T","time","der(fan.P)","fan.port_a.p"],timeIndex:2,
+      columns:[[0,100],[290,295],[0,10],[10,10],[100000,101000]]});
+    $("tab-plotting").click();
+    const body=$("workspace-variables");
+    const fan=()=>[...body.querySelectorAll(".workspace-group button")].find(b=>b.textContent.startsWith("fan"));
+    const leaves=()=>[...body.querySelectorAll('[data-group="fan"]')];
+    assert(body.rows[0].dataset.variableRow==="2" && leaves().length===3 && leaves().every(r=>r.hidden),"元件分組或時間列錯誤");
+    fan().click();
+    const power=body.querySelector('[data-variable-row="0"]');
+    assert(!power.hidden && fan().getAttribute("aria-expanded")==="true","展開失敗");
+    power.querySelector(".workspace-check").click();
+    fan().click();
+    input("replay-progress","5000");
+    assert(power.hidden && power.cells[1].textContent==="50" && $("plot-label").textContent.includes("fan.P"),"收合後應保留選取與重播");
+    fan().click();
+    const saved=app.saveSheet();
+    app.clearResults();
+    app.restoreSheet(saved);
+    assert(leaves().every(r=>!r.hidden) && fan().getAttribute("aria-expanded")==="true","Case 未還原展開狀態");
+    app.loadSystem1();
+  });
   test("System2 lists all variables and selects axes directly", () => {
     app.loadSystem2();
     const names = ["time","vol.T","fan.P","fan.m_flow","cooCoi.port_b2.p","weaBus.HGloHor",
       "hex.CMin_flow","cooCoi.sta_a1.T","der(senTemSupAir.T)","fan.VMachine_flow","vol.unknown"];
     app.showResults({names,timeIndex:0,columns:names.map((_,i)=>[i,i+1])});
     $("tab-plotting").click();
-    const rows = [...$("workspace-variables").rows];
+    const rows = [...$("workspace-variables").querySelectorAll("[data-variable-row]")].sort((a,b)=>a.dataset.variableRow-b.dataset.variableRow);
     assert(rows.map(row=>row.cells[2].textContent).join("|") === "s|K|W|kg/s|Pa|W/m²|W/K|K|K/s|m³/s|—",
       "流體、氣象及導數單位應符合模型定義");
     assert(rows[0].cells[3].textContent==="模擬時間" && rows[1].cells[3].textContent==="溫度" && rows[3].cells[3].textContent==="質量流率","說明欄內容錯誤");
@@ -345,7 +368,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const width=desc.getBoundingClientRect().width;
     app.resizeWorkspaceColumns(2,4);
     assert(desc.getBoundingClientRect().width<width,"說明欄寬未調整");
-    assert(!doc.querySelector("#workspace-search,#result-filter") && rows.every(row=>!row.hidden),"工作區應直接顯示所有變數");
+    assert(!doc.querySelector("#workspace-search,#result-filter") && !rows[0].hidden && rows.slice(1).every(row=>row.hidden),"預設收合元件並保留時間");
     const legend = $("plot-label").firstChild;
     input("replay-progress","3500");
     assert($("plot-label").firstChild === legend, "重播不需重建圖例");
