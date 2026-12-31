@@ -155,7 +155,27 @@ function clearResults() {
   $("workspace-count").textContent = "0";
 }
 
+// Only an installed example can own a preview. Keep provenance out of exported models.
+const previewExamples=new WeakMap();
+function previewStructure(data) {
+  const endpoint=p=>[p.id,p.port];
+  return JSON.stringify([
+    data.components.map(p=>[p.id,p.type]).sort(),
+    data.wires.map(w=>[endpoint(w.from),endpoint(w.to)].sort()).sort()
+  ]);
+}
+function refreshPreviewTab() {
+  const tab=$("tab-plant-view"), example=previewExamples.get(model);
+  tab.disabled=!example || example.structure!==previewStructure(model);
+  tab.title=!tab.disabled?"查看範例示意圖":example?"元件或接線已變更，還原範例結構後即可查看":"僅支援指定的預設範例";
+  return !tab.disabled;
+}
+
 function activateTab(tabId, choices, restoring=false) {
+  if (tabId==="tab-plant-view" && !refreshPreviewTab()) {
+    if (!restoring) return false;
+    tabId="tab-model-view";
+  }
   const leavingParameters = choices === primaryTabs && !$("parameters").hidden;
   if (!restoring && (pending || wireSelection || groupIds.size)) { resetTools(); render(); }
   if (choices === primaryTabs && !restoring) {
@@ -215,10 +235,11 @@ function wireTabs(choices) {
     $(id).addEventListener("keydown", event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const index = choices.findIndex(([name]) => name === id);
-      const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 :
-        (index + (event.key === "ArrowRight" ? 1 : -1) + choices.length) % choices.length;
-      if (activateTab(choices[next][0], choices)) $(choices[next][0]).focus();
+      const enabled=choices.filter(([name])=>!$(name).disabled);
+      const index = enabled.findIndex(([name]) => name === id);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? enabled.length - 1 :
+        (index + (event.key === "ArrowRight" ? 1 : -1) + enabled.length) % enabled.length;
+      if (activateTab(enabled[next][0], choices)) $(enabled[next][0]).focus();
     });
   }
 }
@@ -691,6 +712,10 @@ function drawWires() {
   }
   const pathData = (...args) => wirePathData(geometry, ...args);
   const hitGroups = [];
+  if (!refreshPreviewTab() && !$("plant-view").hidden) {
+    activateTab("tab-model-view",viewTabs,true);
+    return;
+  }
   const previewPaths=$("plant-view").hidden ? null : [];
   const wireDomain = wire => {
     const part = model.components.find(item => item.id === wire.from.id);
@@ -2510,7 +2535,7 @@ function system1Model() {
 }
 
 function loadSystem1() {
-  installModel(system1Model());
+  installModel(system1Model(),"SpaceCooling.System1");
 }
 
 function system2Model() {
@@ -2580,7 +2605,7 @@ function system2Model() {
 }
 
 function loadSystem2() {
-  installModel(system2Model());
+  installModel(system2Model(),"SpaceCooling.System2");
 }
 
 // Align the actual exchanger ports, which are offset from their symbol centres.
@@ -2618,7 +2643,7 @@ function exampleLayout(sample) {
   return CircuitLayout.optimize(sample.components, sample.wires);
 }
 
-function installModel(sample) {
+function installModel(sample,key=sample.tutorial) {
   const layout = exampleLayout(sample);
   if (!layout) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
@@ -2626,6 +2651,8 @@ function installModel(sample) {
   }
   resetTools();
   model = {...sample, components: layout.components, wires: layout.wires};
+  if (/^(SpaceCooling\.System[123]|Boiler\.System[1-7]|Movers\.PumpsParallel)$/.test(key))
+    previewExamples.set(model,{structure:previewStructure(sample)});
   exampleLayouts.set(model, JSON.stringify(layoutSnapshot()));
   if (sample.parameters && !sample.parameterDescriptions) {
     model.parameterDescriptions = Object.fromEntries(Object.keys(sample.parameters)
@@ -3933,7 +3960,7 @@ function geometryOf(data) {
 // Only model data is retained. Solver output stays outside the history.
 let checkpoint=null, restoringHistory=false, checkTimer, editingField=null;
 function historyState() {
-  return {data:structuredClone(model), ...selectionState(), geometry:exampleLayouts.get(model),
+  return {data:structuredClone(model), ...selectionState(), geometry:exampleLayouts.get(model), preview:previewExamples.get(model),
     detached:structuredClone(disconnectedLayout())};
 }
 function refreshHistory() {
@@ -3985,6 +4012,7 @@ function changeModelHistory(redo=false) {
       inspectorDraft.clear();
       syncSimulationTime(true);
     }
+    if (saved.preview) previewExamples.set(model,saved.preview);
     if (saved.geometry) exampleLayouts.set(model,saved.geometry);
     if (saved.detached) disconnected.set(model.wires,structuredClone(saved.detached));
     restoreSelection(saved);
@@ -4173,6 +4201,7 @@ $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
   resetTools();
   propertyStates.delete(model);
+  previewExamples.delete(model);
   if (model.tutorial) { delete model.tutorial; model.stopTime = 1; syncSimulationTime(); }
   model.components = []; model.wires = []; delete model.parameters; delete model.parameterDescriptions;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
@@ -5051,6 +5080,7 @@ function copySheet(source) {
     result:result && {...result,raw:null}
   });
   if (result) saved.result.raw=result.raw;
+  if (previewExamples.has(state.model)) previewExamples.set(saved.model,previewExamples.get(state.model));
   if (exampleLayouts.has(state.model)) exampleLayouts.set(saved.model,exampleLayouts.get(state.model));
   if (propertyStates.has(state.model)) propertyStates.set(saved.model,structuredClone(propertyStates.get(state.model)));
   let name, number=2;

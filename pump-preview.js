@@ -349,7 +349,111 @@ const PumpPreview=(()=>{
     }
   }
 
-  function roomScene({room,wall,outside,gain,volume,temperature,conductance,power,cooling}) {
+  // The example gate already checks every port pair. Select equipment by
+  // role in the water train, keeping open boundary supplies distinct from boilers.
+  function heatingNetwork(data) {
+    const byType=t=>data.components.find(p=>p.type===t);
+    const gain=byType("schedule");
+    if(!gain || !byType("heatCapacitor")) return;
+    const neighbor=(part,type)=>data.components.find(p=>p.type===type && data.wires.some(({from,to})=>
+      (from.id===part?.id && to.id===p.id)||(to.id===part?.id && from.id===p.id)));
+    const room=byType("mixingVolume"),wall=byType("thermalConductor");
+    const weather=byType("weatherReader"),outside=weather||byType("fixedTemperature");
+    const rad=neighbor(room,"radiator"),supply=neighbor(rad,"waterProbe");
+    const boiler=byType("boiler"),primary=neighbor(boiler,"waterPump"),secondary=neighbor(supply,"waterPump");
+    const sequence=byType("stateGraphRoot"), pid=byType("pid"), interlock=byType("andGate");
+    const title=sequence?"狀態機循序控制":weather?"氣象驅動供暖":pid?"供回水溫度控制":
+      interlock?"鍋爐與泵浦連鎖":boiler?"鍋爐與雙泵迴路":rad?"外部熱水供暖":"房間熱平衡";
+    const read=expr=>{
+      try {return CircuitEngine.evaluateParameter(data,expr);}
+      catch {return NaN;}
+    };
+    return {room,wall,outside,gain,volume:read(room.value),temperature:weather?NaN:read(outside.value)-273.15,
+      conductance:read(wall.value),power:read(gain.load2),
+      heating:{title,rad,boiler,primary,secondary,weather,sequence,pid,interlock,
+        output:read(boiler?.Q_flow_nominal),capacity:read(byType("heatCapacitor").C)}};
+  }
+
+  function heatingPlant({rad,boiler,primary,secondary,weather,sequence,pid,interlock,output,capacity},fmt) {
+    const hot=0xd64e31,cold=0x347fae,white=0xf6f6ee;
+    // Thermal mass is represented by the room fabric, not a separate tank.
+    tags.push(["室內熱容量 · "+fmt(capacity/1000)+" kJ/K",0,2.8,1.55]);
+    if(weather) {
+      shaft(-6.6,-1.5,1.13,2,2.1,.06,iron);
+      for(let i=0;i<5;i++) shaft(-6.6,-1.5,1.35+i*.1,2,.07,.29,white);
+      shaft(-6.6,-1.5,2.2,0,1.06,.04,iron);
+      for(const x of [-7.1,-6.1]) shaft(x,-1.5,2.26,2,.16,.14,steel);
+    }
+    if(!rad) return;
+    // Wall thermostat and finned radiator with two floor connections.
+    box(0,2.85,1.36,.67,.18,.75,white);
+    box(0,2.74,1.46,.5,.055,.3,aqua);
+    for(const z of [.36,1.05]) shaft(2,-1.84,z,0,2.48,.083,iron);
+    for(let i=0;i<15;i++) box(.95+i*.15,-1.84,.71,.118,.37,.95,white);
+    for(const [x,y,z,color] of [[.8,-4.27,1.05,hot],[3.2,-5.74,.36,cold]]) {
+      shaft(x,-1.84,(z+.67)/2,2,Math.abs(z-.67)+.18,.09,color);
+      shaft(x,(y-1.84)/2,.67,1,-1.84-y+.18,.09,color);
+      for(const t of [-2.6,-3.67]) shaft(x,t,.67,1,.09,.13,iron);
+    }
+    tags.push(["散熱器 "+rad.id,2,-1.84,1.22]);
+    box(0,-4.92,-.18,10.46,3.34,.42,iron);
+    box(0,-4.92,.035,10.42,3.32,.08,0xcbd6dd);
+    const start=boiler?-3.32:-4.56;
+    for(const [x,y,color] of [[.8,-4.27,hot],[3.2,-5.74,cold]]) {
+      shaft((x+start)/2,y,.67,0,x-start+.14,.096,color);
+      if(!boiler) {
+        shaft(start,y,.67,0,.5,.28,color);
+        shaft(start-.26,y,.67,0,.1,.34,iron);
+      }
+    }
+    function circulator(x,part) {
+      const y=-4.27;
+      box(x,y,.2,.88,.8,.23,iron);
+      shaft(x,y,.67,1,.67,.44,blue);
+      shaft(x,y-.4,.67,1,.17,.34,steel);
+      shaft(x,y-.54,.67,1,.15,.27,dark);
+      shaft(x,y-.63,.67,1,.06,.14,aqua);
+      for(const s of [-1,1]) shaft(x+s*.5,y,.67,0,.09,.2,iron);
+      tags.push([part===primary?"鍋爐泵":"散熱器泵",x,y,1.08]);
+    }
+    circulator(-.02,secondary);
+    if(!boiler) {
+      tags.push(["外部熱水供回水",-4.5,-5,.75,true]);
+      return;
+    }
+    circulator(-2.18,primary);
+    // Boiler jacket, burner door, service plinth and flue.
+    box(-4.19,-5,.21,1.84,2.24,.26,dark);
+    box(-4.19,-5,1.32,1.73,2.08,2.04,0xb74232);
+    box(-4.19,-5,2.38,1.8,2.15,.13,steel);
+    shaft(-4.19,-6.1,1.08,1,.23,.63,iron);
+    shaft(-4.19,-6.26,1.08,1,.16,.5,steel);
+    shaft(-4.19,-6.39,1.08,1,.19,.33,dark);
+    shaft(-4.19,-6.51,1.08,1,.1,.19,gold);
+    box(-4.19,-6.07,1.99,1.42,.1,.32,dark);
+    box(-4.46,-6.14,2,.65,.04,.2,aqua);
+    shaft(-4.48,-4.46,2.97,2,1.13,.21,steel);
+    shaft(-4.48,-4.46,3.51,2,.11,.29,iron);
+    tags.push(["鍋爐 "+boiler.id+" · "+fmt(output/1000)+" kW",-4,-6.4,.48,true]);
+    // Cross connections between the primary and radiator headers.
+    for(const [x,y] of [[-1.58,-5.74],[-.82,-4.27]]) {
+      shaft(x,-5,.67,1,1.51,.08,0xc58548);
+      shaft(x,y,.8,2,.47,.18,gold);
+      box(x,y,1.18,.44,.37,.36,pid?0x167b80:iron);
+    }
+    if(!interlock && !pid && !sequence) return;
+    box(4.31,-5.19,1.08,1.29,.81,1.98,steel);
+    box(4.31,-5.62,1.1,1.16,.1,1.82,white);
+    const rows=sequence?3:pid?2:1;
+    for(let i=0;i<rows;i++) {
+      box(4.31,-5.69,1.61-i*.4,.92,.07,.31,dark);
+      box(4.2,-5.74,1.61-i*.4,.54,.04,.18,sequence?0x9c8cd7:pid?aqua:gold);
+      shaft(4.61,-5.75,1.61-i*.4,1,.05,.056,white);
+    }
+    tags.push([sequence?"循序控制":pid?"雙迴路 PID":"啟停連鎖",4.31,-5.19,2.1]);
+  }
+
+  function roomScene({room,wall,outside,gain,volume,temperature,conductance,power,cooling,heating}) {
     const snow=temperature<=0;
     const white=0xf8f9f6,trim=0x49627a,oak=0xe7bd8b;
     const fmt=n=>Number.isFinite(n)?String(Number(n.toFixed(2))):"—";
@@ -422,16 +526,17 @@ const PumpPreview=(()=>{
     for(let i=-5;i<=5;i++) box(-2+i*.153,-1.85,.52,.108,.64,.63,heat);
     if(Number.isFinite(power)&&power!==0) for(const x of [-2.56,-2,-1.44])
       turn(x,-1.85,1.32,2,[[-.34,.046],[.1,.046],[.1,.145],[.36,0]].map(([z,r])=>[Math.sign(power)*z,r]),heat);
+    if(heating) heatingPlant(heating,fmt);
     if(cooling) airHandler(cooling,fmt);
-    tags.push([(cooling?"外氣參考 ":"室外 ")+metric(outside,temperature,"°C"),-6.65,-1.32,.12],
-      ["室內熱源 "+metric(gain,power,"W"),-2,-1.85,1.47],
+    tags.push([heating?.weather?"室外氣象站":(cooling?"外氣參考 ":"室外 ")+metric(outside,temperature,"°C"),-6.65,-1.32,heating?.weather?2.32:.12],
+      [(heating?"排程熱源 ":"室內熱源 ")+metric(gain,power,"W"),-2,-1.85,1.47],
       ["外殼熱導 "+metric(wall,conductance,"W/K"),0,3,3.13],
-      ["室內空氣 "+metric(room,volume,"m³"),2.35,-2.48,.12]);
+      ["室內空氣 "+metric(room,volume,"m³"),2.35,heating?.rad ? .4:-2.48,heating?.rad?1.5:.12]);
     bounds=[];
-    for(const x of [-8.35,5.24]) for(const y of [cooling?-6.8:-3.25,3.25])
+    for(const x of [-8.35,5.24]) for(const y of [cooling||heating?.rad?-6.8:-3.25,3.25])
       for(const z of [-.39,3.15]) bounds.push([x*scale,y*scale,z]);
     shadows.push([-1.55*scale,0,13.6*scale,6.6*scale]);
-    if(cooling) shadows.push([0,-4.92*scale,10.46*scale,3.34*scale]);
+    if(cooling||heating?.rad) shadows.push([0,-4.92*scale,10.46*scale,3.34*scale]);
     const vertices=new Set();
     for(const f of faces) for(let i=0;i<4;i++) vertices.add(f[i]);
     for(const p of vertices){p[0]*=scale;p[1]*=scale;}
@@ -598,20 +703,28 @@ const PumpPreview=(()=>{
   el("plant-reset").onclick=()=>{yaw=.49;pitch=.77;zoom=1;redraw();};
   el("plant-labels").onchange=redraw;
   new ResizeObserver(redraw).observe(canvas);
-  let current;
-  el("room-mode").onchange=()=>show(...current);
   function show(data,paths) {
-    current=[data,paths];
-    const network=roomNetwork(data);
-    el("room-option").hidden=!network;
-    roomMode=!!network && el("room-mode").checked;
+    const network=heatingNetwork(data)||roomNetwork(data);
+    roomMode=!!network;
     const control=roomMode && network.cooling?.control;
-    el("plant-caption").querySelector("span").textContent=control?controlCaption(control):roomMode && network.cooling?"藍色送風 · 橙色回風 · 流量為設定值 · 配置示意":roomMode?"牆窗、家具及熱源外型為示意":"依畫布配置 · 非施工尺寸";
+    let caption="依畫布配置 · 非施工尺寸";
+    let title=[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
+    if(network?.heating) {
+      title=data.tutorial+" · "+network.heating.title;
+      caption=network.heating.rad?"紅色供水 · 藍色回水 · 設備與管路為示意":"室內熱源依排程變化 · 示意圖顯示設定值";
+    } else if(network?.cooling) {
+      title=control?"單區空調 · 室溫回授控制":"單區空調 · 熱回收與冷卻";
+      caption=control?controlCaption(control):"藍色送風 · 橙色回風 · 流量為設定值 · 配置示意";
+    } else if(roomMode) {
+      title="單區房間 · 熱傳示意";
+      caption="牆窗、家具及熱源外型為示意";
+    }
+    el("plant-caption").querySelector("span").textContent=caption;
     ready=!!data.components.length;
     canvas.hidden=el("plant-controls").hidden=!ready;
     el("plant-empty").hidden=ready;
     el("plant-caption").hidden=!ready;
-    el("plant-title").textContent=control?"單區空調 · 室溫回授控制":roomMode?(network.cooling?"單區空調 · 熱回收與冷卻":"單區房間 · 熱傳示意"):[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
+    el("plant-title").textContent=title;
     if(ready) {
       build(data,paths,network);
       redraw();

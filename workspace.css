@@ -889,3 +889,6 @@ h3 { font-size: 14px; margin: 9px 0; }
 #plant-canvas:active { cursor:grabbing; }
 #plant-caption { justify-content:space-between; font-size:12px; }
 #plant-empty { margin:auto; padding:22px; color:#48627b; }
+
+#tab-plant-view:disabled { cursor:not-allowed; color:#707986; opacity:.72; }
+#tab-plant-view:disabled::before { content:"🔒 "; font-size:10px; }
