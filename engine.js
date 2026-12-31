@@ -65,6 +65,10 @@ const CircuitEngine = (() => {
   function fluidSide(part,port) {
     const fields=mediumFields[part?.type];
     if (!fields || !["air","water"].includes(connectorDomain(part.type,port))) return;
+    if (types[part.type].packages) {
+      const name=connectorName(part.type,port,part);
+      return fields[connectorDomain(part.type,port)==="air" ? 0 : part.type==="vavTemplate" && name.includes("HeaWat") ? 2 : 1];
+    }
     if (types[part.type].fcu) return fields[Number(port.slice(3))>=9 ? 2 : Number(port.slice(3))>=6 ? 1 : 0];
     return fields[fields.length===2 && ["fluid1","fluid2","pin2","pin3"].includes(port) ? 1 : 0];
   }
@@ -747,6 +751,17 @@ const CircuitEngine = (() => {
   },0,86400);
   const closedLoopTypes = new Map(Object.entries({sinAir:"airSink",cooCoiVal:"coilValve",mixAir:"airMixer",
     outAir:"outdoorFlow",retAir:"returnFlow",greThr:"requestThreshold",greThr1:"requestThreshold"}));
+  tutorial("SingleZone.VAV.Examples.Guideline36","單區變風量空調箱與 Guideline 36 控制",{
+    mAir:"0.75[kg/s]",QCoo:"-10000[W]",QHea:"7000[W]",TSupChi_nominal:"279.15[K]",
+    occStart:"28800[s]",occEnd:"64800[s]",TOccHeaSetVal:"293.15[K]",TOccCooSetVal:"298.15[K]",
+    TUnoHeaSetVal:"288.15[K]",TUnoCooSetVal:"303.15[K]"
+  },0,864000);
+  for (const [mode,title] of [["ASHRAE2006","傳統多區變風量控制"],["Guideline36","多區變風量節能控制"]])
+    tutorial("VAVReheat."+mode,title,{
+      ACHCor:6,ACHSou:6,ACHEas:9,ACHNor:6,ACHWes:7,THot:"318.15[K]",TCold:"279.15[K]",pSup:"306000[Pa]",pRet:"300000[Pa]"
+    },0,172800);
+  tutorial("AirHandlersFans.VAVMultiZone","多區空調箱設備範本（兩區驗證系統）",{mAir:"1[kg/s]",dpAir:"100[Pa]"},0,10000);
+  const isAhu = key=>/^(SingleZone|VAVReheat|AirHandlersFans)\./.test(key);
   const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
     expTowTApp:"towerApproach",PHVAC:"hvacPower",PIT:"itPower"}));
   function tutorialGraph(key) {
@@ -773,6 +788,7 @@ const CircuitEngine = (() => {
   function createTutorial(key) {
     const spec = tutorials.get(key);
     if (!spec) throw new Error("未知的教學範例。");
+    if (isAhu(key)) return StudioParts.ahu(spec);
     if (key==="FanCoils.FourPipe") return StudioParts.fourPipe(spec);
     const {nodes,edges} = tutorialGraph(key);
     const components = [], wires = [];
@@ -1802,6 +1818,14 @@ const CircuitEngine = (() => {
           extra.push(part.type === "radiator" ?
             "studio" + connector.slice(-3) + "Start=" + start : connector + "(T(start=" + start + "))");
         }
+        if (definition.floor) {
+          const floors=data.components.filter(p=>p.type==="mzFloor");
+          if (simulation && floors.length!==1) throw Error(part.id+" 需要一個五區辦公樓層。");
+          const id=floors[0]?.id || "flo";
+          const array=fn=>"{"+["Sou","Eas","Nor","Wes","Cor"].map(fn).join(",")+"}";
+          extra.push("VRoo="+array(z=>id+".VRoo"+z),"AFlo="+array(z=>id+".AFlo"+z),
+            "mCooVAV_flow_nominal="+array(z=>"("+settings.get("ACH"+z)+")*"+id+".VRoo"+z+"*(1.2/3600)"));
+        }
         if (definition.reference) extra.push(definition.reference(type=>{
           const matches = data.components.filter(p=>p.type===type);
           if (matches.length!==1 || !/^[a-zA-Z_]\w*$/.test(matches[0].id)) {
@@ -1874,8 +1898,8 @@ const CircuitEngine = (() => {
       } else if (part.type === "waterSink") {
         modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId}${part.boundaryT === undefined ? "" : ", T="+part.boundaryT})`;
       }
-      const prefix = part.type==="stateGraphRoot" ? "inner " : part.type==="towerData" ? "parameter " : "";
-      lines.push(`  ${prefix}${classes.get(part) || definition.className} ${part.id}${part.type==="fcuGain"?"[3]":""}${modifier};`);
+      const prefix = part.type==="stateGraphRoot" ? "inner " : part.type==="ahuData" ? "inner parameter " : part.type==="towerData" ? "parameter " : "";
+      lines.push(`  ${prefix}${classes.get(part) || definition.className} ${part.id}${part.type==="fcuGain"?"[3]":definition.array?"["+definition.array+"]":""}${modifier};`);
     }
     lines.push("equation");
     for (const [index, wire] of data.wires.entries()) {
@@ -2059,7 +2083,7 @@ const CircuitEngine = (() => {
   }
 
   async function runSimulation(data, status, allowDownloads, signal) {
-    if (data.components.some(p=>p.type==="fcuZone" || types[p.type]?.fcu || p.type.startsWith("fcuControl"))) {
+    if (isAhu(data.tutorial) || data.components.some(p=>types[p.type]?.packages || p.type==="fcuZone" || types[p.type]?.fcu || p.type.startsWith("fcuControl"))) {
       if (preparedSession?.projected) releaseSession();
       return runAttempt(data,status,allowDownloads,signal,false);
     }
@@ -2078,7 +2102,8 @@ const CircuitEngine = (() => {
     signal?.throwIfAborted();
     const plant = data.tutorial === closedLoop;
     const fanCoils=data.tutorial==="FanCoils.FourPipe";
-    const filter = fanCoils ? ',variableFilter="time|[^.$]+[.][^.]+|[^.$]+[.](port_.*|ports.*)[.](m_flow|p)"' : plant ? `,variableFilter="${plantFilter}",simflags="-emit_protected"` : "";
+    const ahu=isAhu(data.tutorial);
+    const filter = ahu ? ',variableFilter="time|[^.$]+[.][^.]+|[^.$]+[.]port[^.]*[.](p|m_flow)|[^.$]+[.][^.]+[.](T|P|y_actual|Q_flow|m_flow)"' : fanCoils ? ',variableFilter="time|[^.$]+[.][^.]+|[^.$]+[.](port_.*|ports.*)[.](m_flow|p)"' : plant ? `,variableFilter="${plantFilter}",simflags="-emit_protected"` : "";
     const name = modelName(data);
     const spec = tutorials.get(data.tutorial);
     const needsBuildings = !!spec || data.components.some(part => part && types[part.type].className.startsWith("Buildings."));
@@ -2108,6 +2133,15 @@ const CircuitEngine = (() => {
         let stage = 0;
         const compilerFailure = message => {
           // A source path in this diagnostic does not mean the package is missing.
+          if (data.components.some(p=>p.type==="vavTemplate") &&
+              /NFConnection\.checkBalance.*ppmCO2Set|uninstantiated component capFunFF/.test(message)) {
+            const detail = message.split("\n").find(line=>/NFConnection\.checkBalance.*ppmCO2Set|uninstantiated component capFunFF/.test(line));
+            const error = new Error("OpenModelica 無法展開多區空調箱的"+
+              (detail.includes("ppmCO2Set") ? "分區 CO₂ 設定訊號" : "盤管資料 capFunFF")+"。模型仍可編輯及匯出。\n"+detail);
+            error.diagnostics = message;
+            reject(error);
+            return;
+          }
           if (/non-linear equations within when-equations/i.test(message)) {
             const detail = message.split("\n").find(line=>/non-linear equations within when-equations/i.test(line));
             const error = new Error("OpenModelica 無法編譯事件迴路中的非線性 when 方程式。模型仍可編輯及匯出。\n"+detail);
@@ -2127,7 +2161,7 @@ const CircuitEngine = (() => {
         abort = () => reject(new DOMException("模擬已中斷。", "AbortError"));
         signal?.addEventListener("abort", abort, {once: true});
         if (signal?.aborted) { abort(); return; }
-        const seconds = plant || fanCoils ? 21600 : 600;
+        const seconds = plant || fanCoils || ahu ? 21600 : 600;
         timer = setTimeout(() => reject(new Error(`OpenModelica 執行逾時（${seconds} 秒）。最後階段：${currentStage}。已停止運算，可重新執行。`)), seconds * 1000);
         initTimer = setTimeout(() => reject(new Error(`OpenModelica 初始化逾時（180 秒）。最後階段：${currentStage}。已停止運算；請檢查瀏覽器記憶體與本機資源包後重試。`)), 180000);
         worker.onerror = event => reject(new Error(`OpenModelica 載入失敗：${event.message || "請檢查網路連線及編譯器資源。"}`));
@@ -2216,7 +2250,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, designFields, activeInput, missingDesignInputs, parameterDefinitions, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, isAhu, designFields, activeInput, missingDesignInputs, parameterDefinitions, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

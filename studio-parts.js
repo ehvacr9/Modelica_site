@@ -13,7 +13,7 @@ const StudioParts = (() => {
       const [kind,connector] = token.split(":");
       const port = "pin" + i;
       connectors[port] = connector;
-      domains[port] = {h:"heat",w:"water",a:"air",b:"weather",d:"dc",c:"ac",i:"signal",o:"signal",
+      domains[port] = {h:"heat",w:"water",a:"air",b:"weather",q:"ahuBus",z:"terminalBus",d:"dc",c:"ac",i:"signal",o:"signal",
         I:"boolean",O:"boolean",j:"integer",J:"integer",g:"gains",G:"gains",v:"vector",V:"vector",l:"vector",L:"vector",s:"step",t:"transition"}[kind[0]];
       if ("iIoOjJvVgGlL".includes(kind[0])) signals[port] = "iIjvgl".includes(kind[0]) ? "input" : "output";
       if (kind.includes("?")) optional.push(port);
@@ -197,6 +197,206 @@ const StudioParts = (() => {
   add("fcuOccupancy","使用時段排程",logic,"Buildings.Controls.SetPoints.OccupancySchedule","o:tNexOcc O:occupied",
     {occupiedStart:21600,occupiedEnd:68400});
   add("fcuSetpoint","CDL 實數常數",logic,cdl+"Reals.Sources.Constant","o:y",{k:1});
+  // Air-handling systems use the same top-level connectors as Buildings 14.
+  const sz="Buildings.Air.Systems.SingleZone.VAV.", mz="Buildings.Examples.VAVReheat.BaseClasses.";
+  const tpl="Buildings.Templates.AirHandlersFans.", project=tpl+"Validation.UserProject.";
+  const weatherClass="Buildings.BoundaryConditions.WeatherData.ReaderTMY3";
+  const airWater={sides:["air","water"],packages:["MediumA","MediumW"]};
+  add("szVav","單區變風量空調箱",equipment,sz+"ChillerDXHeatingEconomizer",
+    "a:supplyAir a:returnAir b:weaBus i:uHea i:TSetChi I:chiOn i:uCooVal i:uFan i:uEco o:TSup o:TMix o:PFan o:QHea_flow o:PCoo o:PPum",
+    {mAir_flow_nominal:0.75,etaHea_nominal:0.99,QHea_flow_nominal:7000,QCoo_flow_nominal:-10000,TSupChi_nominal:279.15},
+    {...airWater,weather:{pin2:"input"}});
+  add("szZone","單區熱區（BESTEST 600）",thermal,sz+"Examples.BaseClasses.Room",
+    "a:supplyAir a:returnAir b:weaBus o:TRooAir",{mAir_flow_nominal:0.75},{...air,packages:["MediumA"],weather:{pin2:"input"}});
+  add("szController","G36 單區變風量控制器",logic,g36+"AHUs.SingleZone.VAV.Controller",
+    "i:TOccHeaSet i:TOccCooSet i:TUnoHeaSet i:TUnoCooSet i:warUpTim i:cooDowTim j:uCooDemLimLev j:uHeaDemLimLev I:u1Win I:u1SofSwiRes I:u1Occ i:tNexOcc i:TOut i:TZon i:TAirSup i:TAirMix o:yHeaCoi o:yCooCoi o:ySupFan o:yOutDam o:TZonCooSet i:uCooCoi_actual i:uHeaCoi_actual i:uSupFan_actual",
+    {kHea:0.1,kCoo:0.1,TiCoo:120,TiHea:120,TSupDew_max:297.15,maxHeaSpe:0.2,maxCooSpe:1,minSpe:0.1,kCooCoi:1,
+      VOutMin_flow:0.0144,VOutDes_flow:0.025,kMod:4,TSup_max:343.15,TSup_min:286.15},
+    {fixed:["eneStd=EnergyStandard.ASHRAE90_1","venStd=VentilationStandard.ASHRAE62_1","ecoHigLimCon=ControlEconomizer.FixedDryBulb",
+      "ashCliZon=ASHRAEClimateZone.Zone_6B","freSta=FreezeStat.No_freeze_stat","buiPreCon=PressureControl.BarometricRelief"]
+      .map(s=>s.replace("=", "="+g36+"Types.")).concat(["VAreBreZon_flow=0.0144","VPopBreZon_flow=0.0075","have_winSen=true",
+        "have_CO2Sen=false","have_locAdj=false","ignDemLim=false","have_occSen=false","outDamMinFloMinSpe=0.2304",
+        "outDamMinFloMaxSpe=0.02304","outDamDesFloMinSpe=0.4","outDamDesFloMaxSpe=0.04"])});
+  add("szWeather","乾冷氣候氣象資料",thermal,weatherClass,"b:weaBus",{},
+    {weather:{pin0:"output"},fixed:['filNam=Modelica.Utilities.Files.loadResource("modelica://Buildings/Resources/weatherdata/DRYCOLD.mos")',"computeWetBulbTemperature=false"]});
+  add("ahuWeatherBus","空調箱氣象匯流排",thermal,"Buildings.BoundaryConditions.WeatherData.Bus","b: o:TDryBul");
+  add("ahuFeedback","室溫偏差",logic,"Modelica.Blocks.Math.Feedback","i:u1 o:y i:u2");
+  add("ahuBoolean","布林常數",logic,"Modelica.Blocks.Sources.BooleanConstant","O:y",{k:true});
+  add("ahuEnergy","空調耗能加總",logic,"Modelica.Blocks.Math.MultiSum","i:u[1] i:u[2] i:u[3] i:u[4] o:y",{},{fixed:["nu=4"]});
+  const zones=["Sou","Eas","Nor","Wes","Cor"];
+  const ducts=(fn)=>zones.flatMap((z,i)=>fn(z,i+1)).join(" ");
+  add("mzFloor","五區辦公樓層",thermal,mz+"Floor",ducts(z=>["a:ports"+z+"[1]","a:ports"+z+"[2]"])+" b:weaBus L:TRooAir",
+    {sampleModel:true},{...air,weather:{pin10:"input"}});
+  for (const mode of ["ASHRAE2006","Guideline36"])
+    add("mz"+mode,"五區再熱變風量系統（"+mode+"）",equipment,mz+mode,
+      ducts((_,i)=>["a:port_supAir["+i+"]","a:port_retAir["+i+"]"])+
+      " b:weaBus l:TRoo w:portHeaCoiSup w:portHeaCoiRet w:portCooCoiSup w:portCooCoiRet w:portHeaTerSup w:portHeaTerRet",
+      {ACHSou:6,ACHEas:9,ACHNor:6,ACHWes:7,ACHCor:6,THeaWatInl_nominal:318.15},
+      {...airWater,weather:{pin10:"input"},floor:true});
+  add("vavTemplate","多區變風量空調箱範本",equipment,tpl+"VAVMultiZone",
+    "a:port_Out a:port_Rel a:port_Sup a:port_Ret w:port_aHeaWat w:port_bHeaWat w:port_aChiWat w:port_bChiWat b:busWea q:bus z:busTer",{},
+    {sides:["air","water","water"],packages:["MediumAir","MediumChiWat","MediumHeaWat"],weather:{pin8:"input"},
+     fixed:["nZon=2",dynamics],reference:id=>"dat="+id("ahuData")+".VAV_1"});
+  add("ahuData","空調箱設計資料",equipment,project+"Data.AllSystems","",{},
+    {reference:id=>"VAV_1(cfg="+id("vavTemplate")+".cfg)"});
+  add("ahuBus","空調箱控制匯流排",logic,tpl+"Interfaces.Bus","q: i:pBui");
+  add("ahuBAS","中央監控訊號",logic,"Buildings.Templates.ZoneEquipment.Validation.UserProject.BASControlPoints",
+    "z:busTer",{},{fixed:["nZon=2"]});
+  add("ahuZoneSignals","熱區控制訊號",logic,"Buildings.Templates.ZoneEquipment.Validation.UserProject.ZoneControlPoints",
+    "z:bus",{},{array:2});
+  add("ahuBoxSignals","變風量箱控制訊號",logic,project+"VAVBoxControlPoints","z:bus",{},
+    {array:2,reference:id=>"each final stdVen="+id("ahuData")+".stdVen"});
+  add("ahuPressure","室內絕對壓力感測器","感測器",fluid+"Sensors.Pressure","a:port o:p",{},air);
+  add("ahuResistance","風管阻力",equipment,fluid+"FixedResistances.PressureDrop","a:port_a a:port_b",{m_flow_nominal:1,dp_nominal:100},air);
+  for (const n of [2,3]) add("ahuAir"+n,"空氣壓力邊界（"+n+" 接口）","流體邊界",fluid+"Sources.Boundary_pT",
+    "a:ports[1] a:ports[2]"+(n===3?" a:ports[3]":""),{},{...air,fixed:["nPorts="+n]});
+  add("ahuWater","水壓力邊界（雙接口）","流體邊界",fluid+"Sources.Boundary_pT","w:ports[1] w:ports[2]",{},{...water,fixed:["nPorts=2"]});
+  add("ahuWeather","芝加哥氣象資料（含濕球）",thermal,weatherClass,"b:weaBus",{},
+    {weather:{pin0:"output"},fixed:[parts.fcuWeather.fixed[0]]});
+  function ahu(spec) {
+    const components=[],wires=[];
+    const put=(id,type,x,y,values={},rotation=270)=>components.push({id,type,x:x*216,y:y*168,rotation,...values});
+    put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+    put("MediumW","waterMedium",1,0,{},0);
+    let links;
+    if (spec.key.startsWith("SingleZone.")) {
+      put("hvac","szVav",5,3,{mAir_flow_nominal:"mAir",QCoo_flow_nominal:"QCoo",QHea_flow_nominal:"QHea",TSupChi_nominal:"TSupChi_nominal"});
+      put("zon","szZone",7,3,{mAir_flow_nominal:"mAir"});
+      put("con","szController",3,3);
+      put("weaDat","szWeather",4,0,{},90);
+      put("weaBus","ahuWeatherBus",5,0);
+      put("hysChiPla","cdlHysteresis",5,5,{uLow:-1,uHigh:0},0);
+      put("errTRooCoo","ahuFeedback",4,5);
+      put("occSch","fcuOccupancy",2,1,{occupiedStart:"occStart",occupiedEnd:"occEnd"});
+      put("TSetSupChiConst","constant",4,1,{k:"TSupChi_nominal"},180);
+      put("demLim","integerSource",1,5,{k:0},90);
+      put("cooWarTim","fcuSetpoint",1,4,{k:0},90);
+      put("uWin","ahuBoolean",2,5,{},90);
+      put("freRes","ahuBoolean",2,6,{},90);
+      for (const [i,id] of ["TOccHeaSet","TOccCooSet","TUnoHeaSet","TUnoCooSet"].entries())
+        put(id,"fcuSetpoint",0,i+1,{k:id+"Val"},90);
+      for (const [i,id] of ["EFan","EHea","ECoo","EPum"].entries()) put(id,"energyIntegral",8,i+1);
+      put("EHVAC","ahuEnergy",9,3);
+      links=[
+        ["weaDat.weaBus","weaBus"],
+        ["hvac.supplyAir","zon.supplyAir"],
+        ["hvac.returnAir","zon.returnAir"],
+        ["hvac.weaBus","weaBus"],
+        ["zon.weaBus","weaBus"],
+        ["hvac.PFan","EFan.u"],
+        ["hvac.QHea_flow","EHea.u"],
+        ["hvac.PCoo","ECoo.u"],
+        ["hvac.PPum","EPum.u"],
+        ["EFan.y","EHVAC.u[1]"],
+        ["EHea.y","EHVAC.u[2]"],
+        ["ECoo.y","EHVAC.u[3]"],
+        ["EPum.y","EHVAC.u[4]"],
+        ["con.yHeaCoi","hvac.uHea"],
+        ["TSetSupChiConst.y","hvac.TSetChi"],
+        ["errTRooCoo.y","hysChiPla.u"],
+        ["zon.TRooAir","errTRooCoo.u1"],
+        ["hysChiPla.y","hvac.chiOn"],
+        ["zon.TRooAir","con.TZon"],
+        ["occSch.tNexOcc","con.tNexOcc"],
+        ["con.TZonCooSet","errTRooCoo.u2"],
+        ["demLim.y","con.uCooDemLimLev"],
+        ["demLim.y","con.uHeaDemLimLev"],
+        ["cooWarTim.y","con.warUpTim"],
+        ["cooWarTim.y","con.cooDowTim"],
+        ["con.yCooCoi","hvac.uCooVal"],
+        ["TOccHeaSet.y","con.TOccHeaSet"],
+        ["TOccCooSet.y","con.TOccCooSet"],
+        ["TUnoHeaSet.y","con.TUnoHeaSet"],
+        ["TUnoCooSet.y","con.TUnoCooSet"],
+        ["weaBus.TDryBul","con.TOut"],
+        ["uWin.y","con.u1Win"],
+        ["occSch.occupied","con.u1Occ"],
+        ["hvac.TSup","con.TAirSup"],
+        ["hvac.TMix","con.TAirMix"],
+        ["con.ySupFan","hvac.uFan"],
+        ["con.yCooCoi","con.uCooCoi_actual"],
+        ["con.yHeaCoi","con.uHeaCoi_actual"],
+        ["freRes.y","con.u1SofSwiRes"],
+        ["con.yOutDam","hvac.uEco"],
+        ["con.ySupFan","con.uSupFan_actual"]
+      ];
+    } else if (spec.key.startsWith("VAVReheat.")) {
+      put("hvac","mz"+spec.key.split(".")[1],3,2,{...Object.fromEntries(zones.map(z=>["ACH"+z,"ACH"+z])),THeaWatInl_nominal:"THot"});
+      put("flo","mzFloor",6,2);
+      put("weaDat","fcuWeather",4,0,{},180);
+      for (const [j,suffix] of ["Hea","Coo","HeaTer"].entries()) {
+        const T=suffix==="Coo"?"TCold":"THot";
+        put("sou"+suffix,"fcuWater1",j*2,4,{T,p:"pSup"},0);
+        put("sin"+suffix,"fcuWater1",j*2+1,4,{T,p:"pRet"},0);
+      }
+      links=[
+        ["souHea.ports[1]","hvac.portHeaCoiSup"],
+        ["sinHea.ports[1]","hvac.portHeaCoiRet"],
+        ["hvac.portHeaTerSup","souHeaTer.ports[1]"],
+        ["hvac.portHeaTerRet","sinHeaTer.ports[1]"],
+        ["weaDat.weaBus","hvac.weaBus"],
+        ["flo.TRooAir","hvac.TRoo"],
+        ["hvac.port_supAir[1]","flo.portsSou[1]"],
+        ["hvac.port_supAir[2]","flo.portsEas[1]"],
+        ["hvac.port_supAir[3]","flo.portsNor[1]"],
+        ["hvac.port_supAir[4]","flo.portsWes[1]"],
+        ["hvac.port_supAir[5]","flo.portsCor[1]"],
+        ["hvac.port_retAir[1]","flo.portsSou[2]"],
+        ["hvac.port_retAir[2]","flo.portsEas[2]"],
+        ["hvac.port_retAir[3]","flo.portsNor[2]"],
+        ["hvac.port_retAir[4]","flo.portsWes[2]"],
+        ["hvac.port_retAir[5]","flo.portsCor[2]"],
+        ["weaDat.weaBus","flo.weaBus"],
+        ["souCoo.ports[1]","hvac.portCooCoiSup"],
+        ["sinCoo.ports[1]","hvac.portCooCoiRet"]
+      ];
+    } else {
+      put("datAll","ahuData",2,0);
+      put("VAV_1","vavTemplate",4,3);
+      put("bouOut","ahuAir2",0,3,{},90);
+      put("bouBui","ahuAir3",8,3);
+      put("bouHeaWat","ahuWater",3,5,{},0);
+      put("bouChiWat","ahuWater",5,5,{},0);
+      for (const [id,x,y,r] of [["res",2,3,270],["res1",6,3,270],["res2",2,4,90],["res3",6,4,90]])
+        put(id,"ahuResistance",x,y,{m_flow_nominal:"mAir",dp_nominal:"dpAir"},r);
+      put("weaDat","ahuWeather",1,2,{},90);
+      put("pBui","ahuPressure",8,1,{},90);
+      put("busAHU","ahuBus",6,1,{},90);
+      put("sigVAVBox","ahuBoxSignals",3,1,{},0);
+      put("sigBAS","ahuBAS",4,1,{},0);
+      put("sigZon","ahuZoneSignals",5,1,{},0);
+      links=[
+        ["bouHeaWat.ports[1]","VAV_1.port_aHeaWat"],
+        ["bouChiWat.ports[2]","VAV_1.port_bChiWat"],
+        ["VAV_1.port_bHeaWat","bouHeaWat.ports[2]"],
+        ["VAV_1.port_aChiWat","bouChiWat.ports[1]"],
+        ["bouOut.ports[1]","res.port_a"],
+        ["res.port_b","VAV_1.port_Out"],
+        ["VAV_1.port_Sup","res1.port_a"],
+        ["res1.port_b","bouBui.ports[1]"],
+        ["bouBui.ports[2]","pBui.port"],
+        ["weaDat.weaBus","VAV_1.busWea"],
+        ["busAHU","VAV_1.bus"],
+        ["VAV_1.port_Rel","res2.port_a"],
+        ["res2.port_b","bouOut.ports[2]"],
+        ["VAV_1.port_Ret","res3.port_b"],
+        ["res3.port_a","bouBui.ports[3]"],
+        ["pBui.p","busAHU.pBui"],
+        ["sigVAVBox.bus","VAV_1.busTer"],
+        ["sigBAS.busTer","VAV_1.busTer"],
+        ["sigZon.bus","VAV_1.busTer"]
+      ];
+    }
+    function terminal(path) {
+      const [id,connector=""]=path.split(".");
+      const def=parts[components.find(p=>p.id===id).type];
+      const port=def.ports.find(pin=>def.connectors[pin]===connector);
+      if (!port) throw Error("無法解析空調箱端口 "+path);
+      return {id,port};
+    }
+    for (const [a,b] of links) wires.push({from:terminal(a),to:terminal(b)});
+    return {tutorial:spec.key,editable:true,diagramVersion:2,components,wires,parameters:{...spec.parameters},stopTime:spec.stopTime};
+  }
   function fourPipe(spec) {
     const components=[],wires=[];
     function put(id,type,col,row,values={},rotation=270) {
@@ -289,6 +489,8 @@ const StudioParts = (() => {
       "intConMod=Buildings.HeatTransfer.Types.InteriorConvection.Temperature",dynamics];
   }
   const labels = {
+    ACHSou:"南區換氣次數 (1/h)",ACHEas:"東區換氣次數 (1/h)",ACHNor:"北區換氣次數 (1/h)",ACHWes:"西區換氣次數 (1/h)",ACHCor:"核心區換氣次數 (1/h)",
+    THeaWatInl_nominal:"再熱盤管額定進水溫度 (K)",TSupChi_nominal:"冰水出水溫度 (K)",etaHea_nominal:"額定加熱效率",sampleModel:"離散取樣",
     QCooCoi_flow_nominal:"額定冷卻能力 (W)",QHeaCoi_flow_nominal:"額定加熱能力 (W)",mAir_flow_nominal:"額定送風質量流率 (kg/s)",
     mCooCoiWat_flow_nominal:"額定冰水質量流率 (kg/s)",mHeaCoiWat_flow_nominal:"額定熱水質量流率 (kg/s)",
     dpCooCoiWat_nominal:"冰水盤管額定壓降 (Pa)",dpHeaCoiWat_nominal:"熱水盤管額定壓降 (Pa)",dpAir_nominal:"空氣側額定壓降 (Pa)",
@@ -328,7 +530,7 @@ const StudioParts = (() => {
       if (def.medium) media[type] = [{key:"mediumId", type:def.medium==="air"?"medium":"waterMedium",
         label:def.medium==="air"?"空氣介質":"水介質"}];
       if (def.sides) media[type] = def.sides.map((side,i)=>({key:"medium"+(i+1)+"Id",
-        type:side==="air"?"medium":"waterMedium",label:def.fcu?["空氣介質","冰水介質","熱水介質"][i]:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
+        type:side==="air"?"medium":"waterMedium",label:def.packages ? ({MediumW:"水介質",MediumA:"空氣介質",MediumAir:"空氣介質",MediumChiWat:"冰水介質",MediumHeaWat:"熱水介質"})[def.packages[i]] : def.fcu?["空氣介質","冰水介質","熱水介質"][i]:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
       fields[type] = Object.entries(def.fields).map(([field,value]) => ({
         field,label:type.startsWith("fcuWater") && field==="T"?"水溫 (K)":type==="fcuTimer"?"確認時間 (s)":type==="requestThreshold" && field==="h" ? "遲滯寬度" :
           field==="dp_nominal" && ["pressureFan","plantFan"].includes(type) ? "額定風壓 (Pa)" :
@@ -341,7 +543,9 @@ const StudioParts = (() => {
   function modifier(type, settings, binding, starts) {
     const def = parts[type], mods = (def.fixed || []).map(mod =>
       mod.replace(/start=(m[12]?_flow_nominal)/g,(_,field)=>"start="+settings.get(field)));
-    if (def.fcu) mods.push("redeclare package MediumA = "+binding.medium1Id,
+    if (def.packages) def.packages.forEach((pkg,i)=>mods.push("redeclare package "+pkg+" = "+binding[def.sides?"medium"+(i+1)+"Id":"mediumId"]+
+      (pkg==="MediumA" && (type==="szVav" || type==="szZone") ? '(extraPropertiesNames={"CO2"})' : "")));
+    else if (def.fcu) mods.push("redeclare package MediumA = "+binding.medium1Id,
       "redeclare package MediumCHW = "+binding.medium2Id,"redeclare package MediumHW = "+(binding.medium3Id || binding.medium2Id));
     else if (def.sides) mods.push("redeclare package Medium1 = "+binding.medium1Id,"redeclare package Medium2 = "+binding.medium2Id);
     else if (binding && !def.fixedMedium) mods.push("redeclare package Medium = " + binding.mediumId);
@@ -357,6 +561,7 @@ const StudioParts = (() => {
     } else {
       if (type==="threeWay") mods.push("l={"+values("leak1","leak2")+"}");
       for (const [key,value] of settings) {
+        if (def.floor && key.startsWith("ACH")) continue;
         if (type==="waterPump") {
           if (value===undefined || (key==="allowFlowReversal" && value)) continue;
           if (key==="startTemperature" || key==="startPressure") {
@@ -371,5 +576,5 @@ const StudioParts = (() => {
     mods.push(...starts);
     return mods.length ? "("+mods.join(", ")+")" : "";
   }
-  return {parts, register, modifier, fourPipe};
+  return {parts, register, modifier, fourPipe, ahu};
 })();

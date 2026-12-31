@@ -76,9 +76,9 @@ N−1 表示從額定合計扣除容量最大的單機，計算剩餘供應能�
 
 展開元件庫的「範例 → ChillerPlant」即可直接選取四個冰水機房範例。前三個屬於資料中心冷卻系統（DataCenter），ClosedLoop 用於測試 Guideline 36 的機房控制順序。各範例保留[官方套件](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.html)的完整模型路徑。
 
-28 個範例的「模型說明」譯自 Buildings 14.0.0 各模型 `Documentation(info=…)` 的開頭簡介。完整建模步驟與圖示請參閱各範例附的官方文件連結。
+32 個範例的「模型說明」譯自 Buildings 14.0.0 各模型 `Documentation(info=…)` 的開頭簡介。完整建模步驟與圖示請參閱各範例附的官方文件連結。
 
-從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。28 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
+從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。32 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
 
 | 系列 | 模型 | 起始至結束時間（秒） |
 | --- | --- | --- |
@@ -90,7 +90,14 @@ N−1 表示從額定合計扣除容量最大的單機，計算剩餘供應能�
 | ChillerPlant.DataCenter | [DiscreteTimeControl](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.DataCenter.DiscreteTimeControl.html) | 13046400 – 13651200 |
 | ChillerPlant.DataCenter | [Renewables](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.DataCenter.Renewables.html) | 0 – 604800 |
 | ChillerPlant.Guideline36 | [ClosedLoop](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.Guideline36.ClosedLoop.html) | 15638400 – 15897600 |
+| SingleZone.VAV | [Guideline36](https://build.openmodelica.org/Documentation/Buildings.Air.Systems.SingleZone.VAV.Examples.Guideline36.html) | 0 – 864000 |
+| VAVReheat | [ASHRAE2006](https://build.openmodelica.org/Documentation/Buildings.Examples.VAVReheat.ASHRAE2006.html)、[Guideline36](https://build.openmodelica.org/Documentation/Buildings.Examples.VAVReheat.Guideline36.html) | 0 – 172800 |
+| AirHandlersFans | [VAVMultiZone](https://build.openmodelica.org/Documentation/Buildings.Templates.AirHandlersFans.VAVMultiZone.html) | 0 – 10000 |
 | FanCoils | [FourPipe](https://build.openmodelica.org/Documentation/Buildings.Examples.FanCoils.FourPipe.html) | 0 – 86400 |
+
+**變風量空調箱**　單區範例包含 24 個元件、41 條連線，可修改額定風量、冷暖房能力與使用時段。兩個五區範例各有 11 個元件、19 條連線，使用相同的芝加哥氣象與分區條件，分區設計質量流率由每小時換氣次數、區域體積與空氣密度換算。以 OpenModelica 1.27.1、Buildings 14.0.0 執行 `checkModel`，三者均通過模型檢查，尚未驗證完整時程的計算結果。
+
+**多區設備範本**　可單獨加入空調箱及設計資料，或載入依[官方兩區驗證模型](https://build.openmodelica.org/Documentation/Buildings.Templates.AirHandlersFans.Validation.VAVMultiZone.html)建立的 18 個元件與 19 條連線。範本可編輯及匯出，目前無法完成求解。網頁版編譯時將 `sigBAS.busTer.ppmCO2Set` 展開為四個值，與兩個來源值數量不符。桌面版 1.27.1 檢查網站模型及原始驗證模型時皆在 `capFunFF` 發生內部錯誤。
 
 **FourPipe**　「範例 → FanCoils → FourPipe」比較三個熱區的冷房型、熱水加熱型與電熱型風機盤管。可在參數分頁調整房間幾何、窗牆比與室內熱得倍率，或在畫布修改盤管、控制器和使用時段。第二區的空氣、冰水與熱水分別指定介質。為了能個別接線，將原始模型中三組風機確認訊號的陣列展開為獨立元件。共 39 個元件及 85 條連線。
 
@@ -278,9 +285,9 @@ py -m http.server 8000 --bind 127.0.0.1
 
 使用瀏覽器開啟 <http://127.0.0.1:8000/>。不要直接以 `file://` 開啟，因為瀏覽器會限制 worker 與資源載入。按 `Ctrl+C` 停止。
 
-開啟 <http://127.0.0.1:8000/tests/cross-case.html> 可測試 28 個範例跨 Case 複製到空白及同名衝突模型，並檢查右鍵貼上、公式、介質與復原。
+開啟 <http://127.0.0.1:8000/tests/cross-case.html> 可測試 32 個範例跨 Case 複製到空白及同名衝突模型，並檢查右鍵貼上、公式、介質與復原。
 
-開啟 <http://127.0.0.1:8000/tests/model-edits.html> 可逐一測試 28 個範例的拆線、重接、群組複製與移動、復原與重做，並核對元件屬性、介質、分支及求解程式碼。
+開啟 <http://127.0.0.1:8000/tests/model-edits.html> 可逐一測試 32 個範例的拆線、重接、群組複製與移動、復原與重做，並核對元件屬性、介質、分支及求解程式碼。
 
 開啟 <http://127.0.0.1:8000/tests/engine.html> 可執行結果解析與模型驗證測試，<http://127.0.0.1:8000/tests/replay.html> 可測試介面和結果重播，<http://127.0.0.1:8000/tests/canvas.html> 可測試畫布視角，<http://127.0.0.1:8000/tests/cache.html> 可測試本機資源快取。<http://127.0.0.1:8000/tests/reconstruction.html> 從空白畫布重建兩個範例並比較狀態及產生碼；在網址加上 `?simulate=1` 會使用已安裝資源實際模擬原始和重建模型並比較所有結果，未安裝時跳過，不會下載資源。
 

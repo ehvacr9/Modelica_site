@@ -580,6 +580,10 @@ const CircuitLayout = (() => {
     [8,115,9,115,9,123,60,123,60,118]
   ];
   function tutorial(sample) {
+    if (CircuitEngine.isAhu(sample.tutorial)) {
+      const router=WireRouter.create(sample.components,sample.wires,{separate:true});
+      return {...sample,wires:sample.wires.map((w,i)=>({...w,route:router.route(i)}))};
+    }
     if (sample.tutorial==="FanCoils.FourPipe") {
       return {...sample,wires:sample.wires.map((w,i)=>({...w,route:fanCoilRoutes[i].flatMap((x,j,row)=>
         j%2 ? [] : [{x:x*12,y:row[j+1]*12}])}))};

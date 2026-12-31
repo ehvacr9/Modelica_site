@@ -300,6 +300,28 @@ test("large event traces preserve both sides without increasing the cell budget"
   assert(rejected,"應在建立欄位前檢查總資料量");
 });
 
+test("VAV systems retain official experiments, wiring and editable design data",()=>{
+  for (const [key,stop,parts,wires,parameter,value] of [
+    ["SingleZone.VAV.Examples.Guideline36",864000,24,41,"mAir","0.9[kg/s]"],
+    ["VAVReheat.ASHRAE2006",172800,11,19,"ACHSou",8],
+    ["VAVReheat.Guideline36",172800,11,19,"ACHSou",8],
+    ["AirHandlersFans.VAVMultiZone",10000,18,19,"dpAir","120[Pa]"]
+  ]) {
+    const data=CircuitEngine.createTutorial(key), code=CircuitEngine.generate(data,true);
+    assert(data.stopTime===stop && data.components.length===parts && data.wires.length===wires &&
+      (code.match(/connect\(/g)||[]).length===wires,key+" 模擬時間或接線不符");
+    data.parameters[parameter]=value;
+    assert(CircuitEngine.generate(data,true)!==code,key+" 設計值未更新");
+    if (key.startsWith("VAVReheat")) {
+      assert(code.includes("BaseClasses."+key.split(".")[1]+" hvac(") &&
+        code.includes("(ACHSou)*flo.VRooSou") && code.includes("flo.AFloCor"),key+" 分區資料不符");
+    } else if (key.startsWith("AirHandlersFans")) {
+      assert(code.includes("dat=datAll.VAV_1") && code.includes("VAV_1(cfg=VAV_1.cfg)") &&
+        code.includes("MediumHeaWat = MediumW") && code.includes("MediumChiWat = MediumW"),"空調箱資料或介質不符");
+    } else assert(code.includes("ChillerDXHeatingEconomizer hvac(") &&
+      code.includes("SingleZone.VAV.Controller con(") && code.includes("occupancy={occStart,occEnd}") && data.parameters.occStart==="28800[s]" && data.parameters.occEnd==="64800[s]","單區控制或時段不符");
+  }
+});
 test("FourPipe web pressure law keeps the original controller, settings, wiring and desktop export",async()=>{
   const data=CircuitEngine.createTutorial("FanCoils.FourPipe");
   data.components.find(p=>p.id==="fanCoiUni3").dpAir_nominal=145;

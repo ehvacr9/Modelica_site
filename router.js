@@ -10,11 +10,27 @@ const WireRouter = (() => {
   const controlPins=[[0,24],[0,12],[0,0],[0,-12],[0,-24],[1,-24],[1,-12],[3,24],[3,12],[3,0],[3,-12],[3,-24],[1,0],[1,12],[2,-24],[2,0],[2,24]];
   const coilPins=[[0,24],[0,0],[3,24],[1,-24],[2,-12],[2,12],[1,0],[1,24],[0,-24],[3,0],[3,-24]];
   const zonePins=[[0,-12],[0,12],[1,0],[2,-24],[2,0],[2,24]];
+  // Ordered by the connector declarations in StudioParts. Each side runs
+  // clockwise, so the opposite face reverses the tangential offset.
+  const row=(side,...offsets)=>offsets.map(offset=>[side,offset]);
+  const bank=(side)=>row(side,-36,-24,-12,0,12,24);
+  const fiveZone=[...row(2,-24,-12,0,12,24),...row(1,24,12,0,-12,-24),
+    ...row(0,-12,12),...row(3,24,12,0,-12,-24),[0,-24]];
+  const ahuPins={
+    mzASHRAE2006:fiveZone,mzGuideline36:fiveZone,
+    mzFloor:[...row(0,24,12,0,-12,-24),...row(1,-24,-12,0,12,24),...row(3,-12,12)],
+    szController:[...bank(0),...bank(3),...bank(1),...bank(2)],
+    szVav:[[2,-12],[2,12],[1,0],[0,12],[1,-24],[3,0],[0,0],[0,-12],[0,-24],[1,12],[1,24],[2,-24],[2,0],[2,24],[3,-24]],
+    szZone:[[0,12],[0,-12],[1,0],[3,0]],
+    ahuEnergy:[...row(0,24,12,-12,-24),[2,0]],
+    vavTemplate:[[0,0],[0,-24],[2,0],[2,24],...row(3,24,12,-12,-24),...row(1,-24,24,0)],
+    ahuWater:row(0,12,-12),ahuAir2:row(0,0,24),ahuAir3:row(0,0,24,-24)
+  };
   function port(part, name) {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
-    const pins=part.type==="fcuZone"?zonePins:part.type.startsWith("fcuControl")?controlPins:
-      ["fcuNone","fcuWaterBased","fcuElectric"].includes(part.type)?coilPins:null;
+    const pins=ahuPins[part.type] || (part.type==="fcuZone"?zonePins:part.type.startsWith("fcuControl")?controlPins:
+      ["fcuNone","fcuWaterBased","fcuElectric"].includes(part.type)?coilPins:null);
     if (pins) {
       const [side,offset]=pins[Number(name.slice(3))];
       const [dx,dy]=directions[(rotation/90+side)%4];

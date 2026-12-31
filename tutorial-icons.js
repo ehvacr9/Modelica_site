@@ -231,5 +231,22 @@ const tutorialIcons = (() => {
       path("fan","M67 24 L85 36 L67 48 Z"),
       ...(mode==="None"?[]:[path("hot",mode==="WaterBased"?"M46 12 H55 V60 H46 Z":"M50 12 L56 12 L51 31 H57 L45 60 L49 38 H44 Z")])];
   }
+  const vav=[path("metal",frame),path("white","M27 14 H93 V58 H27 Z"),
+    path("fan","M40 18 H46 V54 H40 Z"),path("hot","M49 18 H55 V54 H49 Z"),
+    path("fan","M59 36 A15 15 0 1 0 89 36 A15 15 0 1 0 59 36"),
+    path("white","M69 25 L85 36 L69 47 Z"),ink("M27 36 H38 M29 24 L37 48")];
+  const floor=[control,ink("M30 8 H90 V64 H30 Z M46 24 H74 V48 H46 Z M30 8 L46 24 M90 8 L74 24 M30 64 L46 48 M90 64 L74 48")];
+  Object.assign(icons,{
+    szVav:vav,szZone:room,szWeather:icons.fcuWeather,ahuWeather:icons.fcuWeather,
+    szController:icons.fcuControlWaterBased,ahuWeatherBus:icons.solarBus,ahuFeedback:icons.plantFeedback,
+    ahuBoolean:[control,axis,ink("M35 49 H53 V22 H85")],ahuEnergy:[control,ink("M76 14 H43 L63 36 L43 58 H76")],
+    mzFloor:floor,mzASHRAE2006:[...vav,ink("M28 6 H92")],mzGuideline36:[...vav,ink("M28 9 H40 L47 3 H63 L70 9 H92")],
+    vavTemplate:vav,ahuData:icons.towerData,ahuBus:icons.solarBus,ahuBAS:icons.towerData,ahuZoneSignals:floor,
+    ahuBoxSignals:[control,ink("M29 20 H90 V52 H29 Z M46 23 L69 49 M47 49 L68 23")],
+    ahuPressure:[path("metal",disk),face("white","M34 36 A26 26 0 1 0 86 36 A26 26 0 1 0 34 36"),
+      ink("M40 36 A20 20 0 0 1 80 36 M60 36 L71 20 M52 47 H68")],
+    ahuResistance:[control,path("fan","M24 28 H96 V44 H24 Z"),path("metal","M38 20 L60 30 L82 20 V52 L60 42 L38 52 Z")],
+    ahuAir2:icons.airBoundary,ahuAir3:icons.airBoundary,ahuWater:icons.fcuWater1
+  });
   return icons;
 })();
