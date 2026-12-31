@@ -1709,11 +1709,32 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
   });
 
+  test("duration and absolute end time remain synchronized for a nonzero start",()=>{
+    const data=app.eval('CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop")');
+    const change=(id,value)=>{
+      $(id).value=value;
+      $(id).dispatchEvent(new app.Event("change",{bubbles:true}));
+    };
+    try {
+      app.installModel(data);
+      assert($("duration-label").textContent==="3 天","應顯示三天的模擬時長");
+      const revision=app.eval("revision");
+      change("duration-unit","3600");
+      assert($("simulation-duration").value==="72" && app.eval("revision")===revision,"切換單位不能變更模型");
+      change("simulation-duration","1.5");
+      assert(app.eval("model.stopTime")===15643800 && $("stop-time").value==="15643800","應計入非零起始時間");
+      change("stop-time","15724800");
+      assert($("duration-label").textContent==="1 天","結束時間應同時更新時長");
+      change("simulation-duration","0");
+      assert($("simulation-duration").value==="1" && app.eval("model.stopTime")===15724800,"無效時長應還原");
+    } finally { app.loadSystem1(); }
+  });
+
   test("simulation end-time settings stay separate from component properties", () => {
     const menu = $("simulation-settings-menu");
     const toggle = $("simulation-settings-toggle");
     const panel = $("simulation-settings-panel");
-    assert(menu && !menu.open && $("stop-time").value === "10800" &&
+    assert(menu && !menu.open && $("duration-label").textContent==="3 小時" && $("stop-time").value === "10800" &&
       $("stop-time").closest("#simulation-settings-panel") === panel &&
       !doc.querySelector("#model-settings .simulation-settings"),
       "模擬時間應獨立於元件屬性面板，且保留範例時間");

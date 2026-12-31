@@ -1840,8 +1840,6 @@ function render(refreshProperties = true) {
   const canvas = $("canvas-world");
   canvas.querySelectorAll(".node").forEach(node => node.remove());
   const spec = CircuitEngine.tutorials.get(model.tutorial);
-  $("tutorial-start").hidden = !spec;
-  $("tutorial-start").textContent = spec ? "起始時間 " + spec.startTime + " 秒" : "";
   for (const item of model.components) canvas.append(makeNode(item));
   $("empty").hidden = model.components.length > 0;
   $("count").textContent = `${model.components.length} 個元件 · ${model.wires.length} 條連線`;
@@ -2090,7 +2088,7 @@ function installModel(sample) {
     model.parameterDescriptions = Object.fromEntries(Object.keys(sample.parameters)
       .filter(name => Object.hasOwn(exampleDescriptions,name)).map(name => [name, exampleDescriptions[name]]));
   }
-  $("stop-time").value = model.stopTime;
+  syncSimulationTime();
   selected = null; pending = null; $("wire-hint").textContent = "就緒";
   inspectorDraft.clear();
   openParameters();
@@ -3135,7 +3133,7 @@ document.addEventListener("pointerdown", event => {
   if (menu.open && !menu.contains(event.target)) menu.open = false;
 }, true);
 document.addEventListener("keydown", event => {
-  if (simulationController || !$("parameters").hidden) return;
+  if (simulationController || (!$("parameters").hidden && !$("simulation-settings-menu").open)) return;
   const editable = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) ||
     document.activeElement.isContentEditable;
   const canvasActive = !$("modeling").hidden && !$("model-view").hidden && !document.querySelector("dialog[open]");
@@ -3166,7 +3164,7 @@ document.addEventListener("keydown", event => {
 $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
   propertyStates.delete(model);
-  if (model.tutorial) { delete model.tutorial; model.stopTime = 1; $("stop-time").value = 1; }
+  if (model.tutorial) { delete model.tutorial; model.stopTime = 1; syncSimulationTime(); }
   model.components = []; model.wires = []; delete model.parameters; delete model.parameterDescriptions;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 });
@@ -3517,14 +3515,43 @@ function loadExample(dialog, load) {
 }
 $("load-system2").addEventListener("click", () => loadExample("system2-dialog", loadSystem2));
 $("load-example").addEventListener("click", () => loadExample("example-dialog", loadSystem1));
-$("stop-time").addEventListener("change", event => {
-  const value = Number(event.target.value);
-  const start = CircuitEngine.tutorials.get(model.tutorial)?.startTime || 0;
-  if (!event.target.value || !Number.isFinite(value) || value <= start || value - start > 1e6) {
-    notify("結束時間必須大於 " + start + " 且不超過 " + (start + 1e6) + " 秒。", true); event.target.value = model.stopTime; return;
-  }
-  if (model.stopTime !== value) { model.stopTime = value; if (model.tutorial) renderProperties(); invalidate(); }
-});
+function simulationStart() {
+  return CircuitEngine.tutorials.get(model.tutorial)?.startTime ?? 0;
+}
+function syncSimulationTime(keepUnit=false) {
+  const start=simulationStart(), seconds=model.stopTime-start;
+  const unit=$("duration-unit");
+  if (!keepUnit) unit.value=String([86400,3600,60].find(scale=>seconds>=scale && seconds%scale===0) || 1);
+  const amount=seconds/Number(unit.value);
+  $("simulation-duration").value=String(+amount.toPrecision(12));
+  $("duration-label").textContent=+amount.toPrecision(7)+" "+unit.selectedOptions[0].textContent;
+  $("tutorial-start").textContent="起始時間 "+start+" 秒";
+  $("stop-time").value=model.stopTime;
+  $("stop-time").max=start+1e6;
+}
+$("duration-unit").addEventListener("change",()=>syncSimulationTime(true));
+for (const input of [$("simulation-duration"),$("stop-time")]) {
+  input.addEventListener("change",()=>{
+    const start=simulationStart(), duration=input.id==="simulation-duration";
+    const value=duration ? start+input.valueAsNumber*Number($("duration-unit").value) : input.valueAsNumber;
+    if (!Number.isFinite(value) || value<=start || value-start>1e6) {
+      notify(duration?"模擬時長必須大於 0 且不超過 1,000,000 秒。":
+        "結束時間必須大於 "+start+" 且不超過 "+(start+1e6)+" 秒。",true);
+      syncSimulationTime(true);
+      return;
+    }
+    if (model.stopTime!==value) {
+      model.stopTime=value;
+      if (model.tutorial) renderProperties();
+      invalidate();
+    }
+    syncSimulationTime(duration);
+  });
+  input.addEventListener("keydown",event=>{
+    if (event.key==="Enter") {event.preventDefault(); input.blur();}
+  });
+}
+syncSimulationTime();
 function locateIssue(issue) {
   $("check-dialog").close();
   activateTab("tab-modeling",primaryTabs);
@@ -3846,7 +3873,7 @@ $("load").addEventListener("change", async event => {
     for (const part of candidate.components)
       if (part.rotation === undefined) part.rotation = defaultRotation(part.type);
     const {adjusted, rerouted} = alignImportedModel(candidate);
-    model = candidate; selected = null; pending = null; $("wire-hint").textContent = "就緒"; $("stop-time").value = model.stopTime;
+    model = candidate; selected = null; pending = null; $("wire-hint").textContent = "就緒"; syncSimulationTime();
     activateTab("tab-modeling", primaryTabs); activateTab("tab-model-view", viewTabs);
     render(); fitView(); invalidate();
     notify(`模型已匯入。${adjusted ? " 元件與線路已對齊格點。" : ""}${rerouted ? " 部分手動線路已重新繞線。" : ""}`);
