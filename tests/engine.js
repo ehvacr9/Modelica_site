@@ -300,6 +300,33 @@ test("large event traces preserve both sides without increasing the cell budget"
   assert(rejected,"應在建立欄位前檢查總資料量");
 });
 
+test("HVAC equipment examples retain the official periods, connections and editable operating points",()=>{
+  const cases=[
+    ["HeatExchangers.WetCoilCounterFlowPControl",0,3600,17,16,"phiIn",0.65,"connect(con.y, val.y)"],
+    ["Chillers.ElectricEIR",0,14400,13,11,"cycleTime","3600[s]","connect(chi.on, greaterThreshold.y)"],
+    ["Movers.PumpsParallel",0,300,11,11,"tStop","120[s]","connect(const1.y, floMac1.y)"],
+    ["CoolingTowers.YorkCalc",15552000,15638400,17,18,"TLeaving","295[K]","connect(tow.TLvg, conFan.u_m)"],
+    ["DXSystems.SpaceCooling",15811200,16416000,31,48,"COPDesign",3.5,"connect(mulSpeCon.stage, mulStaDX.stage)"]
+  ];
+  for (const [key,start,stop,n,m,param,value,connection] of cases) {
+    const data=CircuitEngine.createTutorial(key), code=CircuitEngine.generate(data,true);
+    assert(CircuitEngine.tutorials.get(key).startTime===start && data.stopTime===stop,key+" 實驗時程不符");
+    assert(data.components.length===n && data.wires.length===m && (code.match(/connect\(/g)||[]).length===m &&
+      code.includes(connection),key+" 元件或接線不符");
+    data.parameters[param]=value;
+    assert(CircuitEngine.generate(data,true)!==code && CircuitEngine.generate(CircuitEngine.createTutorial(key),true)===code,
+      key+" 參數變更或重新載入失敗");
+  }
+});
+test("DX stage data are structural parameters and follow renamed coils",()=>{
+  const data=CircuitEngine.createTutorial("DXSystems.SpaceCooling");
+  data.components.find(p=>p.id==="mulStaDX").id="coil";
+  for(const w of data.wires) for(const end of [w.from,w.to]) if(end.id==="mulStaDX") end.id="coil";
+  data.parameters.coil_data=1;
+  const code=CircuitEngine.generate(data,true);
+  assert(code.includes("DXCoil coil_data_(nSta=2") && code.includes("datCoi=coil_data_") &&
+    (code.match(/Data.Generic.DXCoil /g)||[]).length===3,"多段式性能資料命名衝突");
+});
 test("VAV systems retain official experiments, wiring and editable design data",()=>{
   for (const [key,stop,parts,wires,parameter,value] of [
     ["SingleZone.VAV.Examples.Guideline36",864000,24,41,"mAir","0.9[kg/s]"],

@@ -759,6 +759,34 @@ const CircuitEngine = (() => {
     tutorial("VAVReheat."+mode,title,{
       ACHCor:6,ACHSou:6,ACHEas:9,ACHNor:6,ACHWes:7,THot:"318.15[K]",TCold:"279.15[K]",pSup:"306000[Pa]",pRet:"300000[Pa]"
     },0,172800);
+  // Preserve the source experiment periods. The coil and cycling systems use
+  // tighter DASSL tolerances to limit accumulated event timing drift.
+  const equipmentExamples = new Map();
+  function equipmentExample(key, title, parameters, start, duration, tolerance) {
+    tutorial(key,title,parameters,start,duration,tolerance);
+    equipmentExamples.set(key, tutorials.get(key));
+  }
+  equipmentExample("HeatExchangers.WetCoilCounterFlowPControl","濕式冷卻盤管送風溫度控制",{
+    T_a1_nominal:"278.15[K]",T_b1_nominal:"283.15[K]",T_a2_nominal:"303.15[K]",T_b2_nominal:"288.15[K]",
+    m1_flow_nominal:"0.1[kg/s]",m2_flow_nominal:"0.2*m1_flow_nominal*4200/1000*(T_a1_nominal-T_b1_nominal)/(T_b2_nominal-T_a2_nominal)",phiIn:0.8
+  },0,3600,1e-8);
+  equipmentExample("Chillers.ElectricEIR","水冷式冰水主機部分負載性能",{
+    mCon_flow_nominal:"19.24[kg/s]",mEva_flow_nominal:"10.35[kg/s]",dpWater:"6000[Pa]",cycleTime:"1800[s]"
+  },0,14400);
+  equipmentExample("Movers.PumpsParallel","並聯泵浦停機與逆流",{
+    mDesign:"1[kg/s]",rhoDesign:"1000[kg/m^3]",branchFlow:"0.5*mDesign",VMax:"mDesign/rhoDesign",dpMax:"8000[Pa]",tStop:"150[s]"
+  },0,300);
+  equipmentExample("CoolingTowers.YorkCalc","冷卻水塔風機與水泵控制",{
+    mDesign:"0.5[kg/s]",towerLoad:"-mDesign*4200[J/kg/K]*(35[K]-29.44[K])",waterHeat:"0.5*mDesign*4200[J/kg/K]*5[K]",
+    TLeaving:"291.15[K]",TSwitch:"295.15[K]"
+  },15552000,86400,1e-8);
+  equipmentExample("DXSystems.SpaceCooling","定頻、多段式與變頻直膨空調比較",{
+    eps:0.8,TASup_nominal:"291.15[K]",TRooSet:"297.15[K]",TOut_nominal:"303.15[K]",
+    THeaRecLvg:"TOut_nominal-eps*(TOut_nominal-TRooSet)",QRooInt_flow:"1000[W]",
+    QRooC_flow_nominal:"-QRooInt_flow-10E3[W/K]/30*(TOut_nominal-TRooSet)",
+    mA_flow_nominal:"1.3*QRooC_flow_nominal/1006[J/kg/K]/(TASup_nominal-TRooSet)",dTFan:"2[K]",
+    QCoiC_flow_nominal:"QRooC_flow_nominal+mA_flow_nominal*(TASup_nominal-THeaRecLvg-dTFan)*1006[J/kg/K]",COPDesign:3,SHRDesign:0.7
+  },15811200,604800,1e-8);
   const isAhu = key=>/^(SingleZone|VAVReheat)\./.test(key);
   const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
     expTowTApp:"towerApproach",PHVAC:"hvacPower",PIT:"itPower"}));
@@ -786,6 +814,7 @@ const CircuitEngine = (() => {
   function createTutorial(key) {
     const spec = tutorials.get(key);
     if (!spec) throw new Error("未知的教學範例。");
+    if (equipmentExamples.has(key)) return StudioParts.equipmentCircuit(spec);
     if (isAhu(key)) return StudioParts.ahu(spec);
     if (key==="FanCoils.FourPipe") return StudioParts.fourPipe(spec);
     const {nodes,edges} = tutorialGraph(key);
@@ -1771,6 +1800,9 @@ const CircuitEngine = (() => {
         for (const key of ["C", "R", "timeScale", "Ti","samplePeriod","EMax","V_nominal","V","A","f","conversionFactor"]) {
           if (settings.has(key) && read(key) <= 0) throw new Error(part.id + " 的 " + key + " 必須大於零。");
         }
+        if (definition.record && (read("Q_flow_nominal")>=0 || read("m_flow_nominal")<=0 ||
+            read("COP_nominal")<=0 || read("SHR_nominal")<=0 || read("SHR_nominal")>1))
+          throw Error(part.id+" 的冷卻能力須為負值，風量與性能係數須為正值，顯熱比須大於 0 且不超過 1。");
         if (definition.fcu) {
           if (read("QCooCoi_flow_nominal")>=0 || settings.has("QHeaCoi_flow_nominal") && read("QHeaCoi_flow_nominal")<=0)
             throw Error(part.id+" 的額定冷卻能力須為負值，加熱能力須為正值。");
@@ -1832,6 +1864,12 @@ const CircuitEngine = (() => {
           }
           return matches[0].id;
         }));
+        if (definition.record) {
+          let id=part.id+"_data";
+          while (data.components.some(p=>p.id===id) || Object.hasOwn(data.parameters || {},id)) id+="_";
+          lines.push("  parameter "+definition.record([...settings.values()]).replace("@name",id)+";");
+          extra.push("datCoi="+id);
+        }
         modifier = StudioParts.modifier(part.type, settings, binding, extra);
       }
       else if (part.type === "prescribedTemperature") {
@@ -2081,7 +2119,7 @@ const CircuitEngine = (() => {
   }
 
   async function runSimulation(data, status, allowDownloads, signal) {
-    if (isAhu(data.tutorial) || data.components.some(p=>types[p.type]?.packages || p.type==="fcuZone" || types[p.type]?.fcu || p.type.startsWith("fcuControl"))) {
+    if (isAhu(data.tutorial) || data.components.some(p=>types[p.type]?.className?.includes(".DXSystems.") || types[p.type]?.packages || p.type==="fcuZone" || types[p.type]?.fcu || p.type.startsWith("fcuControl"))) {
       if (preparedSession?.projected) releaseSession();
       return runAttempt(data,status,allowDownloads,signal,false);
     }
@@ -2150,7 +2188,7 @@ const CircuitEngine = (() => {
         abort = () => reject(new DOMException("模擬已中斷。", "AbortError"));
         signal?.addEventListener("abort", abort, {once: true});
         if (signal?.aborted) { abort(); return; }
-        const seconds = plant || fanCoils || ahu ? 21600 : 600;
+        const seconds = equipmentExamples.has(data.tutorial) || plant || fanCoils || ahu ? 21600 : 600;
         timer = setTimeout(() => reject(new Error(`OpenModelica 執行逾時（${seconds} 秒）。最後階段：${currentStage}。已停止運算，可重新執行。`)), seconds * 1000);
         initTimer = setTimeout(() => reject(new Error(`OpenModelica 初始化逾時（180 秒）。最後階段：${currentStage}。已停止運算；請檢查瀏覽器記憶體與本機資源包後重試。`)), 180000);
         worker.onerror = event => reject(new Error(`OpenModelica 載入失敗：${event.message || "請檢查網路連線及編譯器資源。"}`));
@@ -2239,7 +2277,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, isAhu, designFields, activeInput, missingDesignInputs, parameterDefinitions, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, equipmentExamples, isAhu, designFields, activeInput, missingDesignInputs, parameterDefinitions, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

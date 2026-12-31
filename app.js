@@ -2745,7 +2745,9 @@ function installModel(sample) {
 // against OpenModelica's ScalarVariable units, keeping unknown fields unlabelled.
 const resultFields = [
   ["溫度","K","TAirSup TSupSet TZonCooSet TZonHeaSet TOccCooSet TOccHeaSet TSup TUnoCooSet TUnoHeaSet TZon"],
-  ["溫差","K","setAdj"], ["時間","s","tNexOcc warUpTim cooDowTim"],
+  ["溫差","K","setAdj TRan TAppAct"], ["溫度","K","TLvg TEvaLvg TConLvg TRoo TSet TOut"],
+  ["部分負載率","1","PLR1 PLR2"], ["性能係數","1","COP"], ["轉速比","1","speRat"],
+  ["熱傳率","W","QEva_flow QCon_flow"], ["時間","s","tNexOcc warUpTim cooDowTim"],
   ["風機轉速比","1","yFan_actual yFan uFan"], ["盤管控制訊號","1","yCooCoi yHeaCoi uCoo uHea"],
   ["室內熱得密度","W/m²","qGai_flow[1] qGai_flow[2] qGai_flow[3]"],
   ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine"],
@@ -2811,7 +2813,7 @@ function variableQuantity(name) {
   const field = parts.slice(1).join(".")
     .replace(/^(?:port(?:_(?:air_|HW_|CHW_)?[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]?|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
   const meterUnit = field==="y" && ({
-    hvacPower:"W",itPower:"W",towerApproach:"K",energyIntegral:"J",batteryControl:"W"
+    hvacPower:"W",itPower:"W",towerApproach:"K",energyIntegral:"J",dxEnergy:"J",tempRamp:"K",supplySchedule:"K",batteryControl:"W"
   })[component.type];
   const xmlUnit = meterUnit || resultUnits.get(component.type + "." + parts.slice(1).join("."));
   const unit = xmlUnit?.replace("m3", "m³").replace("m2", "m²");
@@ -2838,7 +2840,7 @@ function drawPlot(result, times) {
     const i = next < 0 ? times.length-1 : next-1;
     const stopped = result.filter(s => s.mask && (s.mask[i] || (t > times[i] && s.mask[next])));
     hover.hidden = t < minT || t > replayTime || !stopped.length;
-    if (!hover.hidden) hover.textContent = stopped.map(s => s.variable).join("、") + " 停流，端口溫度不具代表性。";
+    if (!hover.hidden) hover.textContent = stopped.map(s => s.variable).join("、") + " 停流，端口溫度與衍生溫差不具代表性。";
   };
   const visible = result.filter(series => Number.isFinite(series.min));
   const minV = visible.length ? Math.min(...visible.map(series => series.min)) : 0;

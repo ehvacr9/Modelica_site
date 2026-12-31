@@ -246,5 +246,23 @@ const tutorialIcons = (() => {
     ahuResistance:[control,path("fan","M24 28 H96 V44 H24 Z"),path("metal","M38 20 L60 30 L82 20 V52 L60 42 L38 52 Z")],
     ahuAir2:icons.airBoundary,ahuAir3:icons.airBoundary,ahuWater:icons.fcuWater1
   });
+  const coolingCoil = [...icons.dryCoil,path("water-line","M40 61 H80 M48 64 V70 M60 64 V70 M72 64 V70")];
+  Object.assign(icons,{
+    tempRamp:[...meter,ink("M37 51 H48 L72 18 H83")],
+    runPulse:[...meter,ink("M37 50 V20 H56 V50 H74 V20 H84")],
+    speedStep:[...meter,ink("M37 20 H59 V50 H84")],
+    coolPID:icons.pid, tempBand:[...meter,ink("M42 49 H72 V21 H49 V49 M72 21 H85")], realSelect:icons.integerSwitch,
+    waterLoss:icons.ahuResistance,airLoss:icons.ahuResistance,testProbe:icons.waterProbe,
+    testWater:icons.fcuWater1,inletWater:icons.fcuWater1,returnWater:icons.fcuWater1,eirSource:icons.fcuWater1,
+    inletAir:icons.airBoundary,testAir:icons.airBoundary,humidityX:[control,ink("M42 51 L78 20 M44 17 A7 7 0 1 0 45 17 M75 41 A7 7 0 1 0 76 41")],
+    coilValveEq:valve,supplySchedule:icons.schedule,ratedWetCoil:coolingCoil,eirMcQuay:icons.electricEIR,
+    fixedSpeedPump:icons.waterPump,speedPump:[...icons.waterPump,ink("M36 60 L84 12 M71 12 H84 V25")],
+    testTower:icons.yorkTower,sfWeather:icons.fcuWeather,wetBus:icons.solarBus,
+    towerVolume:[control,path("fan","M30 28 Q45 18 60 28 T90 28 V65 H30 Z")],testHeat:icons.heatInput,
+    dxWeather:icons.fcuWeather,dxOutside:icons.airBoundary,dxRoom:room,dxFan:motor,dxRecovery:exchanger,
+    twoStage:icons.discreteTrim,dxP:icons.pid,dxEnergy:icons.energyIntegral,
+    dxSingleSpeed:icons.dryCoil,dxMultiStage:[...icons.dryCoil,ink("M36 63 H55 V54 H80")],
+    dxVariableSpeed:[...icons.dryCoil,ink("M36 66 L84 9 M71 9 H84 V22")]
+  });
   return icons;
 })();

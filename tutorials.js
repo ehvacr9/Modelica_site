@@ -1,5 +1,11 @@
 const TutorialView = (() => {
   const labels = {
+    T_a1_nominal:"冰水入口設計溫度",T_b1_nominal:"冰水出口設計溫度",T_a2_nominal:"進風設計溫度",T_b2_nominal:"出風設計溫度",
+    m1_flow_nominal:"額定冰水質量流率",m2_flow_nominal:"額定空氣質量流率",phiIn:"進風相對濕度（0 至 1）",
+    mCon_flow_nominal:"冷凝器水側質量流率",mEva_flow_nominal:"蒸發器水側質量流率",dpWater:"各段額定壓降",cycleTime:"主機啟停週期",
+    mDesign:"設計質量流率",rhoDesign:"設計水密度",branchFlow:"單一支路設計質量流率",VMax:"零揚程體積流率",dpMax:"泵浦截止壓差",tStop:"第一台泵浦停機時間",
+    towerLoad:"冷卻水塔額定散熱量（散熱為負）",waterHeat:"水槽熱負載",TLeaving:"冷卻水塔出水設定溫度",TSwitch:"泵浦啟停基準溫度",
+    COPDesign:"壓縮機額定性能係數",SHRDesign:"額定顯熱比",
     mAir:"額定空氣質量流率",QCoo:"額定冷卻能力",QHea:"額定加熱能力",TSupChi_nominal:"冰水出水溫度",
     occStart:"每日使用開始時間",occEnd:"每日使用結束時間",TOccHeaSetVal:"使用時段暖房設定",TOccCooSetVal:"使用時段冷房設定",
     TUnoHeaSetVal:"非使用時段暖房設定",TUnoCooSetVal:"非使用時段冷房設定",THot:"熱水供水溫度",TCold:"冰水供水溫度",pSup:"供水壓力",pRet:"回水壓力",
@@ -20,8 +26,15 @@ const TutorialView = (() => {
     VZone:"室內體積（m³）", mAir_flow_nominal:"額定空氣質量流率（kg/s）", hWall:"牆面對流熱傳係數（W/(m²·K)）",
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水質量流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
-  const path = key => key.startsWith("SingleZone.") ? "Buildings.Air.Systems."+key :
-    "Buildings.Examples." + (/^(ChillerPlant|FanCoils|VAVReheat)\./.test(key) ? "" : "Tutorial.") + key;
+  const fluidPaths = {
+    "HeatExchangers.WetCoilCounterFlowPControl": "Buildings.Fluid.HeatExchangers.Examples.WetCoilCounterFlowPControl",
+    "Chillers.ElectricEIR": "Buildings.Fluid.Chillers.Examples.ElectricEIR",
+    "Movers.PumpsParallel": "Buildings.Fluid.Movers.Examples.PumpsParallel",
+    "CoolingTowers.YorkCalc": "Buildings.Fluid.HeatExchangers.CoolingTowers.Examples.YorkCalc",
+    "DXSystems.SpaceCooling": "Buildings.Fluid.DXSystems.Cooling.AirSource.Examples.SpaceCooling"
+  };
+  const path = key => fluidPaths[key] || (key.startsWith("SingleZone.") ? "Buildings.Air.Systems."+key :
+    "Buildings.Examples." + (/^(ChillerPlant|FanCoils|VAVReheat)\./.test(key) ? "" : "Tutorial.") + key);
   function svg(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
     for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
@@ -113,8 +126,10 @@ const TutorialView = (() => {
     for (const [family, title] of Object.entries({
       SpaceCooling:"房間冷卻", SimpleHouse:"住宅熱傳與空調",
       Boiler:"鍋爐供暖", CDL:"控制描述語言",
+      HeatExchangers:"熱交換器與盤管", DXSystems:"直膨式空調",
       FanCoils:"風機盤管", "SingleZone.VAV":"單區變風量空調",
-      VAVReheat:"多區變風量再熱系統", ChillerPlant:"冰水機房"
+      VAVReheat:"多區變風量再熱系統", Movers:"泵浦與水路系統",
+      Chillers:"冰水主機", CoolingTowers:"冷卻水塔", ChillerPlant:"冰水機房"
     })) {
       const details = family === "SpaceCooling" ? $("sample").closest("details") : document.createElement("details");
       const summary = details.querySelector("summary") || document.createElement("summary");
@@ -136,6 +151,11 @@ const TutorialView = (() => {
     };
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "HeatExchangers.WetCoilCounterFlowPControl":"含凝結除濕的逆流濕式冷卻盤管。控制器依送風溫度與設定值的偏差調整水側二通閥，可觀察冰水入口升溫與設定值變化對送風溫度的影響。",
+      "Chillers.ElectricEIR":"以水冷式冰水主機測試冷凝器進水與蒸發器出水溫度對效率的影響。利用性能曲線計算部分負載下的耗電，依序改變冰水回水溫度、冷卻水進水溫度與冰水出水設定值。",
+      "Movers.PumpsParallel":"兩台並聯泵浦起初均以全速運轉。第 150 秒下達第一台泵浦的停機指令，觀察降速時支路流向反轉，以及另一台泵浦的流量變化。",
+      "CoolingTowers.YorkCalc":"以 York 性能關係式模擬冷卻水塔，使用舊金山氣象資料。依水槽溫度啟停泵浦，並以冷卻水塔出水溫度回授調節風機轉速。",
+      "DXSystems.SpaceCooling":"三個相同房間分別使用定頻、雙段式與變頻氣冷式直膨盤管。各自控制室溫，在相同氣象、風量與熱負載下比較壓縮機功率與七天累積耗電量。",
       "SingleZone.VAV.Examples.Guideline36":"單區變風量系統採用 ASHRAE Guideline 36 控制。BESTEST 600 熱區搭配氣冷式冰水主機與外氣冷房，透過室溫及送風溫度調節風機、盤管與外氣風門。可比較風機、加熱、冷卻及泵浦的累積耗能。",
       "VAVReheat.ASHRAE2006":"五區辦公樓層含核心區與四個周邊區，模型計入建築外殼漏風及開門造成的區間氣流。空調箱利用外氣冷房，各區以變風量箱及再熱盤管調節溫度，採 ASHRAE 2006 控制。",
       "VAVReheat.Guideline36":"使用與 ASHRAE2006 相同的五區辦公樓層及再熱型變風量系統，改採 ASHRAE Guideline 36 控制順序。可在相同氣象及分區換氣條件下比較兩套控制方式。",

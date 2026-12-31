@@ -43,10 +43,11 @@ const ResultView = (() => {
       if (a.port !== "y" || !["constant","realConstant"].includes(a.part.type)) continue;
       const pump = ["waterPump","presetPump"].includes(b.part.type) && b.port === "m_flow_in";
       const pid = b.part.type === "pid" && b.port === "u_s";
-      if (!pump && !pid) continue;
+      const switched = b.part.type==="realSelect" && ["u1","u3"].includes(b.port);
+      if (!pump && !pid && !switched) continue;
       const y = a.part.id + ".y", u = b.part.id + "." + b.port;
       const setting = a.part.type === "constant" ? a.part.k ?? 1 : a.part.value;
-      if (pid) parameters ??= CircuitEngine.parameterResults(model);
+      if (!pump) parameters ??= CircuitEngine.parameterResults(model);
       const unit = pump ? "kg/s" : parameters.get(setting)?.unit || "";
       let values = columns[index.get(y)] || columns[index.get(u)];
       if (!values) {
@@ -79,8 +80,11 @@ const ResultView = (() => {
     }
     for (const [name,i] of index) {
       const match = /^(.+)\.sta_([ab])([12]?)\.T$/.exec(name);
-      if (!match) continue;
-      const [,base,side,circuit] = match;
+      // YorkCalc derives range and approach from stream temperatures.
+      // The measured outlet TLvg remains a valid volume state when stopped.
+      const tower = /^(.+)\.(?:TRan|TAppAct)$/.exec(name);
+      if (!match && !(tower && ["testTower","yorkTower"].includes(parts.get(tower[1])?.type))) continue;
+      const [,base,side,circuit] = match || [name,tower[1],"a",""];
       const port = base + ".port_" + side + circuit + ".m_flow";
       const rate = index.has(port) ? port : base + ".m" + circuit + "_flow";
       if (!index.has(rate)) {

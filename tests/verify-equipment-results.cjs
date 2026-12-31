@@ -1,0 +1,95 @@
+// node tests/verify-equipment-results.cjs <web directory> <desktop directory>
+// Use <tutorial key>.csv (raw export) and <tutorial key>_res.csv respectively.
+// The web directory may instead contain <tutorial key>.json with [names,columns].
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const [web, desktop] = process.argv.slice(2);
+assert(web && desktop, "請指定網頁與桌面模擬輸出資料夾");
+for (const file of ["studio-parts","engine","result-units","result-view"])
+  vm.runInThisContext(fs.readFileSync(path.join(__dirname,"..",file+".js"),"utf8"), {filename:file});
+const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultView})");
+
+// Absolute engineering limits on the common grid, in SI units.
+// Control events are also compared independently at their actual timestamps.
+const checks = {
+  HeatExchangers: {"temSen.T":0.001,"hex.Q2_flow":0.1,"hex.mWat_flow":1e-7,"val.y":1e-5},
+  Chillers: {"chi.P":0.01,"chi.COP":1e-5,"chi.QEva_flow":0.01,"chi.TEvaLvg":0.0001,"chi.on":0},
+  Movers: {"floMac1.m_flow":1e-7,"floMac2.m_flow":1e-7,"floMac1.P":1e-5,"floMac2.P":1e-5},
+  CoolingTowers: {"tow.TLvg":0.001,"tow.TRan":0.001,"tow.TAppAct":0.001,"tow.PFan":0.1,"tow.Q_flow":1,
+    "pum.m_flow":0.0001,"swi.u1":0,"m_flow.y":0,"onOffCon.y":0},
+  DXSystems: {"rooSinSpe.TRoo":0.001,"rooMulSpe.TRoo":0.001,"rooVarSpe.TRoo":0.001,
+    "sinSpePow.y":360,"mulSpePow.y":360,"varSpePow.y":360}
+};
+function load(file, model) {
+  let raw;
+  if (fs.existsSync(file+".csv")) raw = engine.parseCsv(fs.readFileSync(file+".csv"));
+  else {
+    const [names,columns] = JSON.parse(fs.readFileSync(file+".json","utf8"));
+    raw={names,columns,timeIndex:names.indexOf("time")};
+  }
+  const data = view.prepare(raw, model), time = data.columns[data.timeIndex];
+  const {startTime:start,stopTime:stop} = engine.tutorials.get(model.tutorial);
+  assert.equal(time[0],start);
+  assert.equal(time.at(-1),stop);
+  let j=0;
+  const grid = Array.from({length:501},(_,i)=>{
+    const t=start+i*(stop-start)/500;
+    // Use post-event values if an event coincides with an output time.
+    while (j+1<time.length && time[j+1]<=t+0.0001) j++;
+    assert(Math.abs(time[j]-t)<=0.0001, file+" 缺少時間點 "+t);
+    return j;
+  });
+  return {...data,time,grid,index:new Map(data.names.map((name,i)=>[name,i]))};
+}
+function transitions(data,key,mode) {
+  const values=data.columns[data.index.get(key)];
+  assert(values,key);
+  return data.time.flatMap((t,i)=>i && mode(values[i])!==mode(values[i-1]) ? [[t,mode(values[i])]] : []);
+}
+function verify(key) {
+  const model=engine.createTutorial(key), limits=checks[key.split(".")[0]];
+  const a=load(path.join(web,key),model), b=load(path.join(desktop,key+"_res"),model);
+  const maximum={}, events={};
+  let common=0;
+  for (const [name,i] of a.index) {
+    const j=b.index.get(name);
+    assert.notEqual(j,undefined,key+" 桌面版缺少 "+name);
+    let max=0, valid=0;
+    for (const [k,x] of a.grid.entries()) {
+      const y=b.grid[k];
+      if (a.stopped.get(i)?.mask[x] || b.stopped.get(j)?.mask[y]) continue;
+      const left=a.columns[i][x],right=b.columns[j][y];
+      assert(Number.isFinite(left) && Number.isFinite(right),name);
+      max=Math.max(max,Math.abs(left-right));
+      valid++;
+    }
+    if (valid) maximum[name]=max;
+    common++;
+  }
+  assert.equal(common,b.index.size,key+" 輸出欄位集合不一致");
+  for (const [name,limit] of Object.entries(limits))
+    assert(maximum[name]<=limit,key+" "+name+" 最大差異 "+maximum[name]);
+  function checkEvents(name,limit,mode=value=>value) {
+    const x=transitions(a,name,mode),y=transitions(b,name,mode);
+    assert(x.length>0 && x.length===y.length,name+" 事件數不同或沒有事件");
+    const dt=Math.max(...x.map(([t,value],i)=>{
+      assert.equal(value,y[i][1],name);
+      return Math.abs(t-y[i][0]);
+    }));
+    assert(dt<=limit,name+" 事件時間差 "+dt);
+    events[name]={count:x.length,dt};
+  }
+  if (key.startsWith("Chillers.")) checkEvents("chi.on",0.0001);
+  if (key.startsWith("CoolingTowers.")) checkEvents("onOffCon.y",0.01);
+  if (key.startsWith("DXSystems.")) {
+    checkEvents("sinSpeDX.on",0.05);
+    checkEvents("mulStaDX.stage",0.05);
+    checkEvents("varSpeDX.speRat",0.05,x=>x>=0.2);
+  }
+  console.log(key, {web:a.time.length,desktop:b.time.length,common,events,
+    max:Object.fromEntries(Object.keys(limits).map(name=>[name,maximum[name]]))});
+}
+for (const key of engine.equipmentExamples.keys()) verify(key);

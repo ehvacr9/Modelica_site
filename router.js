@@ -17,6 +17,10 @@ const WireRouter = (() => {
   const fiveZone=[...row(2,-24,-12,0,12,24),...row(1,24,12,0,-12,-24),
     ...row(0,-12,12),...row(3,24,12,0,-12,-24),[0,-24]];
   const ahuPins={
+    dxOutside:[...row(2,-24,-12,0,12,24),[3,0],[0,0]],
+    dxRecovery:[[0,12],[2,-12],[2,12],[0,-12]],
+    ratedWetCoil:[[0,12],[2,-12],[0,-12],[2,12]],
+    eirMcQuay:[[0,12],[2,-12],[0,-12],[2,12],[1,0],[3,0]],
     mzASHRAE2006:fiveZone,mzGuideline36:fiveZone,
     mzFloor:[...row(0,24,12,0,-12,-24),...row(1,-24,-12,0,12,24),...row(3,-12,12)],
     szController:[...bank(0),...bank(3),...bank(1),...bank(2)],
