@@ -1608,6 +1608,9 @@ document.getElementById("app").addEventListener("load", async event => {
   test("equipment icons distinguish stages and fan curves, with signals facing the connected equipment", () => {
     const engine = app.eval("CircuitEngine"), router = app.eval("WireRouter");
     for (const types of [["dxSingleSpeed","dxMultiStage","dxVariableSpeed"],
+        ["plateNTU","flowWetCoil","dd_cooCoi","dd_heaCoi"],["tankLayers","tankEnhanced"],
+        ["tankTemp","tankPressure","coilFlowWater","coilFlowAir"],["airColumn","flowOpening","airSpace"],
+        ["dd_cor","dd_flo","dd_conFanRet","dd_controlBus","dd_TRooAir","dd_gaiPumPreCoi"],
         ["curveFan","eulerFan","efficiencyFan"],["speedPump","fixedSpeedPump"],
         ["ratedWetCoil","dxRecovery","branchLoad"],["airLoss","waterLoss","coilValveEq"]]) {
       const paths = types.map(type=>[...app.symbol(type,270).querySelectorAll("g path")]
@@ -1618,6 +1621,14 @@ document.getElementById("app").addEventListener("load", async event => {
       const data=engine.createTutorial(key);
       for (const p of data.components) {
         const pin=i=>router.port(p,"pin"+i);
+        if (["plateNTU","flowWetCoil"].includes(p.type))
+          assert(pin(0).dx===-1 && pin(1).dx===1 && pin(2).dx===1 && pin(3).dx===-1 &&
+            pin(0).y===pin(1).y && pin(2).y===pin(3).y && pin(0).y<pin(2).y,key+" 逆流端口錯位");
+        if (p.type==="airColumn") assert(pin(0).dy===-1 && pin(1).dy===1,"空氣柱上下端口錯位");
+        if (p.type==="dd_fanRet") assert(pin(0).dx===1 && pin(1).dx===-1 && pin(2).dy===-1,"雙風管回風機方向錯誤");
+        if (p.type==="dd_TRooAir") assert([0,1,2,3,4].every(i=>pin(i).dy===1),"室溫分接方向錯誤");
+        if (["dd_cor","dd_nor","dd_sou","dd_eas","dd_wes"].includes(p.type))
+          assert(pin(3).dy===-1 && pin(4).dy===-1 && pin(3).x<pin(4).x && pin(0).dy===1,"雙風管末端方向錯誤");
         if (p.type==="coolPID") assert(pin(1).dy===1 && pin(2).dx===1,key+" 控制器端口方向錯誤");
         if (["curveFan","eulerFan","efficiencyFan","speedPump","dxFan","resetDamper","coilValveEq"].includes(p.type))
           assert(pin(0).dx===-1 && pin(1).dx===1 && pin(2).dy===-1,key+" "+p.id+" 流向或控制端錯誤");

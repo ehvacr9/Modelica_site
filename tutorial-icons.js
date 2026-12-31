@@ -109,7 +109,7 @@ const tutorialIcons = (() => {
       ink("M36 54 H42 C48 53 45 9 57 13 S63 27 72 22 Q77 20 85 21"),
       face("probe-detail","M63 51 V35 H69 A4 4 0 0 1 69 43 H63 M78 35 H86 M82 35 V51 M78 51 H86")
     ],
-    gain: [path("control","M24 0 L96 36 L24 72 Z"),path("feedback","M42 23 V49 M55 30 L42 40 L55 49")],
+    gain: [path("control","M24 0 L96 36 L24 72 Z"),{...path("feedback","M42 23 V49 M55 30 L42 40 L55 49"),pivot:"49 36"}],
     constant: [control,axis,ink("M36 33 H84")],
     cdlNot:not, mslNot:not,
     andGate:[...gates,path("gate","M42 16 H57 A20 20 0 0 1 57 56 H42 Z")],
@@ -290,7 +290,7 @@ const tutorialIcons = (() => {
   const mixer=[metal("M30 0 H90 V64 H30 Z"),white("M31 16 H89 V32 H31 Z M31 40 H89 V56 H31 Z M52 26 H68 V46 H52 Z"),
     air("M24 24 H96 M24 48 H96 M60 24 V48"),path("resistance","M33 18 L47 30 M33 42 L47 54 M53 41 L67 31"),wire("M60 72 V57")];
   const deltaP=(line,duct)=>[line("M60 0 V72"),wire("M24 36 H35"),
-    path("probe","M24 36 A36 36 0 1 0 96 36 A36 36 0 1 0 24 36 Z"),
+    path("probe",disk),
     face("probe-detail","M38 36 A22 22 0 0 1 82 36 M42 35 H38 M78 35 H82 M60 14 V19 M45 20 L48 24 M75 20 L72 24"),
     face("sensor","M56 39 L72 23 L63 42 Z"),ink("M46 53 L52 42 L58 53 Z M64 55 V43 H71 Q78 48 71 50 H64"),
     path("detail",duct?"M67 66 H75 M71 62 V70 M67 5 H75":"M67 6 H75 M71 2 V10 M67 67 H75")];
@@ -482,27 +482,100 @@ const tutorialIcons = (() => {
       {d: "M 70 17 A 8 8 0 1 0 86 17 A 8 8 0 1 0 70 17 Z M 70 55 A 8 8 0 1 0 86 55 A 8 8 0 1 0 70 55 Z", className: "icon-medium-atom"}
     ]
   });
+  // The drawings use the connector order in StudioParts and the 270° grid in WireRouter.
+  const stratified = enhanced => [
+    water("M24 24 H40 M80 48 H96"),red("M24 48 H38 M60 0 V10"),
+    metal("M35 10 C35 -1 85 -1 85 10 V62 Q60 82 35 62 Z"),
+    path("terminal","M40 12 Q60 5 80 12 V25 H40 Z"),
+    path("bus","M40 25 H80 V44 H40 Z"),
+    path("pipe-body","M40 44 H80 V60 Q60 68 40 60 Z"),
+    ... (enhanced ? [shine("M40 17 H80 M40 31 H80 M40 38 H80 M40 51 H80 M40 57 H80")] : []),
+    shine("M44 13 V59"),path("detail","M35 10 Q60 20 85 10")
+  ];
+  const instrument=glyph=>[
+    path("probe",disk),ink(glyph)];
+  const flowBoundary=liquid=>[wire("M60 0 V14"),(liquid?water:air)("M24 36 H41"),
+    path("fan",disk),
+    white("M40 36 L76 14 V58 Z"),face("feedback","M53 42 V31 M53 34 Q59 27 61 35 V42 M61 34 Q68 27 69 35 V42")];
+  const coil=(waterTop,cooling)=>[vents,fins,
+    (waterTop?water:air)("M24 24 H96 M86 19 L93 24 L86 29"),
+    (waterTop?air:water)("M24 48 H96 M86 43 L93 48 L86 53"),
+    cooling ? path("pipe-body","M44 30 l-5 10 h10 Z M60 30 l-5 10 h10 Z M76 30 l-5 10 h10 Z")
+      : path("terminal","M44 41 l-5 -10 h10 Z M60 41 l-5 -10 h10 Z M76 41 l-5 -10 h10 Z")];
+  const terminalUnit=[control,red("M48 0 V34 L60 46"),water("M72 0 V34 L60 46"),
+    air("M60 46 V72"),metal("M36 15 H84 V32 H36 Z"),
+    path("probe-detail","M40 28 L55 19 M65 19 L80 28"),wire("M24 36 H36 V24 M84 24 V36 H96"),
+    path("signal","M54 55 H66 L60 63 Z")];
+  const tee=(line,up=false)=>[metal(disk),shine("M37 17 Q60 -4 83 17"),path("detail",up?"M24 31 H55 V0 M65 0 V31 H96 M24 41 H96":
+    "M24 41 H55 V72 M65 72 V41 H96 M24 31 H96"),line(up?"M24 36 H96 M60 0 V36":"M24 36 H96 M60 36 V72"),
+    metal(up?"M29 26 H35 V46 H29 Z M85 26 H91 V46 H85 Z M50 5 H70 V11 H50 Z":
+      "M29 26 H35 V46 H29 Z M85 26 H91 V46 H85 Z M50 61 H70 V67 H50 Z")];
+  const drive=[wire("M60 0 V10"),...motor,path("probe-detail","M33 62 L85 10 H69 M85 10 V26")];
+  const fanDrive=[control,face("fan","M34 39 A20 20 0 1 0 74 39 A20 20 0 1 0 34 39 Z"),
+    face("white","M46 26 L67 39 L46 52 Z"),ink("M39 58 L83 14 H69 M83 14 V28")];
+  const setpoint=(hot,curve)=>[control,axis,face(hot?"flow":"pipe",curve)];
   Object.assign(icons,{
-    flowWetCoil:wet,plateValve:icons.coilValveEq,hotPID:icons.coolPID,
-    plateNTU:[...exchanger,shine("M41 54 L54 18 M53 54 L66 18 M65 54 L78 18")],
-    tankLayers:[...icons.towerVolume,red("M35 18 H85 M35 25 H85"),water("M35 46 H85 M35 54 H85")],
-    tankEnhanced:[...icons.towerVolume,red("M35 14 H85 M35 21 H85 M35 28 H85"),water("M35 42 H85 M35 49 H85 M35 56 H85")],
-    tankSupply:icons.inletWater,tankReturn:reservoir,variableAirSink:icons.inletAir,variableWaterSink:icons.eirSource,
-    enthalpyMeter:[...meter,ink("M49 24 V48 M71 24 V48 M49 36 H71")],
-    humidityProbe:[...meter,face("pipe-body","M60 15 Q36 50 60 53 Q84 50 60 15 Z")],
-    integralSignal:icons.ahuEnergy,weightedSum:[control,ink("M45 36 H75 M60 21 V51")],
-    tempPulse:icons.runPulse,heatStep:icons.speedStep,ambientWave:[control,axis,ink("M35 36 Q46 4 60 36 T85 36")],
-    tankTemp:icons.schedule,tankPressure:icons.schedule,coilFlowWater:icons.supplySchedule,coilFlowAir:icons.supplySchedule,
-    flowOpening:[...resistance(air),ink("M60 8 V28 M60 44 V64")],airColumn:[control,air("M50 5 V67 M70 5 V67 M60 58 V14 M53 21 L60 14 L67 21")],
-    airSpace:icons.mixingVolume
+    plateNTU:[housing("M32 0 H88 V72 H32 Z"),...Array.from({length:6},(_,i)=>metal("M"+(37+i*8)+" 10 h4 v52 h-4 Z")),
+      red("M24 24 H96 M84 17 L91 24 L84 31"),water("M96 48 H24 M36 41 L29 48 L36 55")],
+    flowWetCoil:[vents,fins,water("M24 24 H96 M84 19 L91 24 L84 29"),
+      air("M96 48 H24 M36 43 L29 48 L36 53"),
+      ...[46,60,74].map(x=>path("pipe-body",`M${x} 29 q-9 14 0 15 q9 -1 0 -15Z`))],
+    plateValve:icons.coilValveEq,hotPID:icons.coolPID,
+    tankLayers:stratified(false),tankEnhanced:stratified(true),
+    tankSupply:[...reservoir,wire("M96 36 H86"),water("M24 24 H30 M24 48 H30")],
+    tankReturn:[...reservoir,wire("M96 36 H86"),water("M24 24 H30 M24 48 H30")],
+    variableAirSink:flowBoundary(false),variableWaterSink:flowBoundary(true),
+    enthalpyMeter:instrument("M50 24 V48 M70 24 V48 M50 36 H70 M59 19 H62"),
+    humidityProbe:[path("probe",disk),
+      face("pipe-body","M60 16 C57 23 46 34 46 41 A14 14 0 0 0 74 41 C74 34 63 23 60 16 Z"),
+      face("highlight","M53 47 L67 32 M53 33 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M64 45 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0")],
+    integralSignal:[control,ink("M76 14 Q63 7 61 22 L57 50 Q55 65 43 58")],
+    weightedSum:[path("control",disk),
+      ink("M49 28 H63 M56 21 V35 M55 45 H69")],
+    tempPulse:chartIcon("M35 49 H43 V21 H62 V49 H80 V21 H86"),heatStep:chartIcon("M35 20 H58 V49 H86"),
+    ambientWave:chartIcon("M35 36 Q47 4 60 36 T85 36"),
+    tankTemp:chartIcon("M35 18 H60 V49 H86"),tankPressure:chartIcon("M35 51 H51 V38 H66 V24 H80 V38 H86"),
+    coilFlowWater:chartIcon("M35 19 H46 L63 52 H86"),coilFlowAir:chartIcon("M35 19 H55 L66 51 L76 36 H86"),
+    flowOpening:[air("M24 36 H96"),metal("M48 0 H72 V20 L62 29 H58 L48 20 Z M48 72 H72 V52 L62 43 H58 L48 52 Z"),
+      shine("M52 4 V18 L58 23 M52 68 V54 L58 49")],
+    airColumn:[metal("M24 22 H96 V50 H24 Z"),shine("M24 26 H96"),air("M24 36 H96"),
+      path("detail","M28 9 H92 M28 0 V18 M92 0 V18 M28 63 H92 M28 54 V72 M92 54 V72"),path("feedback","M36 31 L27 36 L36 41 M84 31 L93 36 L84 41")],
+    airSpace:[path("dark",disk),air("M60 0 V11 M60 61 V72"),red("M24 36 H36"),
+      shine("M37 26 H70 Q80 26 76 18 Q72 13 68 19 M35 36 H81 Q89 36 86 30 M38 46 H69 Q80 46 75 54 Q71 59 66 53")],
+    dd_weaDat:icons.fcuWeather,dd_weaBus:icons.solarBus,dd_flo:floor,
+    dd_amb:[path("dark",disk),shine("M34 31 H79 M41 41 H84 M49 51 H74")],
+    dd_fil:[...resistance(air),shine("M40 8 H80 M40 64 H80")],
+    dd_preHeaCoi:coil(false,false),dd_heaCoi:coil(true,false),dd_cooCoi:coil(true,true),
+    dd_fanSupCol:drive,dd_fanSupHot:drive,dd_fanRet:[wire("M60 72 V62"),...drive.slice(1)],dd_pumPreHea:[wire("M60 0 V8"),...motor,face("white","M62 15 H69 V21 H62 Z")],
+    dd_sinHea:reservoir,dd_sinCoo:reservoir,dd_souHea:reservoir,dd_souCoo:reservoir,
+    dd_valCoo:icons.coilValve,dd_valHea:icons.coilValve,dd_valPreHea:icons.coilValveEq,
+    dd_TPreHeaCoi:probe(air),dd_TRet:probe(air),dd_TMix:probe(air),dd_TCoiCoo:probe(air),dd_TCoiHea:probe(air),
+    dd_VOut1:instrument("M48 24 L60 49 L72 24 M58 19 H62"),
+    dd_cor:terminalUnit,dd_sou:terminalUnit,dd_eas:terminalUnit,dd_nor:terminalUnit,dd_wes:terminalUnit,
+    dd_splCol1:tee(water),dd_splCol2:tee(water,true),dd_splHotColDec:tee(air),
+    dd_conFanSupHot:fanDrive,dd_conFanSupCol:fanDrive,dd_conFanRet:fanDrive,
+    dd_conTMix:icons.coolPID,dd_conCooCoi:icons.coolPID,dd_heaCoiCon:icons.coolPID,
+    dd_conPreHeatCoi:[control,axis,red("M36 17 H48 L72 51 H86"),ink("M36 39 H55 V51 H86")],
+    dd_TSupSetHea:setpoint(true,"M35 19 H48 L75 49 H86"),dd_TSetCoo:setpoint(false,"M35 49 H48 L75 19 H86"),
+    dd_TSetHot:setpoint(true,"M35 21 H56 V34 H72 V46 H86"),dd_TMixSet:[control,axis,red("M35 19 L54 36 H85"),water("M35 36 H66 L85 50")],
+    dd_TSetRoo:[control,axis,red("M35 50 H48 V39 H74 V50 H85"),water("M35 16 H48 V27 H74 V16 H85")],
+    dd_occSch:scheduleIcon("M35 56 H46 V41 H76 V56 H86"),
+    dd_modeSelector:[control,face("bus","M33 30 H47 V42 H33 Z M73 10 H87 V22 H73 Z M73 50 H87 V62 H73 Z"),
+      ink("M47 36 L73 16 M66 16 H73 V23 M73 56 H51 V47 M45 52 L51 46 L57 52")],
+    dd_controlBus:[path("bus","M24 12 L36 0 H84 L96 12 L86 62 L74 72 H46 L34 62 Z"),path("bus-dots","M42 29 h3 M59 29 h3 M76 29 h3 M51 42 h3 M68 42 h3")],
+    dd_TRooAir:[control,path("signal","M30 34 H90 V43 H30 Z"),wire("M24 36 H30 M36 43 V72 M48 43 V72 M60 43 V72 M72 43 V72 M84 43 V72")],
+    dd_TOut:[control,wire("M24 36 H96"),path("signal","M73 29 L86 36 L73 43 Z")],
+    dd_min:[control,ink("M34 46 V29 L42 39 L50 29 V46 M57 29 V46 M65 46 V29 L83 46 V29")],
+    dd_ave:[control,ink("M34 46 L40 28 L46 46 M36 40 H44 M49 28 L56 46 L63 28 M86 28 H70 V46 H86 M70 37 H83")],
+    dd_conEco:chartIcon("M35 49 H48 L60 19 H72 L84 49"),
+    dd_eco:[metal(frame),air("M24 36 H96 M60 72 V36 L84 12 V0"),wire("M60 0 V19"),
+      path("probe-detail","M33 25 L46 47 M48 56 L73 62 M65 13 L85 29")],
+    dd_gaiPumPreCoi:icons.gain,dd_pStaPre_Set:chartIcon("M35 36 H86"),dd_pStaBui_Set:chartIcon("M35 36 H86")
   });
-  for(const [id,def] of Object.entries(StudioParts.parts)) {
-    if(!id.startsWith("dd_")) continue;
-    const cls=def.className;
-    const match=Object.entries(StudioParts.parts).find(([k,p])=>!k.startsWith("dd_") && p.className===cls && icons[k]);
-    icons[id]=match?icons[match[0]]:/SupplyBranch/.test(cls)?icons.szVav:
-      /Floor/.test(cls)?icons.mzFloor:/FanVFD/.test(cls)?icons.coolPID:
-      /Junction/.test(cls)?icons.airMixer:/Bus/.test(cls)?icons.ahuWeatherBus:icons.gain;
+  for(const zone of ["Roo1","Sou","Eas","Nor"]) {
+    icons["dd_splRet"+zone]=tee(air);
+    icons["dd_splSup"+zone+"Hot"]=tee(air);
+    icons["dd_splSup"+zone+"Col"]=tee(air);
   }
   return icons;
 })();

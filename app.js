@@ -283,8 +283,9 @@ const gradientColors = {
   outside: ["#e6e6e6", "#303030"],
   waterSink: ["#e6e6e6", "#303030"],
   waterSource: ["#aad5ff", "#000000"],
-  ...Object.fromEntries(["airBoundary","airSix","dxOutside","testAir","outsidePressure","ahuAir2","ahuAir3","airSink"].map(t=>[t,["#777f8e","#171f29"]])),
-  ...Object.fromEntries(["airFan","plantFan","pressureFan","waterPump","presetPump","pressurePump",
+  ...Object.fromEntries(["airSpace","dd_amb","airBoundary","airSix","dxOutside","testAir","outsidePressure","ahuAir2","ahuAir3","airSink"].map(t=>[t,["#777f8e","#171f29"]])),
+  ...Object.fromEntries(["dd_fanSupHot","dd_fanSupCol","dd_fanRet","dd_pumPreHea","dd_sinHea","dd_sinCoo","dd_souHea","dd_souCoo",
+      "tankSupply","tankReturn","variableAirSink","variableWaterSink","airFan","plantFan","pressureFan","waterPump","presetPump","pressurePump",
       "condenserPump","fcuWater1","fcuWater3","ahuWater","outdoorFlow","returnFlow","speedPump","fixedSpeedPump","primaryPump","curveFan","eulerFan","efficiencyFan",
     "supplyDpFan","returnDpFan","dxFan","inletAir","inletWater","eirSource","testWater","waterRef","returnWater"]
     .map(t=>[t,["#65c4ff","#003379"]]))

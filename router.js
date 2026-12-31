@@ -18,8 +18,37 @@ const WireRouter = (() => {
     ...row(0,-12,12),...row(3,24,12,0,-12,-24),[0,-24]];
   const dxPins=[[0,0],[2,0],[0,24],[1,0],[3,0]];
   const topSignal=[[0,0],[2,0],[1,0]];
+  const terminalPins=[[3,0],[0,0],[2,0],[1,-12],[1,12],[2,24]];
+  const coilWaterFirst=[[0,12],[2,-12],[0,-12],[2,12]];
   const ahuPins={
+    dd_cor:terminalPins,dd_sou:terminalPins,dd_eas:terminalPins,dd_wes:terminalPins,
+    dd_nor:[...terminalPins.slice(0,5),[0,24],[0,-24],[2,24]],
+    dd_heaCoi:coilWaterFirst,dd_cooCoi:coilWaterFirst,dd_preHeaCoi:coilWaterFirst,
+    dd_sinCoo:[[2,0]],dd_souCoo:[[2,0]],dd_souHea:row(2,-12,12),dd_sinHea:row(2,-12,12),
+    dd_weaDat:[[2,0]],dd_amb:[[3,0],[2,0],[1,0]],
+    dd_TOut:[[2,0],[0,0]],dd_TRooAir:[...row(3,12,0,-12,-24,24),[0,0]],
+    dd_eco:[[1,0],[0,0],[1,24],[2,0],[3,0]],
+    dd_splCol2:[[1,0],[2,0],[0,0]],
+    dd_gaiPumPreCoi:[[2,0],[0,0]],
+    dd_conFanSupHot:[[0,0],[0,24],[2,0],[3,0]],dd_conFanSupCol:[[0,0],[0,24],[2,0],[3,0]],
+    dd_conFanRet:[[0,0],[2,0],[0,24],[3,0]],
+    dd_heaCoiCon:[[0,0],[3,0],[2,0]],dd_conCooCoi:[[2,0],[3,0],[0,0]],dd_conTMix:[[2,0],[0,0],[3,0]],
     // Equipment ports follow the physical circuit first, then the signal leads.
+    dd_fanSupCol:topSignal,dd_fanSupHot:topSignal,dd_fanRet:[[0,0],[2,0],[3,0]],dd_pumPreHea:topSignal,
+    dd_valCoo:topSignal,dd_valHea:topSignal,dd_valPreHea:topSignal,
+    dd_TMix:topSignal,dd_TRet:topSignal,dd_TPreHeaCoi:topSignal,dd_TCoiHea:topSignal,dd_TCoiCoo:topSignal,dd_VOut1:topSignal,
+    dd_splSupRoo1Hot:[[2,0],[3,0],[0,0]],dd_splSupRoo1Col:[[2,0],[3,0],[0,0]],
+    dd_splSupNorHot:[[0,0],[3,0],[2,0]],dd_splSupNorCol:[[0,0],[3,0],[2,0]],
+    dd_splRetRoo1:[[2,0],[3,0],[0,0]],dd_splRetNor:[[2,0],[3,0],[0,0]],
+    dd_splRetSou:[[2,0],[0,0],[3,0]],dd_splRetEas:[[2,0],[0,0],[3,0]],
+    plateValve:topSignal,hotPID:[[0,0],[3,0],[2,0]],
+    plateNTU:[[0,12],[2,-12],[2,12],[0,-12]],
+    flowWetCoil:[[0,12],[2,-12],[2,12],[0,-12]],
+    humidityProbe:topSignal,enthalpyMeter:[[0,0],[2,0],[3,0]],
+    tankLayers:[[0,12],[2,12],[0,-12],[1,0]],tankEnhanced:[[0,12],[2,12],[0,-12],[1,0]],
+    tankSupply:[[0,-12],[0,12],[2,0]],tankReturn:[[0,12],[0,-12],[2,0]],
+    weightedSum:[[0,12],[0,-12],[2,0]],airSpace:[[3,0],[1,0],[0,0]],
+    variableAirSink:[[0,0],[1,0]],variableWaterSink:[[0,0],[1,0]],
     coolPID:[[0,0],[3,0],[2,0]],
     coilValveEq:topSignal,speedPump:topSignal,
     testProbe:topSignal, inletAir:[[0,0],[3,0],[2,0]],
@@ -53,7 +82,7 @@ const WireRouter = (() => {
   function port(part, name) {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
-    if(part.type.startsWith("dd_")) {
+    if(part.type.startsWith("dd_") && !ahuPins[part.type]) {
       const i=Number(name.slice(3));
       const side=[0,2,3,1][i%4], offset=[0,24,-24,12][Math.floor(i/4)];
       const [dx,dy]=directions[(rotation/90+side)%4];
