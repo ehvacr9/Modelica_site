@@ -203,7 +203,7 @@ function activateTab(tabId, choices, restoring=false) {
   return true;
 }
 
-const primaryTabs = [["model-parameters", "parameters"], ["tab-modeling", "modeling"], ["tab-plotting", "plotting"]];
+const primaryTabs = [["model-parameters", "parameters"], ["tab-modeling", "modeling"], ["tab-solver", "solver"], ["tab-plotting", "plotting"]];
 const viewTabs = [["tab-model-view", "model-view"], ["tab-code-view", "code-view"]];
 function wireTabs(choices) {
   for (const [id] of choices) {
@@ -3128,12 +3128,8 @@ function removeSelected() {
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
 }
 $("delete").addEventListener("click", removeSelected);
-document.addEventListener("pointerdown", event => {
-  const menu = $("simulation-settings-menu");
-  if (menu.open && !menu.contains(event.target)) menu.open = false;
-}, true);
 document.addEventListener("keydown", event => {
-  if (simulationController || (!$("parameters").hidden && !$("simulation-settings-menu").open)) return;
+  if (simulationController || !$("parameters").hidden) return;
   const editable = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) ||
     document.activeElement.isContentEditable;
   const canvasActive = !$("modeling").hidden && !$("model-view").hidden && !document.querySelector("dialog[open]");
@@ -3147,13 +3143,6 @@ document.addEventListener("keydown", event => {
       !event.altKey && !editable && canvasActive) {
     event.preventDefault();
     optimizeLayout();
-    return;
-  }
-  const menu = $("simulation-settings-menu");
-  if (event.key === "Escape" && menu.open) {
-    event.preventDefault();
-    menu.open = false;
-    $("simulation-settings-toggle").focus();
     return;
   }
   if (canvasActive && !editable && (event.key === "Delete" || event.key === "Backspace")) {
@@ -3525,8 +3514,7 @@ function syncSimulationTime(keepUnit=false) {
   const amount=seconds/Number(unit.value);
   $("simulation-duration").value=String(+amount.toPrecision(12));
   $("duration-label").textContent=+amount.toPrecision(7)+" "+unit.selectedOptions[0].textContent;
-  $("simulation-settings-toggle").setAttribute("aria-label","模擬時間 "+$("duration-label").textContent);
-  $("tutorial-start").textContent="起始時間 "+start+" 秒";
+  $("tutorial-start").value=start;
   $("stop-time").value=model.stopTime;
   $("stop-time").max=start+1e6;
 }
@@ -3641,7 +3629,7 @@ $("simulate").addEventListener("click",()=>startSimulation());
 async function startSimulation(confirmed=false) {
   if (simulationController) return;
   if (moduleOperation) { notify("請等待資源包下載或清除完成。", true); return; }
-  if (!activateTab("tab-modeling", primaryTabs)) return;
+  if (!activateTab("tab-solver", primaryTabs)) return;
   const issues=CircuitEngine.checkModel(model);
   if (issues.some(i=>i.level==="error" || (!confirmed && i.level==="warning"))) {
     showModelCheck(issues);
@@ -3650,7 +3638,6 @@ async function startSimulation(confirmed=false) {
   const button = $("simulate"), current = revision;
   const controller = new AbortController();
   simulationController = controller;
-  $("simulation-settings-menu").open = false;
   clearResults();
   document.querySelector("main").inert = true;
   document.querySelector(".topbar").inert = true;
@@ -3919,7 +3906,6 @@ function restoreSheet(saved) {
   stopLayoutAnimation();
   clearResults();
   $("message").hidden=true;
-  $("simulation-settings-menu").open=false;
   model=saved?.model ?? {diagramVersion:2,components:[],wires:[],stopTime:1};
   selected=saved?.selected ?? null;
   pending=null;
@@ -3978,8 +3964,7 @@ function selectSheet(sheet) {
 }
 
 function updateSheetTabs() {
-  $("time-case").textContent=activeSheet.name+" · 模擬時間";
-  $("simulation-settings-toggle").title="調整「"+activeSheet.name+"」的模擬時間";
+  $("time-case").textContent=activeSheet.name;
   for (const sheet of sheets) {
     const current=sheet===activeSheet;
     sheet.item.classList.toggle("current",current);

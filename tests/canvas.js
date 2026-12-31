@@ -1741,37 +1741,17 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
-  test("simulation end-time settings stay separate from component properties", () => {
-    const menu = $("simulation-settings-menu");
-    const toggle = $("simulation-settings-toggle");
-    const panel = $("simulation-settings-panel");
-    const timeBox=toggle.getBoundingClientRect(), bar=doc.querySelector(".sheet-bar").getBoundingClientRect();
-    assert(toggle.scrollWidth<=toggle.clientWidth && toggle.scrollHeight<=toggle.clientHeight &&
-      timeBox.left>=$("add-sheet").getBoundingClientRect().right && timeBox.right<=bar.right &&
-      timeBox.top>=bar.top && timeBox.bottom<=bar.bottom,"模擬時間應固定在 Case 列右側");
-    assert(menu && !menu.open && $("duration-label").textContent==="3 小時" && $("stop-time").value === "10800" &&
-      $("stop-time").closest("#simulation-settings-panel") === panel &&
-      !doc.querySelector("#model-settings .simulation-settings"),
-      "模擬時間應獨立於元件屬性面板，且保留範例時間");
-    toggle.click();
-    assert(menu.open && app.getComputedStyle(panel).display !== "none" && panel.getBoundingClientRect().bottom<=bar.top,
-      "模擬設定按鈕未開啟結束時間設定");
-    const node = doc.querySelector('.node[aria-label$=" TOut"]');
-    node.setPointerCapture = () => {};
-    node.dispatchEvent(new app.PointerEvent("pointerdown", {
-      bubbles:true, button:0, pointerId:41, clientX:0, clientY:0
-    }));
-    node.dispatchEvent(new app.PointerEvent("pointerup", {
-      bubbles:true, button:0, pointerId:41, clientX:0, clientY:0
-    }));
-    assert(!menu.open && $("properties").classList.contains("properties-form"),
-      "選取元件後設定面板應收合，並顯示元件屬性");
-    menu.open = true;
-    doc.dispatchEvent(new app.KeyboardEvent("keydown", {
-      key:"Escape", bubbles:true, cancelable:true
-    }));
-    assert(!menu.open && doc.activeElement === toggle,
-      "Escape 應關閉設定並將焦點還原至設定按鈕");
+  test("solver tab groups time controls and simulation launch", () => {
+    const tabs = [...doc.querySelectorAll('.primary-tabs [role="tab"]')];
+    assert(tabs.map(t=>t.textContent).join("/")==="參數/建模/求解設定/結果","工作區分頁順序錯誤");
+    $("tab-solver").click();
+    assert(!$("solver").hidden && $("modeling").hidden && $("tab-solver").getAttribute("aria-selected")==="true" &&
+      ["simulation-duration","duration-unit","stop-time","simulate"].every(id=>$("solver").contains($(id)) && $(id).offsetWidth),
+      "求解設定應包含時間與執行按鈕");
+    assert($("tutorial-start").readOnly && $("duration-label").textContent==="3 小時" && $("stop-time").value==="10800",
+      "應保留範例時間");
+    $("tab-modeling").click();
+    assert($("solver").hidden && !$("simulate").offsetWidth,"離開求解設定應隱藏執行按鈕");
   });
 
   test("module manager requires opt-in and displays download failures without changing the model", async () => {
@@ -1843,11 +1823,13 @@ document.getElementById("app").addEventListener("load", async event => {
           $("component-dialog").scrollWidth <= $("component-dialog").clientWidth &&
           doc.documentElement.scrollWidth <= app.innerWidth;
         $("close-component").click();
-        const menu = $("simulation-settings-menu");
-        menu.open = true;
-        const settings = rect($("simulation-settings-panel"));
-        view.settingsFit = settings.left >= 0 && settings.right <= app.innerWidth;
-        menu.open = false;
+        const previousTab = doc.querySelector(".primary-tabs .active");
+        $("tab-solver").click();
+        view.settingsFit = ["simulation-duration","duration-unit","stop-time","simulate"].every(id=>{
+          const box = rect($(id));
+          return box.right > box.left && box.left >= 0 && box.right <= app.innerWidth;
+        });
+        previousTab.click();
         $("modules-dialog").showModal();
         const modules = rect($("modules-dialog"));
         view.modulesFit = modules.left >= 0 && modules.right <= app.innerWidth;
@@ -1956,7 +1938,11 @@ document.getElementById("app").addEventListener("load", async event => {
       second.dispatchEvent(new app.MouseEvent("dblclick",{bubbles:true}));
       assert(second.textContent==="冷房測試","畫布改名失敗");
       app.loadSystem2();
+      $("tab-solver").click();
       change("stop-time",7200);
+      first.click();
+      second.click();
+      assert(!$("solver").hidden && $("stop-time").value==="7200","切換 Case 應還原求解設定頁與時間");
       assert($("time-case").textContent.includes("冷房測試") && $("duration-label").textContent==="2 小時","時間設定應顯示目前 Case 名稱與時長");
       const result={names:["time","vol.T","fan.m_flow"],columns:[[0,3600,7200],[290,291,292],[0,1,0]],timeIndex:0};
       app.showResults(result);

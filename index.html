@@ -7,13 +7,12 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-27">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-28">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">◈</span><div><strong>Modelica Studio</strong><small>OpenModelica 建模工作區</small></div></div>
     <div class="top-actions"><span id="compiler-status" class="status">模擬使用已下載資源包</span><button id="manage-modules" class="button subtle" aria-haspopup="dialog">資源包下載</button><button id="export-model" class="button subtle" aria-haspopup="dialog" aria-controls="export-dialog">匯出模型</button><label class="button subtle">匯入模型<input id="load" type="file" accept=".json,application/json" hidden></label>
-      <button id="simulate" class="button primary">▶　執行模擬</button>
     </div>
   </header>
   <main class="layout" id="sheet-workspace">
@@ -37,6 +36,7 @@
       <div class="primary-tabs" role="tablist" aria-label="工作區">
         <button id="model-parameters" class="tab" role="tab" aria-selected="false" aria-controls="parameters" tabindex="-1">參數</button>
         <button id="tab-modeling" class="tab active" role="tab" aria-selected="true" aria-controls="modeling">建模</button>
+        <button id="tab-solver" class="tab" role="tab" aria-selected="false" aria-controls="solver" tabindex="-1">求解設定</button>
         <button id="tab-plotting" class="tab" role="tab" aria-selected="false" aria-controls="plotting" tabindex="-1">結果</button>
         <span class="pill" id="result-state" role="status">尚未執行</span>
       </div>
@@ -57,6 +57,30 @@
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
           <button id="tab-code-view" class="view-tab" role="tab" aria-selected="false" aria-controls="code-view" tabindex="-1">程式碼視圖</button>
+        </div>
+      </section>
+      <section id="solver" role="tabpanel" aria-labelledby="tab-solver" hidden>
+        <div class="solver-card">
+          <header><h2>模擬時間</h2><span id="time-case"></span></header>
+          <label for="tutorial-start">起始時間</label>
+          <div class="simulation-settings-field">
+            <input id="tutorial-start" type="number" readonly value="0"><span>秒</span>
+          </div>
+          <label for="simulation-duration">模擬時長</label>
+          <div class="simulation-settings-field">
+            <input id="simulation-duration" type="number" step="any" min="0" value="1" required>
+            <select id="duration-unit" aria-label="模擬時長單位">
+              <option value="1">秒</option><option value="60">分鐘</option><option value="3600">小時</option><option value="86400">天</option>
+            </select>
+          </div>
+          <label for="stop-time">結束時間</label>
+          <div class="simulation-settings-field">
+            <input id="stop-time" type="number" min="0" step="any" value="1" required><span>秒</span>
+          </div>
+          <footer>
+            <span>模擬時長 <strong id="duration-label">1 秒</strong></span>
+            <button id="simulate" class="button primary">▶　執行模擬</button>
+          </footer>
         </div>
       </section>
       <section id="plotting" class="plotting-panel" role="tabpanel" aria-labelledby="tab-plotting" hidden>
@@ -107,27 +131,6 @@
     <nav class="sheet-bar" aria-label="Case 工作區">
       <div id="sheet-tabs" role="tablist" aria-label="Case 分頁"></div>
       <button id="add-sheet" type="button" title="新增 Case" aria-label="新增 Case">＋</button>
-      <details id="simulation-settings-menu" class="simulation-settings-menu">
-        <summary id="simulation-settings-toggle" class="button subtle" aria-controls="simulation-settings-panel" title="調整模擬時間">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="8"/><path d="M10 5v5l3 2"/></svg>
-          <span class="duration-title">模擬時間</span><strong id="duration-label">1 秒</strong><span aria-hidden="true">▴</span>
-        </summary>
-        <div id="simulation-settings-panel" class="simulation-settings-panel" aria-label="模擬時間設定">
-          <h3 id="time-case"></h3>
-          <label for="simulation-duration">模擬時長</label>
-          <div class="simulation-settings-field">
-            <input id="simulation-duration" type="number" step="any" min="0" value="1" required>
-            <select id="duration-unit" aria-label="模擬時長單位">
-              <option value="1">秒</option><option value="60">分鐘</option><option value="3600">小時</option><option value="86400">天</option>
-            </select>
-          </div>
-          <p id="tutorial-start">起始時間 0 秒</p>
-          <label for="stop-time">結束時間</label>
-          <div class="simulation-settings-field">
-            <input id="stop-time" type="number" min="0" step="any" value="1" required><span>秒</span>
-          </div>
-        </div>
-      </details>
     </nav>
     <div id="case-menu" role="menu" aria-label="Case 操作" hidden>
       <button role="menuitem" id="rename-case">重新命名</button>
@@ -255,6 +258,6 @@
   <script src="./tutorials.js?v=20261231-20"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-27"></script>
+  <script src="./app.js?v=20261231-28"></script>
 </body>
 </html>

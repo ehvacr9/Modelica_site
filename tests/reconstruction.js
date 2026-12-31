@@ -165,9 +165,9 @@ document.getElementById("app").addEventListener("load", async event => {
         if (current.x !== part.x || current.y !== part.y)
           movePart(part.id, part.x - current.x, part.y - current.y);
       }
-      $("simulation-settings-menu").open = true;
+      $("tab-solver").click();
       change($("stop-time"), expected.stopTime);
-      $("simulation-settings-menu").open = false;
+      $("tab-modeling").click();
       for (const wire of expected.wires) {
         clickPort(wire.from);
         if (wire.branch) {

@@ -368,6 +368,7 @@ document.getElementById("app").addEventListener("load", async event => {
       finish = resolve;
     });
     try {
+      $("tab-solver").click();
       $("simulate").click();
       const before = app.eval("JSON.stringify(model)");
       assert($("simulation-dialog").open && doc.querySelector("main").inert &&
@@ -407,6 +408,7 @@ document.getElementById("app").addEventListener("load", async event => {
     };
     try {
       for (const escape of [false, true]) {
+        $("tab-solver").click();
         $("simulate").click();
         assert($("simulation-elapsed").textContent === "已耗時 0 秒", "重試時耗時應從零開始");
         assert(!$("simulation-progress").hasAttribute("value"),
@@ -415,7 +417,7 @@ document.getElementById("app").addEventListener("load", async event => {
         else $("cancel-simulation").click();
         await waitForSimulation();
         assert(signal.aborted && !$("simulation-dialog").open && !doc.querySelector("main").inert &&
-          $("result-state").textContent === "已中斷" && !$("modeling").hidden &&
+          $("result-state").textContent === "已中斷" && !$("solver").hidden && doc.activeElement === $("simulate") &&
           $("workspace-count").textContent === "0" &&
           !$("compiler-status").classList.contains("error"), "中斷應釋放畫布且不顯示舊結果或失敗提示");
       }
@@ -510,16 +512,17 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
   });
 
-  test("simulation failure unlocks the editor and stays on modeling", async () => {
+  test("simulation failure unlocks the editor and stays on solver settings", async () => {
     const engine = app.eval("CircuitEngine"), simulate = engine.simulate;
     engine.simulate = async () => { throw new Error("測試編譯失敗"); };
     try {
+      $("tab-solver").click();
       $("simulate").click();
       await waitForSimulation();
       assert(!$("simulation-dialog").open && !doc.querySelector("main").inert &&
-        !doc.querySelector(".topbar").inert && !$("modeling").hidden &&
+        !doc.querySelector(".topbar").inert && !$("solver").hidden && doc.activeElement === $("simulate") &&
         $("message").textContent === "測試編譯失敗" && $("result-state").textContent === "模擬失敗",
-        "失敗後應解鎖畫布、顯示錯誤且保留建模頁");
+        "失敗後應解鎖畫布、顯示錯誤且保留求解設定頁");
     } finally { engine.simulate = simulate; }
   });
 
