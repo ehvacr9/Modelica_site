@@ -343,6 +343,27 @@ document.getElementById("app").addEventListener("load", async event => {
     app.eval("variableSort = null");
   });
 
+  test("expanding a component grows the table and reveals its first variables",()=>{
+    const frame=app.frameElement, old=frame.style.cssText;
+    try {
+      frame.style.cssText="width:1440px;height:920px";
+      const names=["time",...Array.from({length:12},(_,i)=>"unit"+i+".T"),...Array.from({length:30},(_,i)=>"fan.x"+i)];
+      app.showResults({names,columns:names.map(()=>[0,1]),timeIndex:0});
+      $("tab-plotting").click();
+      app.resizeWorkspaceHeight(180);
+      const wrap=$("workspace-table-wrap");
+      wrap.scrollTop=wrap.scrollHeight;
+      const button=[...wrap.querySelectorAll(".workspace-group button")].find(b=>b.textContent.startsWith("fan"));
+      button.click();
+      const first=wrap.querySelector('[data-group="fan"]').getBoundingClientRect();
+      assert(wrap.offsetHeight>180 && first.bottom<=wrap.getBoundingClientRect().bottom+1,"展開後應自動加高並顯示首筆變數");
+      assert(button.getBoundingClientRect().top>=wrap.querySelector(".workspace-time").getBoundingClientRect().bottom-1,"時間列不可遮住元件名稱");
+      app.resizeWorkspaceHeight(220);
+      button.click();
+      assert(wrap.offsetHeight===220,"收合時不應改變手動高度");
+    } finally { frame.style.cssText=old;app.resizeWorkspaceHeight(240);app.loadSystem1(); }
+  });
+
   test("component tree keeps time first, selection and expansion across replay and Case restore",()=>{
     app.loadSystem2();
     app.showResults({names:["fan.P","vol.T","time","der(fan.P)","fan.port_a.p"],timeIndex:2,

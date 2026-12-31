@@ -3483,6 +3483,25 @@ function expandGroup(group,open) {
   for (const row of group.rows) row.hidden=!open;
 }
 
+function revealExpandedGroup(group) {
+  const wrap=$("workspace-table-wrap");
+  const panel=$("inspector-panel");
+  const top=wrap.getBoundingClientRect().top;
+  const bottom=Math.min(innerHeight,panel.getBoundingClientRect().bottom);
+  const available=bottom-top-$("workspace-height-resizer").offsetHeight-12;
+  const height=Math.min(available,wrap.scrollHeight+wrap.offsetHeight-wrap.clientHeight);
+  if (height>wrap.offsetHeight) resizeWorkspaceHeight(height);
+
+  // Keep the group heading below the sticky time row, even for very long groups.
+  const bounds=wrap.getBoundingClientRect();
+  const pinned=wrap.querySelector(".workspace-time").getBoundingClientRect().bottom;
+  const start=group.header.getBoundingClientRect().top;
+  const end=group.rows.at(-1).getBoundingClientRect().bottom;
+  const overflow=end-Math.min(bottom,bounds.top+wrap.clientTop+wrap.clientHeight);
+  const delta=Math.min(start-pinned,Math.max(0,overflow));
+  if (delta) wrap.scrollTop+=Math.ceil(delta);
+}
+
 function buildVariableGroups(body,expanded) {
   variableGroups=new Map();
   const types=new Map(model.components.map(c=>[c.id,definitions[c.type]?.name]));
@@ -3510,7 +3529,11 @@ function buildVariableGroups(body,expanded) {
       toggle.append(document.createTextNode(id),detail,count);
       cell.append(toggle);
       const group={header,toggle,count,rows:[]};
-      toggle.onclick=()=>expandGroup(group,toggle.getAttribute("aria-expanded")!=="true");
+      toggle.onclick=()=>{
+        const open=toggle.getAttribute("aria-expanded")!=="true";
+        expandGroup(group,open);
+        if (open) revealExpandedGroup(group);
+      };
       variableGroups.set(id,group);
     }
     row.dataset.group=id;
