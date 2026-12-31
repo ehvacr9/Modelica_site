@@ -3853,7 +3853,7 @@ $("load").addEventListener("change", async event => {
           !Object.hasOwn(candidate.parameters || {}, name) || typeof description !== "string" || description.length > 500)))
       throw new Error("參數說明格式無效。");
     await post("/api/model", candidate);
-    if (activeSheet!==targetSheet) throw new Error("畫布已切換，請在目標畫布重新匯入。");
+    if (activeSheet!==targetSheet) throw new Error("Case 已切換，請在目標 Case 重新匯入。");
     if (typeof candidate.stopTime !== "number" || !Number.isFinite(candidate.stopTime) || candidate.stopTime <= 0 || (!candidate.tutorial && candidate.stopTime > 1e6) ||
         candidate.components.some(item => !Number.isFinite(item.x) || !Number.isFinite(item.y) || Math.abs(item.x) > positionLimit || Math.abs(item.y) > positionLimit)) {
       throw new Error("元件位置或模擬時間無效。");
@@ -3991,10 +3991,10 @@ function updateSheetTabs() {
 }
 
 function renameSheet(sheet) {
-  const next=prompt("畫布名稱",sheet.name)?.trim();
+  const next=prompt("Case 名稱",sheet.name)?.trim();
   if (!next || next===sheet.name) return;
   if (next.length>40 || sheets.some(s=>s.name===next)) {
-    notify("請使用不重複且不超過 40 個字的畫布名稱。",true);
+    notify("請使用不重複且不超過 40 個字的 Case 名稱。",true);
     return;
   }
   sheet.name=next;
@@ -4008,7 +4008,7 @@ function closeSheet(sheet) {
   const rows=current?($("parameters").hidden?[]:[...$("parameter-rows").rows]):sheet.saved.draft?.rows;
   if ((target.components.length || Object.keys(target.parameters ?? {}).length || (current?simulationResult:sheet.saved.result) ||
        rows?.some(row=>[...row.querySelectorAll("textarea")].some(f=>f.value.trim()))) &&
-      !confirm("確定關閉「"+sheet.name+"」？此畫布的參數、模型與結果將會移除。")) return;
+      !confirm("確定關閉「"+sheet.name+"」？此 Case 的參數、模型與結果將會移除。")) return;
   const index=sheets.indexOf(sheet);
   sheets.splice(index,1);
   sheet.item.remove();
@@ -4021,7 +4021,7 @@ function closeSheet(sheet) {
 function addSheet() {
   if (simulationController) return;
   let name;
-  do { name="畫布 "+(++sheetSequence); } while (sheets.some(s=>s.name===name));
+  do { name="Case "+(++sheetSequence); } while (sheets.some(s=>s.name===name));
   const item=document.createElement("div"), tab=document.createElement("button"), close=document.createElement("button");
   const sheet={name,item,tab,close};
   item.className="sheet-item";

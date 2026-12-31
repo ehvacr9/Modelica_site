@@ -1453,7 +1453,14 @@ document.getElementById("app").addEventListener("load", async event => {
         "窄螢幕應隱藏桌面版欄寬調整把手");
       return;
     }
+    const checkCaseBar=()=>{
+      const bar=doc.querySelector(".sheet-bar").getBoundingClientRect();
+      assert(Math.abs(bar.left-workspace.getBoundingClientRect().left)<1 &&
+        Math.abs(bar.right-$("sheet-workspace").getBoundingClientRect().right)<1 &&
+        Math.abs(bar.bottom-sidebar.getBoundingClientRect().bottom)<1,"Case 列應從中央工作區左緣延伸到右側，元件庫維持全高");
+    };
     separator.dispatchEvent(new app.KeyboardEvent("keydown", {key:"End", bubbles:true}));
+    checkCaseBar();
     assert(sidebar.getBoundingClientRect().width <=
       Number(separator.getAttribute("aria-valuemax")) + 1 &&
       workspace.getBoundingClientRect().width >= 280 &&
@@ -1463,6 +1470,7 @@ document.getElementById("app").addEventListener("load", async event => {
     separator.dispatchEvent(new app.KeyboardEvent("keydown", {key:"Home", bubbles:true}));
     assert(sidebar.getBoundingClientRect().width >= 180,
       "左側欄不應縮小至最小寬度以下");
+    checkCaseBar();
   });
 
   test("left library separator responds to pointer dragging", () => {
@@ -1937,6 +1945,7 @@ document.getElementById("app").addEventListener("load", async event => {
       assert(tabs().length===2 && !$("modeling").hidden && app.eval("!model.components.length && !selected && !simulationResult") &&
         $("stop-time").value==="1","新增畫布應有獨立的空白模型");
       const second=tabs()[1];
+      assert(first.textContent==="Case 1" && second.textContent==="Case 2","分頁應使用 Case 編號");
       const footer=doc.querySelector(".sheet-bar").getBoundingClientRect();
       assert(footer.bottom<=app.innerHeight && (app.innerWidth<=700 || app.innerHeight<640 ||
         doc.querySelector(".view-tabs").getBoundingClientRect().bottom<=footer.top+1),"底部分頁不可蓋住建模視圖切換按鈕");
