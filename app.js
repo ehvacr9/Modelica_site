@@ -2046,15 +2046,15 @@ function render(refreshProperties = true) {
   updateCode();
 }
 
-function addComponent(type, x, y) {
+function appendComponent(candidate,type,x,y) {
   const baseId = type === "medium" ? "MediumA" : type === "waterMedium" ? "MediumW" : type;
   let index = 1;
-  if (type === "stateGraphRoot" && identifierInUse(model, type)) {
+  if (type === "stateGraphRoot" && identifierInUse(candidate, type)) {
     notify("狀態機根節點需使用專用名稱 stateGraphRoot，這個名稱已存在。", true);
     return;
   }
   let id = ["medium", "waterMedium", "stateGraphRoot"].includes(type) ? baseId : `${type}${index}`;
-  while (identifierInUse(model, id)) id = `${baseId}${++index}`;
+  while (identifierInUse(candidate, id)) id = `${baseId}${++index}`;
   if (Math.abs(x) > positionLimit || Math.abs(y) > positionLimit) {
     notify("元件位置超出畫布座標範圍，請先平移或填滿視窗。", true);
     return;
@@ -2070,7 +2070,6 @@ function addComponent(type, x, y) {
     component.tDefault = 293.15;
     component.xWater = 0.01;
   }
-  const candidate = structuredClone(model);
   for (const {type:mediumType} of CircuitEngine.mediumFields[type] || []) {
     if (!candidate.components.some(item => item.type === mediumType)) {
       const mediumKind = mediumType === "medium" ? "air" : "water";
@@ -2084,6 +2083,13 @@ function addComponent(type, x, y) {
     }
   }
   candidate.components.push(component);
+  return component;
+}
+
+function addComponent(type, x, y) {
+  const candidate = structuredClone(model);
+  const component = appendComponent(candidate,type,x,y);
+  if (!component) return;
   try { CircuitEngine.generate(candidate); }
   catch (error) {
     notify(`無法新增元件：${error.message}`, true);

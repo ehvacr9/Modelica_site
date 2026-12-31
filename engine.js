@@ -1098,7 +1098,7 @@ const CircuitEngine = (() => {
           `${source.names} 共 ${kw(source.total)} kW，${loads.map(b=>b.names).join("、")} 同時滿載約 ${kw(need)} kW。${spare}`,source.first);
       }
     }
-    if (!result) return;
+    if (!result) return banks;
     const time=result.columns[result.timeIndex], columns=new Map(result.names.map((name,i)=>[name,result.columns[i]]));
     const start=tutorials.get(data.tutorial)?.startTime??0;
     if (!time || time.length<2 || time[0]!==start || time.at(-1)!==data.stopTime ||
@@ -1341,7 +1341,7 @@ const CircuitEngine = (() => {
   }
 
   // Boundary ports terminate paths independently even when they share a medium.
-  function traceCircuits(circuits,state,values,rates,towerData,add) {
+  function traceCircuits(circuits,state,values,rates,towerData,add,design) {
     const references = new Set(["waterSink","outside","airBoundary","airSink","expansionVessel"]);
     const sources = new Set(["waterSource","outdoorFlow","returnFlow"]);
     const movers = new Set(["pressureFan","plantFan","pressurePump","condenserPump"]);
@@ -1394,7 +1394,7 @@ const CircuitEngine = (() => {
       function walk(start,edge) {
         if (seen.has(edge)) return;
         let node=start, direction=0, mixed=false, loss=0, head=0;
-        const steps=[], flows=[];
+        const steps=[], flows=[], drives=[];
         do {
           seen.add(edge);
           const {p,device,net,field,rate}=edge;
@@ -1412,7 +1412,10 @@ const CircuitEngine = (() => {
             if (direction && sign && direction!==sign) mixed=true;
             direction ||= sign;
             const v=values.get(p) || {};
-            if (movers.has(p.type)) head+=v.dp_nominal || 0;
+            if (movers.has(p.type)) {
+              drives.push(p);
+              head+=v.dp_nominal || 0;
+            }
             else if (p.type==="yorkTower") loss+=towerData?.dp_nominal ?? 0;
             else if (field.key!=="mediumId") {
               const side=field.key[6];
@@ -1430,6 +1433,8 @@ const CircuitEngine = (() => {
           const min=fmt(Math.min(...flows)), max=fmt(Math.max(...flows));
           notes.push((min===max ? min : min+"–"+max)+" kg/s");
         }
+        if (design && !mixed && !missing && loss>0 && drives.length===1)
+          design.pressure.set(drives[0],loss);
         if (loss>0) notes.push("已知額定壓降 "+fmt(loss/1000)+" kPa");
         if (head>0) notes.push("額定升壓 "+fmt(head/1000)+" kPa");
         if (!mixed && head>0 && loss>head) notes.push("此段壓降超過段內升壓，請核對其他動力來源");
@@ -1459,7 +1464,7 @@ const CircuitEngine = (() => {
     }
   }
 
-  function checkRatings(data,state,values,circuits,add) {
+  function checkRatings(data,state,values,circuits,add,design) {
     const waterCp=4184, airCp=1006; // J/(kg K), liquid water and dry-air estimates
     const fmt=x=>Number.isFinite(x) ? +x.toPrecision(5) : "超出範圍";
     const differs=(a,b)=>Math.max(a,b)>1.10*Math.min(a,b);
@@ -1563,8 +1568,9 @@ const CircuitEngine = (() => {
       if (nominal>0 && Math.abs(command)>nominal*1.1)
         warn("固定流量指令超過額定值",`指令為 ${fmt(command)} kg/s，額定為 ${fmt(nominal)} kg/s。請核對訊號來源與設備選型。`);
     }
-    traceCircuits(circuits,state,values,rates,towerData,add);
-    capacityChecks(data,values,circuits,add);
+    traceCircuits(circuits,state,values,rates,towerData,add,design);
+    const banks=capacityChecks(data,values,circuits,add);
+    if (design) Object.assign(design,{banks,values});
     const seen=new Set();
     for (const {from,to} of data.wires) {
       const keys=[from,to].map(e=>e.id+"."+e.port);
@@ -1580,12 +1586,18 @@ const CircuitEngine = (() => {
     }
   }
 
+  function sizingContext(data) {
+    const design={banks:[],values:new Map(),chiller:{...chiller},pressure:new Map()};
+    inspectModel(data,undefined,design);
+    return design;
+  }
+
   function checkModel(data,result) {
     try { return inspectModel(data,result); }
     catch (e) { return [{level:"error",title:"模型設定",detail:e.message}]; }
   }
 
-  function inspectModel(data,result) {
+  function inspectModel(data,result,design) {
     const issues = [];
     const add = (level,title,detail,part,port,metrics,paths) => issues.push({level,title,detail,id:part?.id,port,metrics,paths});
     const error = (title,detail,part,port) => add("error",title,detail,part,port);
@@ -1682,7 +1694,7 @@ const CircuitEngine = (() => {
         capacityChecks(data,values,circuits,add,result);
         return issues;
       }
-      checkRatings(data,state,values,circuits,add);
+      checkRatings(data,state,values,circuits,add,design);
     }
     // Include generator constraints such as branch references, enums and dependencies.
     try { generate(data,true); }
@@ -2252,7 +2264,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, inputSpec, designChoices, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, sizingContext, inputSpec, designChoices, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();
