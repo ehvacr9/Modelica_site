@@ -1,6 +1,32 @@
 "use strict";
 
 const tests = [];
+test("custom pump topology follows disconnection, reconnection and nominal direction",()=>{
+  const model={stopTime:10,components:[{type:"waterMedium",id:"w"},
+    ...["alpha","beta"].map(id=>({type:"pressurePump",id,m_flow_nominal:2,dp_nominal:60000}))],wires:[]};
+  const wire=(a,b)=>({from:{id:"alpha",port:"pin"+a},to:{id:"beta",port:"pin"+b}});
+  const paths=()=>CircuitEngine.checkModel(model).flatMap(i=>i.paths||[]);
+  assert(paths().length===2 && paths().every(line=>line.includes("未接")),"同介質不代表相連");
+  model.wires=[wire(0,0),wire(1,1)];
+  assert(paths().length===2 && paths().every(line=>line.includes("並聯支路") && line.includes("60 kPa")),"雙泵共用兩端應辨識並聯");
+  model.wires.pop();
+  assert(!paths().some(line=>line.includes("並聯")),"拆線後不可沿用舊拓撲");
+  model.wires=[wire(1,0)];
+  assert(paths().length===1 && paths()[0].includes("alpha → beta") && paths()[0].includes("120 kPa"),"串聯揚程錯誤");
+  model.wires.push(wire(0,1));
+  assert(paths().length===1 && paths()[0].includes("環路"),"反向接回不可判作並聯");
+});
+test("flow sides are isolated and branch flow checks use actual connector sets",()=>{
+  const model={stopTime:10,components:[{type:"waterMedium",id:"w"},
+    {type:"economizer",id:"hx",m1_flow_nominal:5,m2_flow_nominal:2},
+    ...["a","b"].map(id=>({type:"waterProbe",id,m_flow_nominal:1}))],wires:[]};
+  model.wires=["a","b"].map(id=>({from:{id:"hx",port:"pin1"},to:{id,port:"pin0"}}));
+  const issues=CircuitEngine.checkModel(model), sides=issues.filter(i=>i.paths);
+  assert(sides.length===2 && sides.some(i=>i.paths.join("").includes("hx〔第2側〕") && i.paths.length===1),"交換器兩側不可相通");
+  assert(issues.some(i=>i.title.includes("核對支路流量")),"共用接點未檢查流量");
+  model.components[1].m1_flow_nominal=2;
+  assert(!CircuitEngine.checkModel(model).some(i=>i.title.includes("核對支路流量")),"流量已平衡");
+});
 test("ClosedLoop export contains the same event blocks as the web run", async () => {
   const data = CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop");
   data.parameters.requestDelay = "90[s]";

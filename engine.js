@@ -62,6 +62,12 @@ const CircuitEngine = (() => {
     ]
   };
 
+  function fluidSide(part,port) {
+    const fields=mediumFields[part?.type];
+    if (!fields || !["air","water"].includes(connectorDomain(part.type,port))) return;
+    return fields[fields.length===2 && ["fluid1","fluid2","pin2","pin3"].includes(port) ? 1 : 0];
+  }
+
   // Each fluid side is one node. Heat transfer and signal wires never join circuits.
   function mediumCircuits(data) {
     const byId = new Map(data.components.filter(Boolean).map(part => [part.id, part]));
@@ -82,10 +88,8 @@ const CircuitEngine = (() => {
     }
     function side(end) {
       const part = byId.get(end?.id);
-      if (!part || !Object.hasOwn(mediumFields, part.type) || !["air","water"].includes(connectorDomain(part.type,end.port))) return;
-      const fields = mediumFields[part.type];
-      const index = fields.length === 2 && ["fluid1","fluid2","pin2","pin3"].includes(end.port) ? 1 : 0;
-      return nodes.get(part.id + "." + fields[index].key);
+      const field=fluidSide(part,end?.port);
+      if (field) return nodes.get(part.id+"."+field.key);
     }
     for (const wire of data.wires) {
       const a = side(wire?.from), b = side(wire?.to);
@@ -1112,6 +1116,119 @@ const CircuitEngine = (() => {
     if (!records) add("info","沒有可評估的負載曲線","此模型未提供可辨識的設備熱量或流量輸出，無法判定動態餘裕。");
   }
 
+  // Build a bipartite graph of connector nets and equipment sides. Boundary
+  // ports terminate paths independently, even when they share a medium.
+  function traceCircuits(circuits,state,values,rates,add) {
+    const references = new Set(["waterSink","outside","airBoundary","airSink","expansionVessel"]);
+    const sources = new Set(["waterSource","outdoorFlow","returnFlow"]);
+    const movers = new Set(["pressureFan","plantFan","pressurePump","condenserPump"]);
+    const fmt = n => +n.toPrecision(5);
+    for (const group of circuits) {
+      const graph = new Map(), edges = [], boundaries = new Set();
+      const vertex = (key,label) => {
+        if (!graph.has(key)) graph.set(key,{label,edges:[]});
+        return graph.get(key);
+      };
+      let missing=0;
+      for (const {part:p,field} of group) {
+        const multi = mediumFields[p.type].length===2;
+        const name = p.id+(multi ? "〔第"+field.key[6]+"側〕" : "");
+        const boundary = references.has(p.type) || sources.has(p.type);
+        if (references.has(p.type) || p.type==="g36Plant") boundaries.add(p.id);
+        for (const port of ports(p)) {
+          if (fluidSide(p,port)!==field) continue;
+          const key=p.id+"."+port;
+          if (!state.degree.has(key)) missing++;
+          const net=vertex("net:"+state.find(key),state.degree.has(key) ? "" : "未接 "+connectorName(p.type,port,p));
+          const device=vertex("part:"+(boundary ? key : name),name);
+          const edge={net,device,p,field,port,rate:rates.get(key)?.value};
+          net.edges.push(edge);
+          device.edges.push(edge);
+          edges.push(edge);
+        }
+      }
+      if (!edges.length) continue;
+      const nodes=[...graph.values()];
+      // A pair of machines may share an inlet and outlet without header
+      // components. Two opposing ports in a normal series run stay joined.
+      function portSign({p,port}) {
+        const connector=connectorName(p.type,port,p);
+        return /^port_a|^portCooCoiRet/.test(connector) ? 1 :
+          /^port_b|^portCooCoiSup/.test(connector) ? -1 : 0;
+      }
+      let branches=0;
+      for (const node of nodes) {
+        const [a,b]=node.edges;
+        const shared=node.edges.length===2 && a.net===node && a.device!==b.device &&
+          portSign(a)!==0 && portSign(a)===portSign(b);
+        node.stop=node.edges.length!==2 || shared;
+        if (!shared && node.edges.length<=2) continue;
+        branches++;
+        if (!node.label) node.label="分支點"+branches;
+      }
+      // Follow maximal series paths. Visit remaining degree-two rings once.
+      const paths=[], seen=new Set();
+      function walk(start,edge) {
+        if (seen.has(edge)) return;
+        let node=start, direction=0, mixed=false, loss=0, head=0;
+        const steps=[], flows=[];
+        do {
+          seen.add(edge);
+          const {p,device,net,field,rate}=edge;
+          const entering=node===net;
+          if (node.label) steps.push(node.label);
+          if (rate) flows.push(rate);
+          if (entering && device.edges.length===2) {
+            const sign=portSign(edge);
+            if (direction && sign && direction!==sign) mixed=true;
+            direction ||= sign;
+            const v=values.get(p) || {};
+            if (movers.has(p.type)) head+=v.dp_nominal || 0;
+            else if (field.key!=="mediumId") {
+              const side=field.key[6];
+              loss+=v["dp"+side] ?? v["dp"+side+"_nominal"] ?? 0;
+            } else loss+=(v.dp_nominal||0)+(v.dpValve_nominal||0)+(v.dpFixed_nominal||0)+(v.dpDamper_nominal||0);
+          }
+          node=entering ? device : net;
+          edge=node.edges.find(e=>!seen.has(e));
+        } while (node!==start && !node.stop && edge);
+        if (node.label && node!==start) steps.push(node.label);
+        if (direction<0) steps.reverse();
+        const a=direction<0 ? node : start, b=direction<0 ? start : node;
+        const notes=[];
+        if (flows.length) {
+          const min=fmt(Math.min(...flows)), max=fmt(Math.max(...flows));
+          notes.push((min===max ? min : min+"–"+max)+" kg/s");
+        }
+        if (loss>0) notes.push("已知額定壓降 "+fmt(loss/1000)+" kPa");
+        if (head>0) notes.push("額定升壓 "+fmt(head/1000)+" kPa");
+        if (!mixed && head>0 && loss>head) notes.push("此段壓降超過段內升壓，請核對其他動力來源");
+        paths.push({a,b,steps,notes,oriented:!!direction && !mixed});
+      }
+      for (const node of nodes) if (node.stop) for (const edge of node.edges) walk(node,edge);
+      for (const edge of edges) walk(edge.net,edge);
+      const lines=paths.map(path=>{
+        const {a,b,steps,notes,oriented}=path;
+        const parallel=oriented && a!==b && paths.some(other=>other!==path && other.oriented && other.a===a && other.b===b);
+        const kind=a===b ? "環路" : parallel ? "並聯支路" : steps.length>2 ? "串聯路徑" : "連接";
+        if (a===b) steps.push(steps[0]);
+        return kind+"　"+steps.join(oriented ? " → " : " — ")+(notes.length ? " · "+notes.join("、") : "");
+      });
+      for (const node of nodes) {
+        if (node.edges.length<3 || !node.edges.every(e=>e.rate && e.net===node)) continue;
+        const flows=node.edges.map(e=>e.rate).sort((a,b)=>b-a);
+        const sum=flows.slice(1).reduce((a,b)=>a+b,0);
+        if (flows[0]>sum*1.1) add("info",node.label+" · 請核對支路流量",
+          "最大額定流率 "+fmt(flows[0])+" kg/s 超過其餘支路合計 "+fmt(sum)+" kg/s 的 110%。",node.edges.find(e=>e.rate===flows[0]).p);
+      }
+      const domain=group[0].field.type==="medium" ? "風路" : "水路";
+      const reference=boundaries.size ? "壓力邊界或參考設備："+[...boundaries].join("、") :
+        "未辨識到外部壓力參考，請核對容積或設備內部的壓力設定。";
+      add("info",domain+"拓撲 · "+new Set(group.map(n=>n.part)).size+" 個元件 · "+branches+" 個分支點",
+        (missing ? missing+" 個端口未接。":"")+reference,group[0].part,undefined,undefined,lines);
+    }
+  }
+
   function checkRatings(data,state,values,circuits,add) {
     const waterCp=4184, airCp=1006; // J/(kg K), liquid water and dry-air estimates
     const fmt=x=>Number.isFinite(x) ? +x.toPrecision(5) : "超出範圍";
@@ -1216,6 +1333,7 @@ const CircuitEngine = (() => {
       if (nominal>0 && Math.abs(command)>nominal*1.1)
         warn("固定流量指令超過額定值",`指令為 ${fmt(command)} kg/s，額定為 ${fmt(nominal)} kg/s。請核對訊號來源與設備選型。`);
     }
+    traceCircuits(circuits,state,values,rates,add);
     capacityChecks(data,values,circuits,add);
     const seen=new Set();
     for (const {from,to} of data.wires) {
@@ -1239,7 +1357,7 @@ const CircuitEngine = (() => {
 
   function inspectModel(data,result) {
     const issues = [];
-    const add = (level,title,detail,part,port,metrics) => issues.push({level,title,detail,id:part?.id,port,metrics});
+    const add = (level,title,detail,part,port,metrics,paths) => issues.push({level,title,detail,id:part?.id,port,metrics,paths});
     const error = (title,detail,part,port) => add("error",title,detail,part,port);
     const warn = (title,detail,part) => add("warning",title,detail,part);
     if (!data.components.some(p=>!["medium","waterMedium","stateGraphRoot","towerData"].includes(p.type)))

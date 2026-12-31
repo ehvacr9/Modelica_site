@@ -1214,7 +1214,7 @@ function attachParameterPicker(input, item, field) {
       option.id = "parameter-option-" + name;
       option.setAttribute("role","option");
       const number = document.createElement("span");
-      number.textContent = displayParameter(value);
+      number.textContent = displayParameter(displayProperty(input,value));
       option.append(name, number);
       option.onpointerdown = event => event.preventDefault();
       option.onclick = () => {
@@ -1257,11 +1257,95 @@ function attachParameterPicker(input, item, field) {
   });
 }
 
+// Display conversions only. Model literals, expressions and defaults stay in native units.
+const propertyUnits = new WeakMap();
+function engineeringUnits(item, key, unit) {
+  const choices = [{name:unit,scale:1,offset:0}];
+  const add = (name,scale,offset=0,note="") => choices.push({name,scale,offset,note});
+  if (unit==="K") {
+    const difference = ["dTChi","dTOff","dTW","deaBan"].includes(key);
+    add(difference ? "Δ°C" : "°C",1,difference ? 0 : 273.15);
+  } else if (unit==="kg/s") {
+    add("kg/h",1/3600);
+    const fields = CircuitEngine.mediumFields[item.type];
+    const side = key==="m2_flow_nominal" || (item.type==="coolingCoil" && key==="value") ? 1 : 0;
+    const medium = fields?.[side]?.type;
+    if (medium) {
+      const density = medium==="medium" ? 1.2 : 1000;
+      const note = "依參考密度 "+density+" kg/m³ 換算，未校正溫壓。";
+      add("L/min",density/60000,0,note);
+      add("m³/h",density/3600,0,note);
+    }
+  } else if (unit==="Pa") {
+    add("kPa",1000); add("bar",100000);
+    if (key.startsWith("dp")) add("mH₂O",9806.65);
+  } else if (unit==="W") {
+    add("kW",1000); add("MW",1e6); add("RT",3516.8528420667);
+  } else if (unit==="s") {
+    add("min",60); add("h",3600);
+  } else if (unit==="J") {
+    add("kJ",1000); add("kWh",3600000);
+  } else if (unit==="kg/kg") add("g/kg",0.001);
+  else if (unit==="m³") add("L",0.001);
+  else if (unit==="m") add("mm",0.001);
+  else if (unit==="rad") add("°",Math.PI/180);
+  else if (unit==="W/K" || unit==="J/K") add("k"+unit,1000);
+  else if (["effectiveness","eps","eta","leak1","leak2","PFan_Q_flow_nominal"].includes(key)) add("%",0.01);
+  return choices;
+}
+function displayProperty(input,value) {
+  const u = input.displayUnit;
+  if (!u || typeof value!=="number") return value ?? "";
+  return +((value-u.offset)/u.scale).toPrecision(13);
+}
+function setupPropertyUnits(item,key,label,input,heading,wrapper) {
+  const suffix = /\s*[(（]([^()（）]+)[)）]$/.exec(label.textContent);
+  const choices = engineeringUnits(item,key,suffix?.[1] || "1");
+  if (choices.length===1) return;
+  const title = label.textContent.slice(0,suffix?.index ?? label.textContent.length);
+  label.textContent = title;
+  const select = document.createElement("select");
+  select.className = "property-unit";
+  select.setAttribute("aria-label",title+"單位");
+  for (const u of choices) select.add(new Option(u.name,u.name));
+  heading.append(select);
+  const note = document.createElement("small");
+  note.className = "unit-note";
+  wrapper.append(note);
+  if (!propertyUnits.has(item)) propertyUnits.set(item,new Map());
+  const preferences = propertyUnits.get(item);
+  select.value = preferences.get(key) || choices[0].name;
+  const update = () => {
+    const u = choices[select.selectedIndex];
+    input.displayUnit = u===choices[0] ? null : u;
+    input.setAttribute("aria-label",title+" ("+u.name+")");
+    note.textContent = u.note || "";
+    note.hidden = !u.note;
+    input.title = input.unitHint = input.displayUnit ? "直接輸入使用 "+u.name+"，參數與公式依原始單位 "+choices[0].name+" 計算。" : "";
+    const draft = inspectorDraft.get(item);
+    const current = !$("parameters").hidden && draft?.has(key) ? draft.get(key) : item[key];
+    input.value = displayProperty(input,current);
+    const setting = CircuitEngine.editableParameters[item.type]?.find(s=>s.field===key);
+    if (setting?.fallback) input.placeholder = "預設：同第一側流率";
+    else if (typeof setting?.default==="number") input.placeholder = "預設："+displayProperty(input,setting.default);
+  };
+  update();
+  select.onchange = () => {
+    preferences.set(key,select.value);
+    update();
+    if (!$("parameters").hidden) refreshParameterPreview();
+    else updateBoundValues(model,item);
+  };
+}
+
 function bindNumber(input, item, field, valid, message, optional = false) {
   attachParameterPicker(input, item, field);
   input.dataset.field = field;
   const update = event => {
-    const empty = input.value.trim() === "", value = parameterInputValue(input.value);
+    const empty = input.value.trim() === "";
+    let value = parameterInputValue(input.value);
+    const unit = input.displayUnit;
+    if (unit && typeof value==="number") value = value*unit.scale+unit.offset;
     let problem = "";
     const editing = !$("parameters").hidden;
     let candidate, previousValue;
@@ -1278,21 +1362,22 @@ function bindNumber(input, item, field, valid, message, optional = false) {
       CircuitEngine.generate(candidate);
     } catch (error) { problem = error.message; }
     if (problem) {
+      if (unit) problem+="（數值以 "+unit.name+" 輸入，限制依原始單位判定。）";
       input.setCustomValidity(problem);
       input.setAttribute("aria-invalid", "true");
       input.title = problem;
       if (event.type === "change") {
         notify(problem, true);
-        input.value = (candidate ? previousValue : item[field]) ?? "";
+        input.value = displayProperty(input,candidate ? previousValue : item[field]);
         input.setCustomValidity("");
         input.removeAttribute("aria-invalid");
-        input.title = "";
+        input.title = input.unitHint || "";
       }
       return;
     }
     input.setCustomValidity("");
     input.removeAttribute("aria-invalid");
-    input.title = "";
+    input.title = input.unitHint || "";
     if (editing) {
       if (!inspectorDraft.has(item)) inspectorDraft.set(item, new Map());
       inspectorDraft.get(item).set(field, empty ? undefined : value);
@@ -1302,11 +1387,6 @@ function bindNumber(input, item, field, valid, message, optional = false) {
     if (empty && item[field] === undefined || !empty && item[field] === value) return;
     if (empty) delete item[field];
     else item[field] = value;
-    for (const setting of CircuitEngine.editableParameters[item.type] || []) {
-      if (setting.fallback !== field || item[setting.field] !== undefined) continue;
-      const dependent = $("properties").querySelector(`[data-field="${setting.field}"]`);
-      if (dependent) dependent.placeholder = `預設：${CircuitEngine.parameterSetting(item, setting)}`;
-    }
     updateBoundValues(model, item);
     render(false);
     invalidate();
@@ -1419,6 +1499,8 @@ function propertyField(item, label, control) {
     if (key === "uaNominal") wrapper.hidden = useLoad;
     if (["coolingCapacity", "waterTemperature", "airTemperature", "airHumidity"].includes(key)) wrapper.hidden = !useLoad;
   }
+  if (item.type==="weatherReader" && key==="value") wrapper.hidden = (item.dryBulbSource ?? "Parameter")!=="Parameter";
+  if (key==="atmosphericPressure") wrapper.hidden = (item.pressureSource ?? "Parameter")!=="Parameter";
   if (key === "massFlow") wrapper.hidden = item.useMassFlowInput ?? true;
   control.id = "property-" + key;
   label.htmlFor = control.id;
@@ -1440,6 +1522,17 @@ function propertyField(item, label, control) {
     note.className = "property-note";
     note.textContent = help;
     note.hidden = true;
+    if (control.getAttribute("role")==="combobox" && CircuitEngine.editableParameters[item.type]?.some(s=>s.field===key)) {
+      const reset=document.createElement("button");
+      reset.type="button";
+      reset.className="button subtle property-reset";
+      reset.textContent="還原預設值";
+      reset.onclick=()=>{
+        control.value="";
+        control.dispatchEvent(new Event("change",{bubbles:true}));
+      };
+      note.append(reset);
+    }
     button.setAttribute("aria-controls", note.id);
     control.setAttribute("aria-describedby", note.id);
     button.onclick = () => {
@@ -1449,6 +1542,8 @@ function propertyField(item, label, control) {
     heading.append(button);
     wrapper.append(note);
   }
+  if (control.getAttribute("role")==="combobox")
+    setupPropertyUnits(item,key,label,control,heading,wrapper);
   wrapper.append(control);
   return wrapper;
 }
@@ -1536,13 +1631,16 @@ function buildPropertyFields() {
   heading.append(title, infoButton);
   label.htmlFor = detail.id = "property-id";
   container.append(heading, label, detail);
-  const primary = propertyHeadings[item.type] || "元件參數";
+  const primary = propertyHeadings[item.type] || (CircuitEngine.mediumFields[item.type] ? "設計參數" : "元件參數");
   const groups = new Map([primary, "介質設定", "資料來源", "壓力損失", "壓力特性", "初始條件", "模擬模式", "顯示設定", "Modelica 資訊"]
     .map(name => [name, []]));
   groups.get("Modelica 資訊").push(kind);
   function appendProperty(group, label, control) {
     const key = control?.dataset.field;
-    const section = propertySections[key] || (group === "Initialization" ? "初始條件" :
+    const section = propertySections[key] || (/^dp/.test(key) ? "壓力特性" :
+      ["T_start","V_start","y_start","fixedT"].includes(key) ? "初始條件" :
+      ["allowFlowReversal","from_dp","use_riseTime","use_strokeTime"].includes(key) ? "模擬模式" :
+      key==="show_T" ? "顯示設定" : group === "Initialization" ? "初始條件" :
       group === "Dynamics" ? "模擬模式" : primary);
     const fields = groups.get(section);
     const node = control ? propertyField(item, label, control) : label;
@@ -3444,7 +3542,7 @@ function updateBoundValues(candidate, part) {
   for (const input of $("properties").querySelectorAll('input[role="combobox"]')) {
     const key = input.dataset.field;
     const value = part?.[key];
-    if (!$("parameters").hidden && part && input !== document.activeElement) input.value = value ?? "";
+    if (!$("parameters").hidden && part && input !== document.activeElement) input.value = displayProperty(input,value);
     let output = input.nextElementSibling;
     if (!output?.classList.contains("bound-value")) {
       output = document.createElement("output");
@@ -3453,7 +3551,7 @@ function updateBoundValues(candidate, part) {
     }
     output.hidden = typeof value !== "string";
     if (!output.hidden) {
-      try { output.textContent = "= " + displayParameter(CircuitEngine.evaluateParameter(candidate, value)); }
+      try { output.textContent = "= " + displayParameter(displayProperty(input,CircuitEngine.evaluateParameter(candidate, value))); }
       catch { output.textContent = "參數待確認"; }
     }
     if (!$("parameters").hidden && input.getAttribute("aria-expanded") === "true") input.dispatchEvent(new Event("refresh-options"));
@@ -3569,7 +3667,7 @@ function showModelCheck(issues,dynamic=false) {
   $("close-check").textContent=dynamic?"返回結果":"返回畫布";
   $("check-note").textContent=dynamic?
     "N−1 假設最大一台停機。時長依輸出點線性估算，實際出力可能受限於設備及控制。備援切換仍需另行驗證。曲線保留原始單位與正負號。":
-    "本機檢查參數、端口、介質與設備容量。模擬後可在結果頁查看負載與備援分析。";
+    "本機檢查參數、端口、流體迴路與設備容量。模擬後可在結果頁查看負載與備援分析。";
   const list=$("check-items");
   list.replaceChildren();
   const errors=issues.filter(i=>i.level==="error").length;
@@ -3587,6 +3685,17 @@ function showModelCheck(issues,dynamic=false) {
     title.textContent=issue.title;
     detail.textContent=issue.metrics ? issue.detail.replace(/。(?=占|N−1|請)/g,"。\n") : issue.detail;
     content.append(tag,title,detail); row.append(content);
+    if (issue.paths) {
+      const details=document.createElement("details"), summary=document.createElement("summary");
+      summary.textContent="查看 "+issue.paths.length+" 條路徑";
+      details.append(summary);
+      for (const path of [...issue.paths,"箭頭依端口標示的設計方向。流率與壓降僅列已知設計值，未求解實際流向及工作點。"]) {
+        const line=document.createElement("p");
+        line.textContent=path;
+        details.append(line);
+      }
+      content.append(details);
+    }
     if (issue.metrics) {
       const peak=document.createElement("button");
       peak.className="button subtle";

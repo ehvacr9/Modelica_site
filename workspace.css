@@ -455,7 +455,7 @@ h3 { font-size: 14px; margin: 9px 0; }
 .canvas-navigation output { font-size: 12px; min-width: 38px; }
 .canvas-tools { gap: 5px; }
 #check-model { color: #075a86; }
-#check-dialog { width: 600px; background: white; }
+#check-dialog { width: 700px; background: white; }
 #check-dialog.load-report { width: 760px; }
 #check-dialog.load-report #check-items { max-height: 56dvh; }
 .load-report .check-row p { white-space: pre-line; margin-bottom: 7px; }
@@ -577,7 +577,7 @@ h3 { font-size: 14px; margin: 9px 0; }
 .property-section[open] { padding-bottom: 12px; }
 .property-field + .property-field { margin-top: 9px; }
 .property-label { margin-bottom: 4px; }
-.properties-form .property-label label { margin: 0; line-height: 1.4; }
+.properties-form .property-label label { text-wrap: balance; margin: 0; line-height: 1.4; }
 .properties-form .property-help { flex: none; width: 20px; height: 20px; border: none; color: #456987; padding: 0; background: transparent; cursor: help; font-size: 15px; }
 .property-note { margin: 0 0 6px; padding: 6px 8px; background: #eaf3fa; color: #34516a; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
 .properties-form select { min-width: 0; font-size: 13px; padding: 7px 4px; }
@@ -757,3 +757,23 @@ h3 { font-size: 14px; margin: 9px 0; }
 #solver-diagnostics { font-size:13px; max-height:25vh; overflow:auto; flex:none; }
 #solver-diagnostics summary { cursor:pointer; }
 #solver-messages { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.properties-form .property-unit {
+  flex: none;
+  width: auto;
+  max-width: 48%;
+  margin-left: auto;
+  padding: 3px;
+  color: #075a86;
+  background: #f6faff;
+  border-color: #c8d9e6;
+  font-size: 12px;
+}
+.unit-note { display: block; margin: 3px 0 5px; color: #526174; font-size: 12px; }
+
+.check-row > div { min-width: 0; overflow-wrap: anywhere; }
+.check-row details { margin-top: 6px; overflow-wrap: anywhere; }
+.check-row summary { cursor: pointer; color: #075a86; font-size: 13px; }
+.check-row details p { margin-top: 7px; }
+
+.property-note .property-reset { display: block; margin-top: 6px; padding: 4px 8px; }

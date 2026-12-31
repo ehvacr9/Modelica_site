@@ -543,6 +543,74 @@ document.getElementById("app").addEventListener("load", async event => {
       state().wires.length === before.wires.length, "替代元件未正確接回");
   });
 
+  test("five editable examples preserve solver input when displaying engineering units", () => {
+    const engine=app.eval("CircuitEngine");
+    for (const [key,type,property,unit,count] of [
+      ["SpaceCooling.System3","coolingCoil","waterFlow","L/min",2],
+      ["Boiler.System7","radiator","T_a_nominal","°C",1],
+      ["CDL.System6","boiler","Q_flow_nominal","kW",1],
+      ["SimpleHouse.SimpleHouse6","pressureFan","dp_nominal","kPa",2],
+      ["ChillerPlant.DataCenter.ContinuousTimeControl","dryCoil","m2_flow_nominal","m³/h",3]
+    ]) {
+      app.installModel(engine.createTutorial(key));
+      const original=state(), code=engine.generate(original,true);
+      assert(original.tutorial===key,key+" 載入失敗");
+      select(original.components.find(p=>p.type===type).id);
+      const input=field(property), picker=input.closest(".property-field").querySelector(".property-unit");
+      const native=picker.value, raw=input.value;
+      change(picker,unit);
+      assert(picker.value===unit && (input.value!==raw || !input.nextElementSibling.hidden),key+" 未換算 "+property);
+      change(picker,native);
+      assert(input.value===raw && engine.generate(state(),true)===code,key+" 切換單位改變模型");
+      $("check-model").click();
+      const paths=$("check-items").querySelectorAll("details");
+      assert(paths.length===count && [...paths].every(d=>d.textContent.includes("kg/s")),key+" 迴路辨識錯誤");
+      if (count===3) assert($("check-items").textContent.includes("並聯支路"),"未辨識機房旁通");
+      $("check-dialog").close();
+      assert(code===engine.generate(state(),true),key+" 檢查改變方程式");
+    }
+  });
+  test("converted edits respect active units, formula bindings, defaults and parameter drafts", () => {
+    app.loadSystem2();
+    const units = key=>field(key).closest(".property-field").querySelector(".property-unit");
+    select("cooCoi");
+    change(units("waterFlow"),"L/min");
+    change(field("waterFlow"),30);
+    change(units("value"),"m³/h");
+    change(field("value"),1800);
+    change(units("dp1"),"kPa");
+    change(field("dp1"),8);
+    const coil=()=>state().components.find(p=>p.id==="cooCoi");
+    assert(coil().waterFlow===0.5 && coil().value===0.6 && coil().dp1===8000,"換算後 SI 值錯誤");
+    field("dp1").closest(".property-field").querySelector(".property-reset").click();
+    assert(coil().dp1===undefined && field("dp1").placeholder.includes("6"),"未還原額定壓降");
+    change(field("value"),"mA_flow_nominal");
+    assert(field("value").nextElementSibling.textContent.includes("1938"),"代入結果應依參考密度換算");
+    $("model-parameters").click();
+    change(units("waterTemperature"),"°C");
+    change(field("waterTemperature"),10);
+    change(units("waterTemperature"),"K");
+    assert(field("waterTemperature").value==="283.15","參數草稿未換算");
+    $("tab-modeling").click();
+    assert(coil().waterTemperature===283.15 && coil().value==="mA_flow_nominal","參數引用或草稿遺失");
+  });
+
+  test("temperature differences keep their scale and inactive weather inputs are hidden",()=>{
+    app.installModel(app.eval('CircuitEngine.createTutorial("ChillerPlant.Guideline36.ClosedLoop")'));
+    select(state().components.find(p=>p.type==="g36Plant").id);
+    const delta=field("dTChi"), raw=delta.value;
+    change(delta.closest(".property-field").querySelector(".property-unit"),"Δ°C");
+    assert(delta.value===raw,"溫差不可套用絕對溫度偏移");
+    change(delta,8);
+    assert(state().components.find(p=>p.type==="g36Plant").dTChi===8,"溫差輸入錯誤");
+    app.loadSystem2();
+    select("weaDat");
+    change(field("dryBulbSource"),"File");
+    assert(field("value").closest(".property-field").hidden,"氣象檔案模式不應顯示手動氣溫");
+    change(field("dryBulbSource"),"Parameter");
+    assert(!field("value").closest(".property-field").hidden,"指定數值模式應恢復氣溫");
+  });
+
   test("all library types have a Chinese primary section, accessible field labels and help", () => {
     const types = new Set();
     const examples = [...app.eval("CircuitEngine.tutorials.keys()")];
@@ -977,8 +1045,8 @@ document.getElementById("app").addEventListener("load", async event => {
     const cases = [
       ["MediumA", "pDefault", 102000], ["MediumA", "tDefault", 295], ["MediumA", "xWater", 0.02],
       ["MediumW", "mediumClass", "Buildings.Media.Specialized.Water.TemperatureDependentDensity"],
-      ["weaDat", "value", 300], ["weaDat", "pressureSource", "File"],
-      ["weaDat", "dryBulbSource", "File"], ["weaDat", "atmosphericPressure", "100000+1000"],
+      ["weaDat", "value", 300], ["weaDat", "atmosphericPressure", "100000+1000"],
+      ["weaDat", "pressureSource", "File"], ["weaDat", "dryBulbSource", "File"],
       ["weaDat", "weatherFile", "modelica://Buildings/Resources/weatherdata/DRYCOLD.mos"],
       ["weaBus", "weatherSignal", "relHum"], ["theCon", "value", "10000/30"],
       ["vol", "value", 190], ["vol", "mFlow", 0.7], ["vol", "nPorts", 3],
