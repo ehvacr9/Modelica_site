@@ -3245,6 +3245,13 @@ function drawSelectedVariables() {
   drawPlot(series, columns[timeIndex], horizontal);
 }
 
+function replayRate(span, mode) {
+  if (mode !== "auto") return Number(mode);
+  if (span <= 0) return 1;
+  const seconds = Math.max(12, Math.min(25, span));
+  return span / seconds;
+}
+
 function updateReplayControls() {
   const available = !!simulationResult;
   $("replay-play").disabled = !available || replayFrame !== null;
@@ -3282,7 +3289,7 @@ $("replay-play").addEventListener("click", () => {
   replayLastFrame = null;
   const tick = timestamp => {
     if (replayLastFrame !== null) {
-      replayTime = Math.min(last, replayTime + (timestamp - replayLastFrame) / 1000 * Number($("replay-speed").value));
+      replayTime = Math.min(last, replayTime + (timestamp - replayLastFrame) / 1000 * replayRate(last - first, $("replay-speed").value));
     }
     replayLastFrame = timestamp;
     if (replayTime >= last) {
@@ -4833,7 +4840,7 @@ function restoreSheet(saved) {
   }
   const result=saved?.result;
   variableSort=result?.sort ?? null;
-  $("replay-speed").value=result?.speed ?? "1";
+  $("replay-speed").value=result?.speed ?? "auto";
   if (result) {
     showResults(result.raw,result);
     $("workspace-table-wrap").scrollTop=result.scroll;

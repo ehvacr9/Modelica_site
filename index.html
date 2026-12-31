@@ -125,11 +125,11 @@
         <div class="replay-controls">
           <button id="replay-play" class="button primary" disabled>▶ 播放</button>
           <button id="replay-pause" class="button subtle" disabled>暫停</button>
-          <label for="replay-speed">播放速度</label><select id="replay-speed" disabled><option value="0.25">0.25 倍</option><option value="0.5">0.5 倍</option><option value="1" selected>1 倍</option><option value="2">2 倍</option><option value="5">5 倍</option><option value="10">10 倍</option><option value="100">100 倍</option><option value="500">500 倍</option><option value="1000">1000 倍</option></select>
+          <label for="replay-speed">播放速度</label><select id="replay-speed" disabled><option value="auto" selected>自動</option><option value="0.25">0.25 倍</option><option value="0.5">0.5 倍</option><option value="1">1 倍</option><option value="2">2 倍</option><option value="5">5 倍</option><option value="10">10 倍</option><option value="100">100 倍</option><option value="500">500 倍</option><option value="1000">1000 倍</option></select>
           <label for="replay-progress">重播進度</label><input id="replay-progress" type="range" min="0" max="10000" value="0" disabled>
           <output id="replay-time" for="replay-progress">尚無資料</output>
         </div>
-        <p class="replay-hint">播放已完成的模擬結果，不會暫停或重新執行模擬。</p>
+        <p class="replay-hint">自動模式會將完整重播調整為約 12～25 秒。播放已完成的模擬結果，不會暫停或重新執行模擬。</p>
       </section>
       <section class="workspace-panel" aria-label="變數工作區">
         <div class="workspace-title"><div><div class="section-label">模擬資料</div><h2>變數工作區</h2></div><span id="workspace-count" class="pill">0</span></div>
@@ -284,6 +284,6 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./app.js?v=20261231-53"></script>
+  <script src="./app.js?v=20261231-54"></script>
 </body>
 </html>

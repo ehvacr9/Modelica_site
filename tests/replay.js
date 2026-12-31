@@ -30,7 +30,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(!$("model-view").hidden && $("code-view").hidden, "模型視圖切換失敗");
     assert(!$("toggle-library") && !$("toggle-inspector"), "不應顯示側欄收合按鈕");
     assert(!$("library-panel").hidden && !$("inspector-panel").hidden, "側欄應保持展開");
-    assert($("replay-speed").value === "1", "播放速度預設應為 1 倍");
+    assert($("replay-speed").value === "auto", "播放速度預設應為自動");
     assert(["100", "500", "1000"].every(value =>
       [...$("replay-speed").options].some(option => option.value === value)), "缺少高速播放選項");
   });
@@ -127,6 +127,17 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("replay-progress").value === "0", "重播未回到開頭");
     $("tab-modeling").click();
     assert(callback === null && !$("model-settings").hidden, "離開繪圖頁未暫停");
+  });
+  test("automatic replay uses elapsed simulation time with a nonzero start", () => {
+    for (const [span, seconds] of [[1,12],[18,18],[259200,25]]) {
+      app.showResults({names:["time","x"], timeIndex:0, columns:[[3600,3600+span],[1,2]]});
+      $("replay-speed").value="auto";
+      $("replay-play").click();
+      frame(0); frame(seconds*500);
+      assert($("replay-progress").value==="5000", "自動重播中點錯誤 "+span);
+      frame(seconds*1000);
+      assert(callback===null && $("replay-progress").value==="10000","自動重播未結束 "+span);
+    }
   });
   test("100x, 500x and 1000x playback speeds reach the end", () => {
     app.showResults({names: ["time", "x"], timeIndex: 0, columns: [[0, 1], [1, 2]]});
