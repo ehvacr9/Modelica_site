@@ -36,14 +36,14 @@ document.getElementById("app").addEventListener("load", async event => {
   });
   test("3D diagrams require a supported example and its original connections",()=>{
     const tab=$("tab-plant-view"), canvas=$("plant-canvas");
-    assert(tab.disabled && !$("room-mode") && tab.textContent==="3D示意圖","自建 Case 應鎖定");
+    assert(tab.disabled && !$("room-mode") && tab.textContent==="3D示意圖（僅限預設範例）" && tab.title==="僅適用於支援的預設範例。","自建 Case 應鎖定");
     $("tab-model-view").dispatchEvent(new app.KeyboardEvent("keydown",{key:"ArrowLeft"}));
     assert(!$("code-view").hidden,"鍵盤應略過鎖定的分頁");
     $("tab-model-view").click();
     app.addComponent("fixedTemperature",120,120);
     assert(tab.disabled,"自建元件解鎖示意圖");
     app.installModel(app.eval('CircuitEngine.createTutorial("CDL.System1")'));
-    assert(tab.disabled,"未支援的範例應鎖定");
+    assert(tab.disabled && tab.title==="此範例尚未提供 3D 示意圖。","未支援的範例應鎖定");
     app.installModel(app.eval('CircuitEngine.createTutorial("Movers.PumpsParallel")'));
     tab.click();frame(0);
     const initial=canvas.toDataURL();
@@ -53,7 +53,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(initial===canvas.toDataURL() && app.saveSheet().mode===tab.id,"視角或 Case 狀態錯誤");
     $("tab-model-view").click();
     app.addComponent("waterLoss",336,0);
-    assert(tab.disabled,"新增元件後未鎖定");
+    assert(tab.disabled && tab.title.includes("還原範例"),"新增元件後未鎖定");
     app.loadSystem1();
     tab.click();frame(0);
     assert($("plant-title").textContent.includes("熱傳"),"房間示意未顯示");

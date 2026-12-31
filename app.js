@@ -168,7 +168,9 @@ function previewSignature(data) {
 function refreshPreviewTab() {
   const tab=$("tab-plant-view"), example=previewExamples.get(model);
   tab.disabled=!example || example!==previewSignature(model);
-  tab.title=!tab.disabled?"查看範例示意圖":example?"參數、元件或接線已變更，還原範例設定後即可查看":"僅支援指定的預設範例";
+  tab.title=!tab.disabled ? "查看範例示意圖" :
+    example===null ? "此範例尚未提供 3D 示意圖。" :
+    example ? "請還原範例的原始參數、元件及接線。" : "僅適用於支援的預設範例。";
   return !tab.disabled;
 }
 
@@ -2654,6 +2656,7 @@ function installModel(sample,key=sample.tutorial) {
   model = {...sample, components: layout.components, wires: layout.wires};
   if (/^(SpaceCooling\.System[123]|Boiler\.System[1-7]|Movers\.PumpsParallel)$/.test(key))
     previewExamples.set(model,previewSignature(model));
+  else if (key) previewExamples.set(model,null); // Unsupported preset, distinct from a custom model.
   exampleLayouts.set(model, JSON.stringify(layoutSnapshot()));
   if (sample.parameters && !sample.parameterDescriptions) {
     model.parameterDescriptions = Object.fromEntries(Object.keys(sample.parameters)
@@ -4013,7 +4016,7 @@ function changeModelHistory(redo=false) {
       inspectorDraft.clear();
       syncSimulationTime(true);
     }
-    if (saved.preview) previewExamples.set(model,saved.preview);
+    if (saved.preview!==undefined) previewExamples.set(model,saved.preview);
     if (saved.geometry) exampleLayouts.set(model,saved.geometry);
     if (saved.detached) disconnected.set(model.wires,structuredClone(saved.detached));
     restoreSelection(saved);
