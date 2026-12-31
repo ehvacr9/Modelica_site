@@ -300,6 +300,31 @@ test("large event traces preserve both sides without increasing the cell budget"
   assert(rejected,"應在建立欄位前檢查總資料量");
 });
 
+test("FanCoils.FourPipe preserves the three zones, heating types, schedule and independent water circuits",()=>{
+  const data=CircuitEngine.createTutorial("FanCoils.FourPipe");
+  const part=id=>data.components.find(p=>p.id===id);
+  const code=CircuitEngine.generate(data,true);
+  assert(data.stopTime===86400 && data.components.length===39 && data.wires.length===85 &&
+    (code.match(/Buildings\.ThermalZones\.Detailed\.MixedAir /g)||[]).length===3,"熱區或接線不完整");
+  assert(code.includes("x=0.025,k=0.16,c=830,d=784,nStaRef=2") &&
+    code.includes("occupancy={21600,68400}") && code.includes("4.75*kInt"),"內牆或熱得設定錯誤");
+  for (const [i,mode] of ["None","WaterBased","Electric"].entries()) {
+    const line=code.split("\n").find(row=>row.includes(" fanCoiUni"+(i+1)+"("));
+    assert(line.includes("HeatingCoil."+mode),"加熱盤管種類不符");
+  }
+  const heat=part("fanCoiUni2");
+  data.components.push({...part("MediumW"),id:"HeatingWater"});
+  part("souHea").mediumId="HeatingWater";
+  const bindings=CircuitEngine.resolveMedia(data).get(heat.id);
+  assert(bindings.medium1Id==="MediumA" && bindings.medium2Id==="MediumW" && bindings.medium3Id==="HeatingWater" &&
+    CircuitEngine.generate(data,true).includes("redeclare package MediumHW = HeatingWater"),"熱水側不得改變冰水或空氣介質");
+  const area=CircuitEngine.evaluateParameter(data,"AFlo");
+  data.parameters.wSid="7[m]";
+  assert(CircuitEngine.evaluateParameter(data,"AFlo")>area,"房間尺寸未連動");
+  heat.mAir_flow_nominal=0;
+  fails(()=>CircuitEngine.generate(data,true));
+});
+
 test("tutorial imports validate class, parameters and absolute experiment times", () => {
   const key = "SpaceCooling.System3", spec = CircuitEngine.tutorials.get(key);
   const data = CircuitEngine.createTutorial(key);

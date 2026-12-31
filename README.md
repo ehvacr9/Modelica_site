@@ -74,9 +74,9 @@ N−1 表示從額定合計扣除容量最大的單機，計算剩餘供應能�
 
 展開元件庫的「範例 → ChillerPlant」即可直接選取四個冰水機房範例。前三個屬於資料中心冷卻系統（DataCenter），ClosedLoop 用於測試 Guideline 36 的機房控制順序。各範例保留[官方套件](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.html)的完整模型路徑。
 
-27 個範例的「模型說明」譯自 Buildings 14.0.0 各模型 `Documentation(info=…)` 的開頭簡介。完整建模步驟與圖示請參閱各範例附的官方文件連結。
+28 個範例的「模型說明」譯自 Buildings 14.0.0 各模型 `Documentation(info=…)` 的開頭簡介。完整建模步驟與圖示請參閱各範例附的官方文件連結。
 
-從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。27 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
+從「元件庫 → 範例」選擇模型，可預覽連線圖、查看官方文件，再按「載入此範例」。28 個範例皆可編輯，縮圖與建模畫布共用圖示、布局與配線。點選圖中想看的位置可放大，按「顯示全圖」即可還原。除 SpaceCooling.System1 和 System2 外，另有下列範例。
 
 | 系列 | 模型 | 起始至結束時間（秒） |
 | --- | --- | --- |
@@ -88,6 +88,13 @@ N−1 表示從額定合計扣除容量最大的單機，計算剩餘供應能�
 | ChillerPlant.DataCenter | [DiscreteTimeControl](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.DataCenter.DiscreteTimeControl.html) | 13046400 – 13651200 |
 | ChillerPlant.DataCenter | [Renewables](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.DataCenter.Renewables.html) | 0 – 604800 |
 | ChillerPlant.Guideline36 | [ClosedLoop](https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.Guideline36.ClosedLoop.html) | 15638400 – 15897600 |
+| FanCoils | [FourPipe](https://build.openmodelica.org/Documentation/Buildings.Examples.FanCoils.FourPipe.html) | 0 – 86400 |
+
+**FourPipe**　「範例 → FanCoils → FourPipe」比較三個熱區的冷房型、熱水加熱型與電熱型風機盤管。可在參數分頁調整房間幾何、窗牆比與室內熱得倍率，或在畫布修改盤管、控制器和使用時段。第二區的空氣、冰水與熱水分別指定介質。為了能個別接線，將原始模型中三組風機確認訊號的陣列展開為獨立元件。共 39 個元件及 85 條連線。
+
+網頁版會載入完整 Buildings 函式庫，輸出元件主要訊號及流體端口的壓力與質量流率。可比較 `senTRooAir1.T` 至 `senTRooAir3.T`（室溫）、`fanCoiUni1.TAirSup`（第一區送風溫度）及 `conFCU1.yCooCoi`（第一區冷卻控制訊號）。
+
+**FourPipe 驗證紀錄**　以 Buildings 14.0.0 官方模型的桌面版 OpenModelica 模擬為基準，在 24 小時內每 172.8 秒比較一次，共 501 個時間點。網站匯出的模型在同一桌面環境執行，三區室溫最大絕對差為 0.00019 °C，送風溫度為 0.00321 °C。網頁版也完成 24 小時模擬，但室溫與送風溫度最大絕對差分別為 0.199 °C 和 7.42 °C。將容差由 `1e-6` 縮小至 `1e-8` 未明顯改善，保留官方容差。跨平台差異原因尚未確認。
 
 ClosedLoop 的 `chiPla` 是官方 Guideline 36 冰水機房子模型，內部使用固定的 Buildings.Media.Water。畫布可編輯盤管、二通閥、混風、送風溫控、整數請求及延遲控制。預設為 70% 回風與 30% 外氣，送風設定為 18 °C。兩個溫差判斷共用 `requestDelay`，預設 120 秒。
 
@@ -103,7 +110,7 @@ Renewables 以官方的連續控制機房子模型提供交流和直流負載需
 
 Boiler 和 CDL 的供水主線由左往右，回水管位於下方，旁通支路垂直對齊。Boiler.System7 左側是啟停狀態機。SimpleHouse 以氣象與牆體熱傳為主線，供暖迴路在下方，SimpleHouse6 的通風迴路在上方。
 
-載入後可修改元件屬性、增刪元件、拆線或重新配線。參數分頁可改公式、數值和說明。JSON 保存元件、連線及參數，先前只含教學範例識別碼的存檔會在開啟時轉為可編輯模型。匯出的 `.mo` 依目前畫布產生，需搭配 Buildings 14.0.0。這 25 個範例的模擬使用官方起始時間，為減少泵浦切換時的跨平台差異，Boiler.System2 和 System4 的容差收緊為 `1e-8`。CDL.System5、System6 及 SimpleHouse3、4、6 採用 `1e-9`，Boiler.System7 為 `1e-7`，其餘為 `1e-6`。結束時間可以調整，每次最長 1000000 秒。
+載入後可修改元件屬性、增刪元件、拆線或重新配線。參數分頁可改公式、數值和說明。JSON 保存元件、連線及參數，先前只含教學範例識別碼的存檔會在開啟時轉為可編輯模型。匯出的 `.mo` 依目前畫布產生，需搭配 Buildings 14.0.0。這 26 個範例的模擬使用官方起始時間，為減少泵浦切換時的跨平台差異，Boiler.System2 和 System4 的容差收緊為 `1e-8`。CDL.System5、System6 及 SimpleHouse3、4、6 採用 `1e-9`，Boiler.System7 為 `1e-7`，其餘為 `1e-6`。結束時間可以調整，每次最長 1000000 秒。
 
 拆線後若元件和其餘配線位置未變，直接點選原本的兩個端口即可恢復該線的順序和折點，點選順序不限。拆除主線時一併移除的分支需要逐條接回。若先接分支，接回主線後才會恢復原分支位置。
 
@@ -229,9 +236,9 @@ py -m http.server 8000 --bind 127.0.0.1
 
 使用瀏覽器開啟 <http://127.0.0.1:8000/>。不要直接以 `file://` 開啟，因為瀏覽器會限制 worker 與資源載入。按 `Ctrl+C` 停止。
 
-開啟 <http://127.0.0.1:8000/tests/cross-case.html> 可測試 27 個範例跨 Case 複製到空白及同名衝突模型，並檢查右鍵貼上、公式、介質與復原。
+開啟 <http://127.0.0.1:8000/tests/cross-case.html> 可測試 28 個範例跨 Case 複製到空白及同名衝突模型，並檢查右鍵貼上、公式、介質與復原。
 
-開啟 <http://127.0.0.1:8000/tests/model-edits.html> 可逐一測試 27 個範例的拆線、重接、群組複製與移動、復原與重做，並核對元件屬性、介質、分支及求解程式碼。
+開啟 <http://127.0.0.1:8000/tests/model-edits.html> 可逐一測試 28 個範例的拆線、重接、群組複製與移動、復原與重做，並核對元件屬性、介質、分支及求解程式碼。
 
 開啟 <http://127.0.0.1:8000/tests/engine.html> 可執行結果解析與模型驗證測試，<http://127.0.0.1:8000/tests/replay.html> 可測試介面和結果重播，<http://127.0.0.1:8000/tests/canvas.html> 可測試畫布視角，<http://127.0.0.1:8000/tests/cache.html> 可測試本機資源快取。<http://127.0.0.1:8000/tests/reconstruction.html> 從空白畫布重建兩個範例並比較狀態及產生碼；在網址加上 `?simulate=1` 會使用已安裝資源實際模擬原始和重建模型並比較所有結果，未安裝時跳過，不會下載資源。
 

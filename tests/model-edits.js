@@ -116,7 +116,7 @@ document.getElementById("app").addEventListener("load",event=>{
         if (resolved.get(copy.id)?.[field]!==wanted) errors.push(copy.id+"."+field+" 未使用 "+wanted);
         if (p[field] || copy[field]) expected[field]=wanted;
       }
-      assert(equal(copy,expected),p.id+" 副本屬性錯誤");
+      assert(Object.keys(copy).length===Object.keys(expected).length && Object.keys(expected).every(k=>equal(copy[k],expected[k])),p.id+" 副本屬性錯誤");
     }
     const internal=before.wires.filter(w=>group.has(w.from.id) && group.has(w.to.id));
     assert(newWires.length===internal.length,"內部連線數量不同");
@@ -175,7 +175,7 @@ document.getElementById("app").addEventListener("load",event=>{
   const samples=[["SpaceCooling.System1",app.system1Model()],["SpaceCooling.System2",app.system2Model()],
     ...Array.from(engine.tutorials.keys(),key=>[key,engine.createTutorial(key)])];
   try {
-    assert(samples.length===27,"範例數量不符");
+    assert(samples.length===28,"範例數量不符");
     for (const [key,sample] of samples) {
       try { const stats=run(sample); out.textContent+="PASS "+key+" "+stats.join("/")+"\n"; }
       catch (e) { failures++; out.textContent+="FAIL "+key+" "+e.message+"\n"; }

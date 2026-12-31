@@ -65,6 +65,7 @@ const CircuitEngine = (() => {
   function fluidSide(part,port) {
     const fields=mediumFields[part?.type];
     if (!fields || !["air","water"].includes(connectorDomain(part.type,port))) return;
+    if (types[part.type].fcu) return fields[Number(port.slice(3))>=9 ? 2 : Number(port.slice(3))>=6 ? 1 : 0];
     return fields[fields.length===2 && ["fluid1","fluid2","pin2","pin3"].includes(port) ? 1 : 0];
   }
 
@@ -74,7 +75,7 @@ const CircuitEngine = (() => {
     const nodes = new Map(), groups = [];
     for (const part of byId.values()) {
       const fields = Object.hasOwn(mediumFields, part.type) ? mediumFields[part.type] : [];
-      for (const key of ["mediumId","medium1Id","medium2Id"]) {
+      for (const key of ["mediumId","medium1Id","medium2Id","medium3Id"]) {
         if (part[key] !== undefined && !fields.some(field => field.key === key))
           throw new Error(part.id + " 的介質欄位無效。");
       }
@@ -701,6 +702,10 @@ const CircuitEngine = (() => {
     TRet:"301.15[K]",mAir_flow_nominal:"10[kg/s]",mWater_flow_nominal:"6[kg/s]",UA_nominal:"4748[W/K]",
     TSupSet:"18[degC]",requestDelay:"120[s]"
   },15638400,259200);
+  tutorial("FanCoils.FourPipe","四管式風機盤管與 ASHRAE Guideline 36 控制",{
+    wSou:"49.91[m]",wNor:"40.76[m]",wSid:"6.47[m]",dRoo:"sqrt(wSid^2-((wSou-wNor)/2)^2)",
+    hRoo:"2.74[m]",AFlo:"(wSou+wNor)/2*dRoo",VRoo:"AFlo*hRoo",winWalRat:0.33,hWin:"1.5[m]",kInt:1
+  },0,86400);
   const closedLoopTypes = new Map(Object.entries({sinAir:"airSink",cooCoiVal:"coilValve",mixAir:"airMixer",
     outAir:"outdoorFlow",retAir:"returnFlow",greThr:"requestThreshold",greThr1:"requestThreshold"}));
   const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
@@ -729,6 +734,7 @@ const CircuitEngine = (() => {
   function createTutorial(key) {
     const spec = tutorials.get(key);
     if (!spec) throw new Error("未知的教學範例。");
+    if (key==="FanCoils.FourPipe") return StudioParts.fourPipe(spec);
     const {nodes,edges} = tutorialGraph(key);
     const components = [], wires = [];
     const x0 = Math.min(...nodes.map(n=>n[2])), y0 = Math.min(...nodes.map(n=>n[3]));
@@ -1227,7 +1233,7 @@ const CircuitEngine = (() => {
 
   // Boundary ports terminate paths independently even when they share a medium.
   function traceCircuits(circuits,state,values,rates,towerData,add) {
-    const references = new Set(["waterSink","outside","airBoundary","airSink","expansionVessel"]);
+    const references = new Set(["waterSink","outside","airBoundary","airSink","expansionVessel","fcuWater1","fcuWater3","fcuZone"]);
     const sources = new Set(["waterSource","outdoorFlow","returnFlow"]);
     const movers = new Set(["pressureFan","plantFan","pressurePump","condenserPump"]);
     const fmt = n => +n.toPrecision(5);
@@ -1239,7 +1245,7 @@ const CircuitEngine = (() => {
       };
       let missing=0;
       for (const {part:p,field} of group) {
-        const multi = mediumFields[p.type].length===2;
+        const multi = mediumFields[p.type].length>1;
         const name = p.id+(multi ? "〔第"+field.key[6]+"側〕" : "");
         const boundary = references.has(p.type) || sources.has(p.type);
         if (references.has(p.type) || p.type==="g36Plant") boundaries.add(p.id);
@@ -1365,6 +1371,11 @@ const CircuitEngine = (() => {
       };
       const pair=(a,b,value,derived)=>{rate(a,value,derived);rate(b,value,derived);};
       const t=p.type, q=v.Q_flow_nominal;
+      if (types[t]?.fcu) {
+        pair("pin4","pin5",v.mAir_flow_nominal);
+        pair("pin6","pin7",v.mCooCoiWat_flow_nominal);
+        if (t==="fcuWaterBased") pair("pin9","pin10",v.mHeaCoiWat_flow_nominal);
+      }
       if (t==="yorkTower" && towerData) {
         const {Q_flow_nominal:power,TCooOut_nominal:outlet,TCooIn_nominal:inlet}=towerData;
         if (power<0 && outlet<inlet) pair("pin0","pin1",power/(outlet-inlet)/waterCp,true);
@@ -1698,6 +1709,17 @@ const CircuitEngine = (() => {
         for (const key of ["C", "R", "timeScale", "Ti","samplePeriod","EMax","V_nominal","V","A","f","conversionFactor"]) {
           if (settings.has(key) && read(key) <= 0) throw new Error(part.id + " 的 " + key + " 必須大於零。");
         }
+        if (definition.fcu) {
+          if (read("QCooCoi_flow_nominal")>=0 || settings.has("QHeaCoi_flow_nominal") && read("QHeaCoi_flow_nominal")<=0)
+            throw Error(part.id+" 的額定冷卻能力須為負值，加熱能力須為正值。");
+          for (const key of ["mAir_flow_nominal","mCooCoiWat_flow_nominal","mHeaCoiWat_flow_nominal"])
+            if (settings.has(key) && read(key)<=0) throw Error(part.id+" 的額定流量須為正值。");
+        }
+        if (part.type==="fcuZone" && (["wSou","wNor","wSid","AFlo","hRoo","hWin"].some(k=>read(k)<=0) ||
+            read("winWalRat")<0.01 || read("winWalRat")>0.99))
+          throw Error(part.id+" 的熱區尺寸須為正值，窗牆比須介於 0.01 至 0.99。");
+        if (part.type==="fcuOccupancy" && !(read("occupiedStart")>=0 && read("occupiedStart")<read("occupiedEnd") && read("occupiedEnd")<=86400))
+          throw Error(part.id+" 的使用時段須在一天內，且結束時間須晚於開始時間。");
         if (part.type==="integerSource") {
           const k = read("k");
           if (!Number.isSafeInteger(k)) throw new Error(part.id+" 需要整數常數。");
@@ -1805,7 +1827,7 @@ const CircuitEngine = (() => {
         modifier = `(nPorts=${part.nPorts ?? 1}, redeclare package Medium = ${binding.mediumId}${part.boundaryT === undefined ? "" : ", T="+part.boundaryT})`;
       }
       const prefix = part.type==="stateGraphRoot" ? "inner " : part.type==="towerData" ? "parameter " : "";
-      lines.push(`  ${prefix}${classes.get(part) || definition.className} ${part.id}${modifier};`);
+      lines.push(`  ${prefix}${classes.get(part) || definition.className} ${part.id}${part.type==="fcuGain"?"[3]":""}${modifier};`);
     }
     lines.push("equation");
     for (const [index, wire] of data.wires.entries()) {
@@ -1988,6 +2010,10 @@ const CircuitEngine = (() => {
   }
 
   async function runSimulation(data, status, allowDownloads, signal) {
+    if (data.components.some(p=>p.type==="fcuZone" || types[p.type]?.fcu || p.type.startsWith("fcuControl"))) {
+      if (preparedSession?.projected) releaseSession();
+      return runAttempt(data,status,allowDownloads,signal,false);
+    }
     try {
       return await runAttempt(data, status, allowDownloads, signal, true);
     } catch (error) {
@@ -2002,7 +2028,8 @@ const CircuitEngine = (() => {
     const code = await executableModel(data, true, signal);
     signal?.throwIfAborted();
     const plant = data.tutorial === closedLoop;
-    const filter = plant ? `,variableFilter="${plantFilter}",simflags="-emit_protected"` : "";
+    const fanCoils=data.tutorial==="FanCoils.FourPipe";
+    const filter = fanCoils ? ',variableFilter="time|[^.$]+[.][^.]+|[^.$]+[.](port_.*|ports.*)[.](m_flow|p)"' : plant ? `,variableFilter="${plantFilter}",simflags="-emit_protected"` : "";
     const name = modelName(data);
     const spec = tutorials.get(data.tutorial);
     const needsBuildings = !!spec || data.components.some(part => part && types[part.type].className.startsWith("Buildings."));
@@ -2051,7 +2078,7 @@ const CircuitEngine = (() => {
         abort = () => reject(new DOMException("模擬已中斷。", "AbortError"));
         signal?.addEventListener("abort", abort, {once: true});
         if (signal?.aborted) { abort(); return; }
-        const seconds = plant ? 21600 : 600;
+        const seconds = plant || fanCoils ? 21600 : 600;
         timer = setTimeout(() => reject(new Error(`OpenModelica 執行逾時（${seconds} 秒）。最後階段：${currentStage}。已停止運算，可重新執行。`)), seconds * 1000);
         initTimer = setTimeout(() => reject(new Error(`OpenModelica 初始化逾時（180 秒）。最後階段：${currentStage}。已停止運算；請檢查瀏覽器記憶體與本機資源包後重試。`)), 180000);
         worker.onerror = event => reject(new Error(`OpenModelica 載入失敗：${event.message || "請檢查網路連線及編譯器資源。"}`));

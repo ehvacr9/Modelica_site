@@ -792,7 +792,7 @@ function drawWires() {
     for (const id of ids) {
       const medium = model.components.find(part => part.id === id);
       const start = {x: medium.x + 60, y: medium.y + 72};
-      const end = {x: fluidPart.x + 60 + (ids.length === 1 ? 0 : id === links.medium1Id ? -12 : 12), y: fluidPart.y};
+      const end = {x: fluidPart.x + 60 + ((ids.indexOf(id)-(ids.length-1)/2)*(ids.length===2?24:12)), y: fluidPart.y};
       const middleY = WireRouter.snap((start.y + end.y) / 2);
       const path = document.createElementNS(ns, "path");
       path.setAttribute("d", `M ${start.x} ${start.y} L ${start.x} ${middleY} L ${end.x} ${middleY} L ${end.x} ${end.y}`);
@@ -2022,6 +2022,10 @@ const propertyHelp = {
 function propertyField(item, label, control) {
   const key = control.dataset.field;
   let help = key === "value" ? mainFieldHelp[item.type] : propertyHelp[key];
+  if (StudioParts.parts[item.type]?.fcu && /^medium[123]Id$/.test(key)) {
+    const side={medium1Id:"空氣 port_air",medium2Id:"冰水 port_CHW",medium3Id:"熱水 port_HW"}[key];
+    help=side+" 迴路的介質。切換前會提示此側受影響的元件。";
+  }
   if (!help && StudioParts.parts[item.type]?.fields && Object.hasOwn(StudioParts.parts[item.type].fields,key)) {
     help = key + " · " + label.textContent + "。留空使用預設值 " + StudioParts.parts[item.type].fields[key] + "。";
   }
@@ -2731,6 +2735,10 @@ function installModel(sample) {
 // CSV has no units. Match the fields emitted by the supported Buildings models
 // against OpenModelica's ScalarVariable units, keeping unknown fields unlabelled.
 const resultFields = [
+  ["溫度","K","TAirSup TSupSet TZonCooSet TZonHeaSet TOccCooSet TOccHeaSet TSup TUnoCooSet TUnoHeaSet TZon"],
+  ["溫差","K","setAdj"], ["時間","s","tNexOcc warUpTim cooDowTim"],
+  ["風機轉速比","1","yFan_actual yFan uFan"], ["盤管控制訊號","1","yCooCoi yHeaCoi uCoo uHea"],
+  ["室內熱得密度","W/m²","qGai_flow[1] qGai_flow[2] qGai_flow[3]"],
   ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine"],
   ["質量流率","kg/s","m_flow m_flow_in m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
   ["體積流率","m³/s","VMachine_flow"], ["功率","W","P PFan"],
@@ -2792,7 +2800,7 @@ function variableQuantity(name) {
   const component = model.components.find(item => item.id === parts[0]);
   if (!component) return null;
   const field = parts.slice(1).join(".")
-    .replace(/^(?:port(?:_[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]?|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
+    .replace(/^(?:port(?:_(?:air_|HW_|CHW_)?[ab][12]?|s\[\d+\])?|heatPort|sta_[ab][12]?|weaBus|(?:heaCooHum_u\.vol\.)?dynBal(?:\.medium)?)\./, "");
   const meterUnit = field==="y" && ({
     hvacPower:"W",itPower:"W",towerApproach:"K",energyIntegral:"J",batteryControl:"W"
   })[component.type];
@@ -3206,7 +3214,7 @@ function showResults(raw, switching = false, saved = null) {
   }
   const mixingVolume = model.components.find(item => item.type === "mixingVolume");
   const preferred = mixingVolume ? result.names.indexOf(`${mixingVolume.id}.T`) :
-    model.tutorial ? ["supAirTem.T","bat.SOC","vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
+    model.tutorial ? ["senTRooAir1.T","supAirTem.T","bat.SOC","vol.T", "zon.T", "walCap.T", "TAirSup.T", "weaBus.TDryBul", "weaDat.weaBus.TDryBul"]
       .map(name => result.names.indexOf(name)).find(index => index >= 0) : -1;
   const index = preferred >= 0 ? preferred : result.names.findIndex((_, i) => i !== result.timeIndex);
   if (index >= 0) showVariable(index, false);

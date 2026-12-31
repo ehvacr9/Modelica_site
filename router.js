@@ -6,9 +6,20 @@ const WireRouter = (() => {
   const snap = value => Math.round(value / gridSize) * gridSize || 0;
   const onGrid = value => Math.abs(value - snap(value)) < 1e-8;
 
+  // Side (left, top, right, bottom at 270°) and tangential grid offset.
+  const controlPins=[[0,24],[0,12],[0,0],[0,-12],[0,-24],[1,-24],[1,-12],[3,24],[3,12],[3,0],[3,-12],[3,-24],[1,0],[1,12],[2,-24],[2,0],[2,24]];
+  const coilPins=[[0,24],[0,0],[3,24],[1,-24],[2,-12],[2,12],[1,0],[1,24],[0,-24],[3,0],[3,-24]];
+  const zonePins=[[0,-12],[0,12],[1,0],[2,-24],[2,0],[2,24]];
   function port(part, name) {
     const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const rotation = part.rotation === undefined ? 0 : part.rotation;
+    const pins=part.type==="fcuZone"?zonePins:part.type.startsWith("fcuControl")?controlPins:
+      ["fcuNone","fcuWaterBased","fcuElectric"].includes(part.type)?coilPins:null;
+    if (pins) {
+      const [side,offset]=pins[Number(name.slice(3))];
+      const [dx,dy]=directions[(rotation/90+side)%4];
+      return {x:part.x+60+dx*36-dy*offset,y:part.y+36+dy*36+dx*offset,dx,dy};
+    }
     if (/^pin[0-5]$/.test(name)) {
       const i = Number(name.at(-1));
       const side = [0,2,3,1,0,2][i];

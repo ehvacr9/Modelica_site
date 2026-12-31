@@ -491,7 +491,7 @@ h3 { font-size: 14px; margin: 9px 0; }
   background-image: radial-gradient(#dddddd 1px, transparent 1px);
   background-size: 18px 18px;
 }
-.wire-domain-signal { --wire-color: #00007F; }
+.wire-domain-vector, .wire-domain-gains, .wire-domain-signal { --wire-color: #00007F; }
 .wire-domain-weather { --wire-color: #FFCC33; }
 .wire-domain-air { --wire-color: #00A86B; }
 .wire-domain-water { --wire-color: #007FFF; }
@@ -524,7 +524,7 @@ h3 { font-size: 14px; margin: 9px 0; }
   color: #007f51; font: bold 12px/1 sans-serif;
 }
 .node .port.port-add.domain-water::before { border-color: #007fff; color: #00007f; }
-.node .port.domain-signal::before {
+.node .port:is(.domain-vector,.domain-gains,.domain-signal)::before {
   background: #00007f; border: 0; border-radius: 0; clip-path: polygon(0 0, 100% 50%, 0 100%);
   transform: translate(-50%, -50%) rotate(var(--port-angle));
 }

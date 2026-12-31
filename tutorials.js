@@ -1,5 +1,7 @@
 const TutorialView = (() => {
   const labels = {
+    wSou:"南側寬度",wNor:"北側寬度",wSid:"側牆長度",dRoo:"房間進深",hRoo:"房間高度",AFlo:"樓地板面積",
+    VRoo:"房間體積",winWalRat:"窗牆比",hWin:"窗高",kInt:"室內熱得倍率",
     TRet:"機房回風溫度（K）",mWater_flow_nominal:"額定水質量流率（kg/s）",UA_nominal:"盤管額定熱導度（W/K）",
     TSupSet:"送風設定溫度（K）",requestDelay:"溫度偏差持續時間（s）",
     controlPeriod:"離散控制器取樣週期（s）",VGrid:"交流電網額定電壓（V）",VDC:"直流母線額定電壓（V）",
@@ -14,7 +16,7 @@ const TutorialView = (() => {
     VZone:"室內體積（m³）", mAir_flow_nominal:"額定空氣質量流率（kg/s）", hWall:"牆面對流熱傳係數（W/(m²·K)）",
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水質量流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
-  const path = key => "Buildings.Examples." + (key.startsWith("ChillerPlant.") ? "" : "Tutorial.") + key;
+  const path = key => "Buildings.Examples." + (/^(ChillerPlant|FanCoils)\./.test(key) ? "" : "Tutorial.") + key;
   function svg(tag, attrs, text) {
     const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
     for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
@@ -94,6 +96,7 @@ const TutorialView = (() => {
     const groups = new Map([["SpaceCooling",$("sample").closest("details")]]);
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "FanCoils.FourPipe":"本例示範 ASHRAE Guideline 36（2021）風機盤管控制。三個相同的熱區會透過外殼與室外交換熱量，室內熱得隨時間改變。各區均設有送風機與冰水冷卻盤管，第一區只供冷，第二區以熱水盤管加熱，第三區採電熱。系統依使用時段切換使用、非使用、預熱及預冷模式，並依室溫與設定值的差距調整送風溫度及冷暖房輸出。",
       "ChillerPlant.Guideline36.ClosedLoop":"本例採用 ASHRAE Guideline 36 控制一次泵浦冰水系統，包含兩台相同的冰水主機、兩台共管變速冰水泵浦及兩台共管定速冷卻水泵浦。盤管入口混合 70% 的室內回風（28 °C）與 30% 外氣。控制器調節冰水閥，使送風維持在 18 °C，並依溫差持續時間與閥門開度，向機房提出供水溫度重設及啟動請求。",
       "ChillerPlant.DataCenter.DiscreteTimeControl":"本模型採用離散時間的微調與響應（Trim and Respond）邏輯控制資料中心冰水系統。控制器預設每 120 秒取樣一次，依送風溫度與設定值的偏差調整控制輸出。另一個 ContinuousTimeControl 範例則以 PI 控制器近似此邏輯，以縮短運算時間。",
       "ChillerPlant.DataCenter.Renewables":"資料中心同時有直流及交流負載，由電網、風力發電機及太陽光電陣列供電。電池在夜間充電、白天放電，充放電邏輯由控制器 con 內的有限狀態機執行。機房與冰水設備整合在連續控制子模型中。",

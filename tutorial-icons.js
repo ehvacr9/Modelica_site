@@ -212,5 +212,24 @@ const tutorialIcons = (() => {
     integerSwitch:[request,wire("M24 36 H43 M60 72 V56 M78 36 H96"),ink("M43 36 L77 36 M60 56 L69 47 M60 0 V16")],
     requestThreshold:icons.greater
   });
+  const room=[path("control",frame),ink("M33 35 L60 10 L87 35 M40 30 V61 H80 V30 M49 40 H61 V52 H49 Z M68 61 V39 H76 V61")];
+  Object.assign(icons,{
+    fcuZone:room,fcuOccupancy:icons.schedule,fcuTimer:icons.trueDelay,
+    fcuWeather:[path("weather",frame),face("sun","M35 25 A14 14 0 1 0 63 25 A14 14 0 1 0 35 25 Z"),
+      face("cloud","M40 55 Q23 46 40 35 Q45 15 66 28 Q80 21 83 38 Q100 49 80 55 Z")],
+    fcuShade:[control,wire("M24 36 H53 V16 H86 M53 36 H96 M53 36 V56 H86")],
+    fcuLoad:[control,axis,ink("M36 56 H48 V23 H60 V29 H67 V14 H76 V52 H86")],
+    fcuMatrix:[control,ink("M46 14 H39 V58 H46 M74 14 H81 V58 H74 M49 24 H71 M49 36 H71 M49 48 H61")],
+    fcuGain:icons.gain,fcuSetpoint:icons.constant,
+    fcuWater1:[path("fan",disk),face("white","M60 13 Q34 43 50 54 Q60 62 70 54 Q86 43 60 13 Z")],
+    fcuWater3:[path("fan",disk),face("white","M42 16 H50 V56 H42 Z M56 16 H64 V56 H56 Z M70 16 H78 V56 H70 Z")]
+  });
+  for (const mode of ["None","WaterBased","Electric"]) {
+    icons["fcuControl"+mode]=[control,axis,ink("M36 49 H42 L51 20 H66 L76 45 H85 M36 35 H85")];
+    icons["fcu"+mode]=[path("metal",frame),path("fan","M32 12 H43 V60 H32 Z"),
+      path("white","M58 36 A16 16 0 1 0 90 36 A16 16 0 1 0 58 36 Z"),
+      path("fan","M67 24 L85 36 L67 48 Z"),
+      ...(mode==="None"?[]:[path("hot",mode==="WaterBased"?"M46 12 H55 V60 H46 Z":"M50 12 L56 12 L51 31 H57 L45 60 L49 38 H44 Z")])];
+  }
   return icons;
 })();
