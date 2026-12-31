@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-35">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-36">
 </head>
 <body>
   <header class="topbar">
@@ -17,7 +17,6 @@
   </header>
   <main class="layout" id="sheet-workspace">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
-      <div class="section-label">元件資源</div>
       <h2>元件庫</h2><p class="muted">拖曳元件至畫布，或點擊預覽後新增。</p>
       <div class="library-tree" aria-label="元件與範例清單">
       <div id="component-library" class="component-library"></div>
@@ -90,7 +89,7 @@
       </section>
     </section>
     <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
-    <aside id="inspector-panel" class="inspector" aria-label="屬性與變數工作區"><div id="model-settings"><div class="section-label">元件屬性</div><h2>屬性設定</h2><p class="muted" id="inspector-hint">選取畫布中的元件以編輯。</p>
+    <aside id="inspector-panel" class="inspector" aria-label="屬性與變數工作區"><div id="model-settings">
       <select id="parameter-component" aria-label="選擇要代入參數的元件" hidden></select><div id="properties" class="properties-empty"><span>◇</span><strong>尚未選取元件</strong><p>點擊元件查看其屬性</p></div></div>
       <div id="result-sidebar" hidden>
       <section class="replay-panel" aria-label="模擬結果重播">
@@ -132,6 +131,10 @@
       <div id="sheet-tabs" role="tablist" aria-label="Case 分頁"></div>
       <button id="add-sheet" type="button" title="新增 Case" aria-label="新增 Case">＋</button>
     </nav>
+    <div id="component-menu" role="menu" aria-label="旋轉元件" hidden>
+      <button role="menuitem" id="turn-left">↶ 向左旋轉 90°</button>
+      <button role="menuitem" id="turn-right">↷ 向右旋轉 90°</button>
+    </div>
     <div id="case-menu" role="menu" aria-label="Case 操作" hidden>
       <button role="menuitem" id="rename-case">重新命名</button>
       <button role="menuitem" id="copy-case">複製</button>
@@ -235,32 +238,6 @@
     <p class="muted">資源包佔用的是您裝置的瀏覽器儲存空間，不會增加開發者 GitHub 儲存庫或網站主機的容量。清除網站資料或瀏覽器回收空間後需重新下載；網站頁面本身仍需連線載入。</p>
     <div class="module-actions"><button id="download-modules" class="button success" disabled>下載資源包</button><button id="clear-modules" class="button danger" disabled>清除（釋出空間）</button><button id="close-modules" class="button subtle">關閉</button></div>
   </dialog>
-  <dialog id="balance-dialog" class="modules-dialog" aria-labelledby="balance-heading">
-    <h2 id="balance-heading"></h2>
-    <strong id="balance-equation"></strong>
-    <p class="muted" id="balance-note"></p>
-    <label id="balance-load-label" for="balance-load"></label>
-    <input id="balance-load" list="balance-sources" autocomplete="off" spellcheck="false">
-    <datalist id="balance-sources"></datalist>
-    <label for="balance-mode">溫差來源</label>
-    <select id="balance-mode">
-      <option value="delta">直接指定溫差 (K)</option>
-      <option value="pair">由供回溫度計算</option>
-    </select>
-    <input id="balance-delta" aria-label="設計溫差 (K)" placeholder="例如 5 或 dT" autocomplete="off" spellcheck="false">
-    <div id="balance-pair" hidden>
-      <label>供應溫度 (K)<input id="balance-supply" list="balance-temps" autocomplete="off"></label>
-      <label>回流溫度 (K)<input id="balance-return" list="balance-temps" autocomplete="off"></label>
-    </div>
-    <datalist id="balance-temps"></datalist>
-    <label for="balance-cp">定壓比熱 (J/(kg·K))</label>
-    <input id="balance-cp" autocomplete="off" spellcheck="false">
-    <output id="balance-result" aria-live="polite"></output>
-    <div class="module-actions">
-      <button id="balance-cancel" class="button subtle">取消</button>
-      <button id="balance-apply" class="button primary">套用公式</button>
-    </div>
-  </dialog>
   <div id="parameter-picker" role="listbox" aria-label="可代入參數" hidden></div>
   <dialog id="medium-conflict-dialog" class="modules-dialog" aria-labelledby="medium-conflict-heading" aria-describedby="medium-conflict-description">
     <h2 id="medium-conflict-heading">連線兩端的介質不同</h2>
@@ -276,7 +253,7 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-33"></script><script src="./engine.js?v=20261231-35"></script>
+  <script src="./studio-parts.js?v=20261231-33"></script><script src="./engine.js?v=20261231-36"></script>
   <script src="./router.js?v=20261230-4"></script>
   <script src="./layout.js?v=20261231-12"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
@@ -284,6 +261,6 @@
   <script src="./tutorials.js?v=20261231-33"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-35"></script>
+  <script src="./app.js?v=20261231-36"></script>
 </body>
 </html>

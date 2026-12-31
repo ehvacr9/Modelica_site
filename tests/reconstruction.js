@@ -67,6 +67,11 @@ document.getElementById("app").addEventListener("load", async event => {
       ["pointerup", 100 + dx * scale, 100 + dy * scale]])
       node.dispatchEvent(new app.PointerEvent(type, {button:0, pointerId:41, bubbles:true, clientX:x, clientY:y}));
   }
+  function openRotation(id) {
+    const node=[...$("canvas-world").querySelectorAll(".node")].find(n=>n.dataset.componentId===id);
+    node.dispatchEvent(new app.MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:100,clientY:110}));
+    assert(!$("component-menu").hidden && node.classList.contains("selected"),id+" 無法開啟旋轉選單");
+  }
   function selectPart(id) {
     const node = doc.querySelector(`[data-component-id="${id}"]`);
     assert(node, `找不到元件 ${id}`);
@@ -155,9 +160,8 @@ document.getElementById("app").addEventListener("load", async event => {
           assert(state().components.find(item => item.id === part.id)[key] === value, `${part.id}.${key} 未設定`);
         }
         while ((state().components.find(item => item.id === part.id).rotation ?? 0) !== (part.rotation ?? 0)) {
-          const button = $("properties").querySelector(".rotation-controls button:last-child");
-          assert(button, `${part.id} 無法旋轉`);
-          button.click();
+          openRotation(part.id);
+          $("turn-right").click();
         }
       }
       for (const part of expected.components) {
@@ -566,7 +570,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const factors={"kg/h":3600,"kPa":1e-3,"bar":1e-5,"mH₂O":1/9806.65,"°C":1,"Δ°C":1,
       "kW":1e-3,"MW":1e-6,"RT":1/3516.8528420667,"min":1/60,"h":1/3600,"kJ":1e-3,
       "kWh":1/3600000,"g/kg":1000,"L":1000,"mm":1000,"°":180/Math.PI,"kW/K":0.001,"kJ/K":0.001,"%":100};
-    let checked=0, suggestions=0, matches=0;
+    let checked=0;
     for (const part of before.components) {
       select(part.id);
       for (const picker of $("properties").querySelectorAll(".property-unit")) {
@@ -575,27 +579,6 @@ document.getElementById("app").addEventListener("load", async event => {
         const input=wrapper.querySelector('input[role="combobox"]'), name=input.dataset.field;
         field(name);
         const native=picker.value, initial=input.value, value=part[name];
-        const options=engine.designChoices(before,part.id,name);
-        if (options.links.length || options.matches.length || options.balance) {
-          input.focus();
-          const menu=$("parameter-picker");
-          assert(!menu.hidden && !!$("derive-balance")===!!options.balance,part.id+"."+name+" 推導入口錯誤");
-          for (const param of options.matches) {
-            assert($("parameter-option-"+param)?.classList.contains("matched-unit"),"沒有標示同單位參數 "+param);
-            matches++;
-          }
-          for (const link of options.links) {
-            assert([...menu.querySelectorAll("[data-expression]")].some(b=>b.dataset.expression===link.expression),"缺少 "+link.expression);
-            const trial=structuredClone(before);
-            trial.components.find(p=>p.id===part.id)[name]=link.expression;
-            const literal=structuredClone(trial);
-            literal.components.find(p=>p.id===part.id)[name]=link.value;
-            const linked=engine.generate(trial,true);
-            assert(!linked.includes("@") && (!link.expression.includes("@") || linked===engine.generate(literal,true)),key+" 無法解析 "+link.expression);
-            suggestions++;
-          }
-          input.blur();
-        }
         const setting=engine.editableParameters[part.type]?.find(s=>s.field===name);
         const raw=value===undefined && setting ? engine.parameterSetting(part,setting) : value;
         const number=raw===undefined ? undefined : engine.evaluateParameter(before,raw);
@@ -633,9 +616,6 @@ document.getElementById("app").addEventListener("load", async event => {
       }
     }
     assert(checked>0,"未檢查任何換算");
-    if (air+water) assert(suggestions>0,key+" 未產生流量關聯");
-    if (key.endsWith("Renewables")) assert(matches>0,"缺少電氣參數關聯");
-    if (key.endsWith("SimpleHouse0")) assert(!suggestions,"只有氣象訊號，不應推薦流量");
     $("check-model").click();
     try {
       const rows=[...$("check-items").querySelectorAll(".check-row")].filter(r=>r.querySelector("details"));
@@ -672,69 +652,27 @@ document.getElementById("app").addEventListener("load", async event => {
       state().components.find(p=>p.id==="hex").secondAirFlow===undefined,"清空後應恢復連動");
   });
 
-  test("smart links follow renames, block removal, and allow manual overrides",()=>{
+  test("manual parameter picker and component context menu",()=>{
     app.loadSystem2();
     select("fan");
     field("value").focus();
-    const choice=$("parameter-picker").querySelector('[data-expression="@senTemSupAir.value"]');
-    assert(choice && !$("parameter-picker").hidden,"缺少串聯流量建議");
-    choice.click();
-    select("senTemSupAir");
-    change(field("id"),"mySensor");
-    change(field("value"),0.44);
-    app.removeSelected();
-    assert(state().components.some(p=>p.id==="mySensor"),"不可移除被引用的來源");
-    select("fan");
-    assert(field("value").value==="@mySensor.value" && field("value").nextElementSibling.textContent==="= 0.44","名稱或數值未更新");
-    change(field("value"),0.51);
-    assert(state().components.find(p=>p.id==="fan").value===0.51,"手動輸入無法取代關聯");
-  });
-  test("linked parameter drafts update, discard, and re-open without changing solver input",()=>{
-    app.loadSystem2();
-    select("fan");
-    const engine=app.eval("CircuitEngine"), prior=engine.generate(state(),true);
-    $("model-parameters").click();
-    field("value").focus();
-    $("parameter-picker").querySelector('[data-expression="@senTemSupAir.value"]').click();
-    const flow=parameterValue("mA_flow_nominal");
-    flow.value="0.67[kg/s]";
-    flow.dispatchEvent(new app.Event("input",{bubbles:true}));
-    assert(field("value").nextElementSibling.textContent==="= 0.67","關聯未隨參數草稿更新");
-    discardParameters();
-    assert(engine.generate(state(),true)===prior,"取消草稿後應還原模型");
+    const picker=$("parameter-picker");
+    assert(!picker.hidden && $("parameter-option-mA_flow_nominal") &&
+      !picker.querySelector("[data-expression]") && !$("balance-dialog"),"參數清單應保留手動代入");
+    $("parameter-option-mA_flow_nominal").click();
+    const original=state().components.find(p=>p.id==="cooCoi").rotation || 0;
+    const angle=()=>state().components.find(p=>p.id==="cooCoi").rotation || 0;
+    openRotation("cooCoi");
+    $("turn-left").click();
+    assert(angle()===(original+270)%360 && $("component-menu").hidden,"向左旋轉失敗");
+    openRotation("cooCoi");
+    $("turn-left").dispatchEvent(new app.KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+    assert($("component-menu").hidden && angle()===(original+270)%360,"取消操作失敗");
+    openRotation("cooCoi");
+    $("turn-right").click();
+    assert(angle()===original,"向右旋轉失敗");
   });
 
-  test("balance editor validates units and applies live expressions to an independent Case",()=>{
-    app.loadSystem2();
-    const original=app.eval("activeSheet");
-    app.copySheet(original);
-    try {
-      select("cooCoi");
-      field("waterFlow").focus();
-      $("derive-balance").click();
-      const delta=$("balance-delta");
-      const enter=value=>{delta.value=value;delta.dispatchEvent(new app.Event("input",{bubbles:true}));};
-      enter("0");
-      assert($("balance-apply").disabled,"不應允許零溫差");
-      change($("balance-mode"),"pair");
-      $("balance-supply").value="TWSup_nominal";
-      $("balance-return").value="TWRet_nominal";
-      $("balance-return").dispatchEvent(new app.Event("input",{bubbles:true}));
-      assert(delta.hidden && $("balance-result").textContent.includes("4 K"),"供回溫度未換算");
-      assert(!$("balance-apply").disabled,$("balance-result").textContent);
-      $("balance-apply").click();
-      assert(field("waterFlow").value.startsWith("@flow("),"推導未套用");
-      assert($("balance-cp").value==="4200","應沿用既有公式中的水比熱");
-      change(field("coolingCapacity"),-21000);
-      assert(Math.abs(app.eval("CircuitEngine.evaluateParameter(model,model.components.find(p=>p.id==='cooCoi').waterFlow)")-
-        5/app.eval("CircuitEngine.evaluateParameter(model,'abs(TWRet_nominal-TWSup_nominal)')"))<1e-8,"變更容量後流量未更新");
-      assert(!app.eval("CircuitEngine.generate(model,true)").includes("@"),"輸出殘留網站公式");
-    } finally {
-      $("balance-dialog").close();
-      app.selectSheet(original);
-    }
-    assert(state().components.find(p=>p.id==="cooCoi").waterFlow==="mW_flow_nominal","Case 互相干擾");
-  });
   test("five editable examples preserve solver input when displaying engineering units", () => {
     const engine=app.eval("CircuitEngine");
     for (const [key,type,property,unit,count] of [
@@ -822,8 +760,8 @@ document.getElementById("app").addEventListener("load", async event => {
           const help = $(control.getAttribute("aria-describedby"));
           assert(control.labels.length && help?.textContent, part.id + " 缺少說明 " + control.dataset.field);
         }
-        if (!["medium","waterMedium"].includes(part.type))
-          assert($("properties").lastElementChild.matches(".rotation-controls"), "旋轉按鈕應在底部");
+        assert($("properties").querySelector(".property-heading h2")?.textContent===app.eval("definitions")[part.type].name &&
+          !$("properties").querySelector(".rotation-controls"),part.id+" 標題或旋轉選單錯誤");
       }
       assert(app.eval("CircuitEngine.generate(model, true)") === original, "瀏覽元件不得改變模擬輸入");
     }

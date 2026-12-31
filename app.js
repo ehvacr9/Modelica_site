@@ -181,7 +181,6 @@ function activateTab(tabId, choices, restoring=false) {
   if (choices === primaryTabs) {
     const editing = tabId === "model-parameters";
     $("parameter-component").hidden = !editing;
-    $("inspector-hint").hidden = editing;
     if (editing) {
       if (selected) refreshParameterPreview();
       else renderProperties();
@@ -1060,11 +1059,24 @@ function moveComponentRoutes(item, originalRoutes, originalWires) {
   }
 }
 
+function selectNode(item) {
+  selected=item.id;
+  renderProperties();
+  for (const node of $("canvas-world").querySelectorAll(".node"))
+    node.classList.toggle("selected",node.dataset.componentId===item.id);
+}
+
 function makeNode(item) {
   const def = definitions[item.type];
   const node = document.createElement("div");
   node.className = "node" + (item.id === selected ? " selected" : "");
   node.dataset.componentId = item.id;
+  if (!["medium","waterMedium"].includes(item.type)) {
+    node.setAttribute("aria-haspopup","menu");
+    node.setAttribute("aria-controls","component-menu");
+    node.tabIndex=0;
+    node.addEventListener("contextmenu",event=>openComponentMenu(event,item,node));
+  }
   node.style.left = item.x + "px";
   node.style.top = item.y + "px";
   node.setAttribute("aria-label", `${def.name} ${item.id}`);
@@ -1129,10 +1141,7 @@ function makeNode(item) {
   node.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    selected = item.id;
-    renderProperties();
-    document.querySelectorAll(".node").forEach(element => element.classList.remove("selected"));
-    node.classList.add("selected");
+    selectNode(item);
     const startX = event.clientX, startY = event.clientY, x = item.x, y = item.y;
     let originalRoutes, originalWires;
     let moved = false;
@@ -1176,62 +1185,6 @@ function parameterInputValue(text) {
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
-function openHeatBalance(input,item,key,choices,source) {
-  const dialog=$("balance-dialog"), {mode,air,negative}=choices.balance;
-  const flow=mode==="flow", unit=flow ? "kg/s" : "W";
-  const load=$("balance-load"), delta=$("balance-delta"), cp=$("balance-cp"), apply=$("balance-apply");
-  $("balance-heading").textContent=item.id+" · "+(flow ? "推導額定質量流率" : "推導額定熱傳率");
-  $("balance-equation").textContent=flow ? "質量流率 = |熱傳率| ÷ (比熱 × 溫差)" :
-    "熱傳率 = "+(negative ? "−" : "")+"|質量流率| × 比熱 × 溫差";
-  $("balance-load-label").textContent=flow ? "設計熱負載 (W)" : "質量流率 (kg/s)";
-  $("balance-note").textContent=(air ? "空氣僅估算顯熱，不含除濕潛熱。" : "水側採定比熱估算。")+"可輸入數值、參數名稱或公式。";
-  const sources=choices.names[flow ? "W" : "kg/s"];
-  load.value=choices.balance.source || (sources.length===1 ? sources[0] : "");
-  const modeSelect=$("balance-mode"), supply=$("balance-supply"), back=$("balance-return");
-  modeSelect.value="delta";
-  supply.value=back.value=delta.value="";
-  const inherited=choices.balance.inherited;
-  cp.value=inherited?.value ?? (air ? "1006" : "4184");
-  if (inherited) $("balance-note").textContent+=" 比熱初值取自 "+inherited.name+"。";
-  $("balance-sources").replaceChildren(...[choices.balance.source,...sources].filter(Boolean).map(name=>new Option(name,name)));
-  $("balance-temps").replaceChildren(...choices.names.K.map(name=>new Option(name,name)));
-  let expression;
-  function preview() {
-    const pair=modeSelect.value==="pair";
-    $("balance-pair").hidden=!pair;
-    delta.hidden=pair;
-    const diff=pair ? (supply.value.trim() && back.value.trim() ?
-      "abs(("+back.value.trim()+")-("+supply.value.trim()+"))" : "") : delta.value.trim();
-    const args=[load.value.trim(),diff,cp.value.trim()];
-    apply.disabled=true;
-    const output=$("balance-result");
-    if (args.includes("")) { output.textContent="請填入設計條件。"; return; }
-    expression=(negative ? "-" : "")+"@"+mode+"("+args.join(",")+")";
-    try {
-      for (const entry of pair ? [load,supply,back,cp] : [load,delta,cp])
-        CircuitEngine.evaluateParameter(source,entry.value);
-      const trial=structuredClone(source);
-      trial.components.find(p=>p.id===item.id)[key]=expression;
-      const value=CircuitEngine.evaluateParameter(trial,expression);
-      if (!value) throw new Error("設計值不可為零。");
-      CircuitEngine.generate(trial);
-      output.textContent="溫差 "+displayParameter(CircuitEngine.evaluateParameter(trial,diff))+" K　·　計算結果 "+displayParameter(value)+" "+unit;
-      apply.disabled=false;
-    } catch (e) { output.textContent=e.message; }
-  }
-  dialog.oninput=preview;
-  modeSelect.onchange=preview;
-  $("balance-cancel").onclick=()=>dialog.close();
-  apply.onclick=()=>{
-    dialog.close();
-    input.value=expression;
-    input.dispatchEvent(new Event("change",{bubbles:true}));
-  };
-  preview();
-  dialog.showModal();
-}
-$("balance-dialog").addEventListener("keydown",event=>event.stopPropagation());
-
 function attachParameterPicker(input, item, field) {
   const menu = $("parameter-picker");
   input.autocomplete = "off";
@@ -1251,39 +1204,10 @@ function attachParameterPicker(input, item, field) {
     let source;
     try { source = $("parameters").hidden ? model : parameterCandidate(); }
     catch (error) { showParameterError(error); return; }
-    let choices;
-    try { choices=CircuitEngine.designChoices(source,item.id,field); }
-    catch { /* Keep the basic picker available for incomplete drafts. */ }
-    const matches=new Set(choices?.matches);
-    const names = new Set([...matches,...Object.keys(source.parameters || {})]);
-    function smartOption(label,hint,title,action) {
-      const option=document.createElement("button"), value=document.createElement("span");
-      option.type="button"; option.tabIndex=-1;
-      option.id="smart-option-"+menu.childElementCount;
-      option.className="smart-option";
-      option.setAttribute("role","option");
-      value.textContent=hint;
-      option.append(label,value);
-      option.title=title;
-      option.onpointerdown=event=>event.preventDefault();
-      option.onclick=()=>{ close(); action(); };
-      menu.append(option);
-      return option;
-    }
-    if (choices?.balance) {
-      smartOption("熱平衡推導…",choices.balance.air ? "空氣顯熱" : "水側","設定設計條件並預覽公式",
-        ()=>openHeatBalance(input,item,field,choices,source)).id="derive-balance";
-    }
-    for (const {expression,label,value} of choices?.links || []) {
-      const option=smartOption(label,displayParameter(displayProperty(input,value)),expression,()=>{
-        input.value=expression;
-        input.dispatchEvent(new Event("change",{bubbles:true}));
-      });
-      option.dataset.expression=expression;
-      const formula=document.createElement("small");
-      formula.textContent=expression;
-      option.append(formula);
-    }
+    const names = new Set(Object.keys(source.parameters || {}));
+    let results;
+    try { results=CircuitEngine.parameterResults(source); }
+    catch { return; }
     for (const [name,type,key] of [["V","mixingVolume","value"],["mA_flow_nominal","mixingVolume","mFlow"],["QRooInt_flow","fixedHeatFlow","value"]]) {
       if (item.type !== type || field !== key) names.add(name);
     }
@@ -1300,14 +1224,10 @@ function attachParameterPicker(input, item, field) {
       option.type = "button";
       option.tabIndex = -1;
       option.id = "parameter-option-" + name;
-      if (matches.has(name)) {
-        option.className="matched-unit";
-        option.title="與欄位單位相符";
-      }
       option.setAttribute("role","option");
       const number = document.createElement("span");
-      const other=choices?.otherUnits?.get(name);
-      number.textContent = other ? displayParameter(value)+" "+other : displayParameter(displayProperty(input,value));
+      const unit=results.get(name)?.unit;
+      number.textContent = unit ? displayParameter(value)+" "+unit : displayParameter(value);
       option.append(name, number);
       option.onpointerdown = event => event.preventDefault();
       option.onclick = () => {
@@ -1319,7 +1239,7 @@ function attachParameterPicker(input, item, field) {
     }
     if (!menu.childElementCount) return;
     const rect = input.getBoundingClientRect();
-    const width = Math.min(innerWidth - 16, Math.max(rect.width, choices?.links.length ? 322 : 245));
+    const width = Math.min(innerWidth - 16, Math.max(rect.width, 245));
     menu.style.width = width + "px";
     menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + "px";
     menu.hidden = false;
@@ -1459,6 +1379,8 @@ function bindNumber(input, item, field, valid, message, optional = false) {
       candidate = editing ? parameterCandidate() : structuredClone(model);
       const target = candidate.components.find(part => part.id === item.id);
       previousValue = target[field];
+      if (typeof value==="string" && value.includes("@") && previousValue!==value)
+        throw new Error("請輸入數值或選擇參數表中的名稱。");
       if (empty) delete target[field];
       else {
         target[field] = value;
@@ -1736,7 +1658,7 @@ function buildPropertyFields() {
   infoButton.addEventListener("click", () => showComponentPreview(item.type));
   const heading = document.createElement("div");
   heading.className = "property-heading";
-  const title = document.createElement("strong");
+  const title = document.createElement("h2");
   title.textContent = def.name;
   heading.append(title, infoButton);
   label.htmlFor = detail.id = "property-id";
@@ -1920,22 +1842,6 @@ function buildPropertyFields() {
     });
     appendProperty("General", label, input);
   }
-  const rotationLabel = document.createElement("label");
-  rotationLabel.textContent = "旋轉方向";
-  const rotationControls = document.createElement("div");
-  rotationControls.className = "rotation-controls";
-  for (const [label, delta] of [["↶ 向左 90°", -90], ["↷ 向右 90°", 90]]) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button subtle";
-    button.textContent = label;
-    button.addEventListener("click", () => {
-      item.rotation = ((item.rotation || 0) + delta + 360) % 360;
-      render();
-    });
-    rotationControls.append(button);
-  }
-
   if (def.parameter) {
     const valueLabel = document.createElement("label");
     const caption = item.type === "heatRecovery" ? "第一側額定質量流率" : def.parameter;
@@ -2041,7 +1947,6 @@ function buildPropertyFields() {
     }
   }
   finishPropertyGroups();
-  container.append(rotationLabel, rotationControls);
 }
 
 function render(refreshProperties = true) {
@@ -2964,6 +2869,7 @@ workspaceHeightResizer.addEventListener("keydown", event => {
     height + (event.key === "ArrowDown" ? 20 : -20));
 });
 
+const panelWidths = new Map();
 function resizeSidebar(delta) {
   const layout = document.querySelector(".layout");
   const sidebar = $("library-panel");
@@ -2976,6 +2882,7 @@ function resizeSidebar(delta) {
     layout.clientWidth - inspector.getBoundingClientRect().width -
       inspectorResizer.getBoundingClientRect().width - resizer.getBoundingClientRect().width - 280));
   const width = Math.max(180, Math.min(maxWidth, currentWidth + delta));
+  if (delta) panelWidths.set("--sidebar-width",width);
   layout.style.setProperty("--sidebar-width", `${width}px`);
   resizer.setAttribute("aria-valuemax", String(Math.round(maxWidth)));
   resizer.setAttribute("aria-valuenow", String(Math.round(width)));
@@ -3032,6 +2939,7 @@ function resizeInspector(delta) {
     layout.clientWidth - leftSidebar.getBoundingClientRect().width -
       sidebarResizer.getBoundingClientRect().width - resizer.getBoundingClientRect().width - 280));
   const width = Math.max(180, Math.min(maxWidth, currentWidth + delta));
+  if (delta) panelWidths.set("--inspector-width",width);
   layout.style.setProperty("--inspector-width", `${width}px`);
   resizer.setAttribute("aria-valuemax", String(Math.round(maxWidth)));
   resizer.setAttribute("aria-valuenow", String(Math.round(width)));
@@ -3076,6 +2984,12 @@ function setupInspectorResize() {
 setupInspectorResize();
 resizeInspector(0);
 window.addEventListener("resize", () => {
+  // Reapply responsive defaults or the user's preferred width before clamping.
+  const layout=$("sheet-workspace");
+  for (const key of ["--sidebar-width","--inspector-width"]) {
+    if (panelWidths.has(key)) layout.style.setProperty(key,panelWidths.get(key)+"px");
+    else layout.style.removeProperty(key);
+  }
   resizeSidebar(0);
   resizeInspector(0);
 });
@@ -4259,6 +4173,42 @@ function copySheet(source) {
 
 const caseMenu=$("case-menu"), sheetStrip=$("sheet-tabs");
 let menuSheet=null, draggedSheet=null;
+const componentMenu=$("component-menu");
+let rotationTarget=null;
+function hideComponentMenu() {
+  componentMenu.hidden=true;
+  rotationTarget=null;
+}
+function positionMenu(menu,x,y) {
+  menu.hidden=false;
+  menu.style.left=Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-8))+"px";
+  menu.style.top=Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-8))+"px";
+  menu.querySelector("button:enabled").focus({preventScroll:true});
+}
+function openComponentMenu(event,item,node) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (simulationController || !model.components.includes(item)) return;
+  hideCaseMenu();
+  const box=node.getBoundingClientRect();
+  if (pending) {
+    pending=null;
+    $("wire-hint").textContent="就緒";
+    render(false);
+  }
+  selectNode(item);
+  rotationTarget=item;
+  positionMenu(componentMenu,event.clientX || box.right,event.clientY || box.top);
+}
+for (const [id,delta] of [["turn-left",-90],["turn-right",90]]) {
+  $(id).onclick=()=>{
+    const item=rotationTarget;
+    hideComponentMenu();
+    if (simulationController || !model.components.includes(item)) return;
+    item.rotation=((item.rotation || 0)+delta+360)%360;
+    render();
+  };
+}
 function hideCaseMenu() {
   menuSheet?.tab.setAttribute("aria-expanded","false");
   menuSheet=null;
@@ -4266,14 +4216,12 @@ function hideCaseMenu() {
 }
 function openCaseMenu(sheet,x,y) {
   if (simulationController) return;
+  hideComponentMenu();
   hideCaseMenu();
   menuSheet=sheet;
   sheet.tab.setAttribute("aria-expanded","true");
   $("delete-case").disabled=sheets.length===1;
-  caseMenu.hidden=false;
-  caseMenu.style.left=Math.max(4,Math.min(x,innerWidth-caseMenu.offsetWidth-8))+"px";
-  caseMenu.style.top=Math.max(4,Math.min(y,innerHeight-caseMenu.offsetHeight-8))+"px";
-  $("rename-case").focus({preventScroll:true});
+  positionMenu(caseMenu,x,y);
 }
 for (const [id,action] of [["rename-case",renameSheet],["copy-case",copySheet],["delete-case",closeSheet]]) {
   $(id).onclick=()=>{
@@ -4285,23 +4233,25 @@ for (const [id,action] of [["rename-case",renameSheet],["copy-case",copySheet],[
     }
   };
 }
-document.addEventListener("pointerdown",event=>{
-  if (menuSheet && !caseMenu.contains(event.target)) hideCaseMenu();
-},true);
-window.addEventListener("resize",hideCaseMenu);
-window.addEventListener("blur",hideCaseMenu);
-caseMenu.onkeydown=event=>{
-  event.stopPropagation();
-  if (event.key==="Escape" || event.key==="Tab") {
-    const target=menuSheet;
-    hideCaseMenu();
-    target?.tab.focus({preventScroll:true});
-  } else if (event.key==="ArrowDown" || event.key==="ArrowUp") {
-    event.preventDefault();
-    const items=[...caseMenu.querySelectorAll("button:enabled")];
-    items[(items.indexOf(document.activeElement)+(event.key==="ArrowUp"?-1:1)+items.length)%items.length].focus();
-  }
-};
+for (const [menu,hide] of [[caseMenu,hideCaseMenu],[componentMenu,hideComponentMenu]]) {
+  document.addEventListener("pointerdown",event=>{
+    if (!menu.hidden && !menu.contains(event.target)) hide();
+  },true);
+  window.addEventListener("resize",hide);
+  window.addEventListener("blur",hide);
+  menu.onkeydown=event=>{
+    event.stopPropagation();
+    if (event.key==="Escape" || event.key==="Tab") {
+      const trigger=menu===caseMenu ? menuSheet?.tab : $("canvas-world").querySelector(".node.selected");
+      hide();
+      trigger?.focus({preventScroll:true});
+    } else if (event.key==="ArrowDown" || event.key==="ArrowUp") {
+      event.preventDefault();
+      const items=[...menu.querySelectorAll("button:enabled")];
+      items[(items.indexOf(document.activeElement)+(event.key==="ArrowUp"?-1:1)+items.length)%items.length].focus();
+    }
+  };
+}
 
 function clearSheetMarker() {
   for (const {item} of sheets) item.classList.remove("insert-before","insert-after");
