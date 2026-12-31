@@ -129,15 +129,20 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(callback === null && !$("model-settings").hidden, "離開繪圖頁未暫停");
   });
   test("automatic replay uses elapsed simulation time with a nonzero start", () => {
-    for (const [span, seconds] of [[1,12],[18,18],[259200,25]]) {
+    let hourly;
+    for (const [span, seconds, rate] of [[1,12,0.0833333],[18,18,1],[3600,25,144],[259200,25,10368]]) {
       app.showResults({names:["time","x"], timeIndex:0, columns:[[3600,3600+span],[1,2]]});
       $("replay-speed").value="auto";
+      assert($("replay-speed").selectedOptions[0].textContent==="自動（"+rate+" 倍）","自動倍率顯示錯誤 "+span);
       $("replay-play").click();
       frame(0); frame(seconds*500);
       assert($("replay-progress").value==="5000", "自動重播中點錯誤 "+span);
       frame(seconds*1000);
       assert(callback===null && $("replay-progress").value==="10000","自動重播未結束 "+span);
+      if (span===3600) hourly=app.saveSheet();
     }
+    app.restoreSheet(hourly);
+    assert($("replay-speed").selectedOptions[0].textContent==="自動（144 倍）","Case 未還原自動倍率");
   });
   test("100x, 500x and 1000x playback speeds reach the end", () => {
     app.showResults({names: ["time", "x"], timeIndex: 0, columns: [[0, 1], [1, 2]]});
@@ -152,6 +157,7 @@ document.getElementById("app").addEventListener("load", async event => {
   test("model changes clear results and disable playback", () => {
     $("stop-time").value = "2";
     $("stop-time").dispatchEvent(new app.Event("change", {bubbles: true}));
+    assert($("replay-speed").options[0].textContent==="自動","清除結果後不應保留倍率");
     assert($("replay-play").disabled && $("workspace-count").textContent === "0", "模型變更未清除結果");
   });
   test("axis ticks remain distinct for a small range around a large value", () => {

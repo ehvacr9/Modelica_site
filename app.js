@@ -126,6 +126,7 @@ function invalidate(field=null) {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  updateAutoSpeedLabel();
   restorePlots();
   $("plot").onpointermove=null;
   if ($("axis-picker").open) $("axis-picker").close();
@@ -3252,6 +3253,15 @@ function replayRate(span, mode) {
   return span / seconds;
 }
 
+function updateAutoSpeedLabel() {
+  const times = simulationResult?.columns[simulationResult.timeIndex];
+  const span = times ? times.at(-1) - times[0] : 0;
+  const option = $("replay-speed").querySelector('option[value="auto"]');
+  option.textContent = span > 0
+    ? "自動（" + Number(replayRate(span, "auto").toPrecision(6)) + " 倍）"
+    : "自動";
+}
+
 function updateReplayControls() {
   const available = !!simulationResult;
   $("replay-play").disabled = !available || replayFrame !== null;
@@ -3317,6 +3327,7 @@ $("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 function showResults(raw, saved = null) {
   const result = ResultView.prepare(raw, model);
   simulationResult = result;
+  updateAutoSpeedLabel();
   restorePlots(saved?.plots);
   $("solver-messages").textContent = raw.diagnostics || "";
   $("alias-help").hidden = !/alias (?:set|variables)|aliasConflicts/i.test(raw.diagnostics || "");
