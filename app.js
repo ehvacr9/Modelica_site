@@ -130,6 +130,9 @@ function invalidate() {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
+  $("check-loads").disabled=true;
+  $("check-loads").onclick=null;
+  $("check-loads").textContent="負載與備援分析";
   $("raw-results").disabled = $("raw-csv").disabled = $("compare-csv").disabled = $("desktop-compare").disabled = true;
   $("raw-results").checked = false;
   $("solver-diagnostics").hidden = true;
@@ -2453,6 +2456,11 @@ function showResults(raw, switching = false) {
     ResultView.prepare(raw, model);
   simulationResult = result;
   if (!switching) {
+    const checks=CircuitEngine.checkModel(model,raw);
+    const alerts=checks.filter(x=>x.level!=="info").length;
+    $("check-loads").disabled=false;
+    $("check-loads").textContent="負載與備援分析"+(alerts?" ("+alerts+")":"");
+    $("check-loads").onclick=()=>showModelCheck(checks,true);
     $("solver-messages").textContent = raw.diagnostics || "";
     $("alias-help").hidden = !/alias (?:set|variables)|aliasConflicts/i.test(raw.diagnostics || "");
     $("solver-diagnostics").open = false;
@@ -3519,6 +3527,7 @@ $("stop-time").addEventListener("change", event => {
 });
 function locateIssue(issue) {
   $("check-dialog").close();
+  activateTab("tab-modeling",primaryTabs);
   activateTab("tab-model-view",viewTabs);
   pending=null;
   $("wire-hint").textContent="就緒";
@@ -3537,14 +3546,21 @@ function locateIssue(issue) {
   if (label) target.focus({preventScroll:true});
 }
 
-function showModelCheck(issues) {
-  const levels={error:"需修正",warning:"請確認",info:"設計參考"};
+function showModelCheck(issues,dynamic=false) {
+  const levels={error:"需修正",warning:"請確認",info:dynamic?"分析":"設計參考"};
+  $("check-title").textContent=dynamic?"負載與備援分析":"智慧建模檢查";
+  $("check-dialog").classList.toggle("load-report",dynamic);
+  $("close-check").textContent=dynamic?"返回結果":"返回畫布";
+  $("check-note").textContent=dynamic?
+    "N−1 假設最大一台停機。時長依輸出點線性估算，實際出力可能受限於設備及控制。備援切換仍需另行驗證。曲線保留原始單位與正負號。":
+    "本機檢查參數、端口、介質與設備容量。模擬後可在結果頁查看負載與備援分析。";
   const list=$("check-items");
   list.replaceChildren();
   const errors=issues.filter(i=>i.level==="error").length;
   const warnings=issues.filter(i=>i.level==="warning").length;
   const count=`${model.components.length} 個元件 · ${model.wires.length} 條連線`;
-  $("check-summary").textContent=count+"　"+(errors || warnings ?
+  $("check-summary").textContent=dynamic?
+    `${issues.filter(i=>i.metrics).length} 項全期分析 · ${errors+warnings} 項需確認`:count+"　"+(errors || warnings ?
     `${errors} 項需修正 · ${warnings} 項請確認` : "未發現阻擋模擬的問題");
   for (const [level,text] of Object.entries(levels)) for (const issue of issues) {
     if (issue.level!==level) continue;
@@ -3552,8 +3568,25 @@ function showModelCheck(issues) {
     row.className="check-row";
     const tag=document.createElement("span"),title=document.createElement("strong"),detail=document.createElement("p");
     tag.className="check-tag "+level; tag.textContent=text;
-    title.textContent=issue.title; detail.textContent=issue.detail;
+    title.textContent=issue.title;
+    detail.textContent=issue.metrics ? issue.detail.replace(/。(?=占|N−1|請)/g,"。\n") : issue.detail;
     content.append(tag,title,detail); row.append(content);
+    if (issue.metrics) {
+      const peak=document.createElement("button");
+      peak.className="button subtle";
+      peak.textContent="查看峰值曲線";
+      peak.onclick=()=>{
+        $("check-dialog").close();
+        pauseReplay();
+        const {names,columns,timeIndex}=simulationResult;
+        selectedVariables=new Set(issue.metrics.fields.map(f=>names.indexOf(f)).filter(i=>i>=0));
+        replayTime=columns[timeIndex][0]+issue.metrics.at;
+        syncVariableSelection();
+        drawSelectedVariables();
+        updateReplayControls();
+      };
+      content.append(peak);
+    }
     if (issue.id) {
       const button=document.createElement("button");
       button.className="button subtle";
@@ -3564,7 +3597,7 @@ function showModelCheck(issues) {
     }
     list.append(row);
   }
-  $("check-run").hidden=errors>0;
+  $("check-run").hidden=dynamic || errors>0;
   $("check-run").textContent=warnings ? "確認並執行模擬" : "執行模擬";
   $("check-dialog").showModal();
   list.scrollTop=0;

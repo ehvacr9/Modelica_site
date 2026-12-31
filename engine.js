@@ -908,10 +908,212 @@ const CircuitEngine = (() => {
     TCooIn_nominal:"K",TCooOut_nominal:"K",TAirInWB_nominal:"K"
   };
 
+  const chiller={power:742000,cop:5.42};
+  // Merge pipes and passive inline fittings for topology only. Keep exchanger
+  // sides, sources, loads and each machine separate. The order of the two
+  // headers matters: machines facing one another in a loop are not parallel.
+  function capacityChecks(data,values,circuits,add,result) {
+    const links=data.wires.slice();
+    const key=(p,port)=>p.id+"."+port;
+    for (const p of data.components) {
+      let ports=[];
+      if (["junction","airMixer"].includes(p.type)) ports=["pin0","pin1","pin2"];
+      if (["waterProbe","linearValve","equalValve","coilValve","damper"].includes(p.type)) ports=["pin0","pin1"];
+      if (p.type==="temperatureSensor") ports=["p","n"];
+      for (const port of ports.slice(1)) links.push({from:{id:p.id,port:ports[0]},to:{id:p.id,port}});
+    }
+    const fluid=connectionState({wires:links});
+    // A dedicated branch pump separates the exchanger from the header, but
+    // must not join the inlet and outlet when assessing the pump bank itself.
+    const movers=new Set(["waterPump","presetPump","pressurePump","condenserPump","pressureFan","plantFan","airFan"]);
+    for (const {type,id} of data.components) if (movers.has(type)) {
+      const [a,b]=type==="airFan"?["p","n"]:["pin0","pin1"];
+      links.push({from:{id,port:a},to:{id,port:b}});
+    }
+    const thermal=connectionState({wires:links});
+    const groups=new Map(), towers=data.components.filter(p=>p.type==="towerData");
+    const tower=towers.length===1 && values.get(towers[0]);
+    const kw=x=>+x.toPrecision(5);
+    function unit(p,kind,capacity,field,sign=1,ports,unit="kW",label=p.id) {
+      const network=movers.has(p.type)?fluid:thermal;
+      const headers=ports?.map(port=>network.find(key(p,port)));
+      const id=headers && headers[0]!==headers[1] ? [kind,...headers] : [kind,label];
+      const hash=JSON.stringify(id);
+      if (!groups.has(hash)) groups.set(hash,{kind,unit,items:[]});
+      groups.get(hash).items.push({p,capacity,field:key(p,field),sign,label});
+    }
+    const main=["pin0","pin1"], second=["pin2","pin3"];
+    for (const [p,v] of values) {
+      const t=p.type, q=v.Q_flow_nominal/1000;
+      if (t==="boiler" || t==="heater") {
+        const cold=t==="heater" && q<0;
+        unit(p,cold?"冷卻器":"供熱設備",Math.abs(q),t==="boiler"?"QWat_flow":"Q_flow",cold?-1:1,main);
+      }
+      if (t==="radiator") unit(p,q<0?"冷卻末端":"散熱器",Math.abs(q),"Q_flow",q<0?1:-1,main);
+      if (t==="electricEIR") {
+        unit(p,"冰水主機",chiller.power/1000,"QEva_flow",-1,second);
+        unit(p,"冷凝側排熱",chiller.power/1000*(1+1/chiller.cop),"QCon_flow",1,main);
+      }
+      if (t==="yorkTower" && tower) unit(p,"冷卻塔",-tower.Q_flow_nominal/1000,"Q_flow",-1,main);
+      if (t==="coolingCoil" || t==="dryCoil")
+        unit(p,"冷卻盤管",-v.coolingCapacity/1000,"Q1_flow",1,t==="dryCoil"?main:["p","n"]);
+      if (t==="g36Plant") {
+        for (let i=1;i<=2;i++) {
+          unit(p,"冰水主機",chiller.power/1000,"chi"+i+".QEva_flow",-1,["internalSupply","internalReturn"],"kW",p.id+".chi"+i);
+          unit(p,"冷卻塔",v.mCon_flow_nominal*4.2*6,"cooTow"+i+".Q_flow",-1,["internalHot","internalCold"],"kW",p.id+".cooTow"+i);
+        }
+        unit(p,"控制器冷量需求",2*v.mChi_flow_nominal*v.dTChi*4.198,"chiPlaCon.staSetCon.yCapReq");
+      }
+      if (movers.has(t)) {
+        const fan=["pressureFan","plantFan","airFan"].includes(t);
+        unit(p,fan?"風機":"水泵",t==="airFan"?v.value:v.m_flow_nominal,"m_flow",0,t==="airFan"?["p","n"]:main,"kg/s");
+      }
+      if (t==="heatInput" || t==="fixedHeatFlow") unit(p,"熱源負載",undefined,"port.Q_flow",0);
+      if (t==="thermalResistor" || t==="thermalConductor") unit(p,"傳熱量",undefined,"port_a.Q_flow",0);
+      if (t==="acLoad" || t==="dcLoad") unit(p,"用電負載",undefined,"Pow",0);
+      if (t==="serverRoom") unit(p,"機房熱負載",v.QRoo_flow/1000,"QSou.Q_flow",0);
+    }
+    const banks=[...groups.values()];
+    for (const bank of banks) {
+      const {items,kind}=bank;
+      bank.first=items[0].p;
+      bank.names=items.map(x=>x.label).join("、");
+      if (items.every(x=>Number.isFinite(x.capacity) && x.capacity>0)) {
+        bank.total=items.reduce((s,x)=>s+x.capacity,0);
+        if (items.length>1) bank.reserve=bank.total-Math.max(...items.map(x=>x.capacity));
+      }
+      if (result || items.length<2 || !bank.total) continue;
+      const unit=bank.unit;
+      add("info",kind+"並聯 · "+items.length+" 台",
+        `${bank.names} 合計 ${kw(bank.total)} ${unit}，最大一台停機後（N−1）剩 ${kw(bank.reserve)} ${unit}。`+
+        (unit==="kg/s"?"流量為額定值合計，實際分流需核對壓差與設備曲線。":"此為容量試算，未驗證切換控制。"),bank.first);
+    }
+    // Match loads only on an unambiguous fluid circuit. Nameplate load is
+    // a simultaneous design scenario. Actual load uses the same output rows.
+    for (const group of circuits) {
+      const match=(kind,side)=>banks.filter(b=>b.kind===kind && b.items.every(x=>group.some(n=>
+        n.part===x.p && (!side || n.part.type!=="electricEIR" || n.field.key===side))));
+      for (const [supply,load,side] of [["供熱設備","散熱器"],["冰水主機","冷卻盤管","medium2Id"],["冷卻塔","冷凝側排熱","medium1Id"]]) {
+        const sources=match(supply,side), loads=match(load);
+        if (group[0].field.type!=="waterMedium" || sources.length!==1 || !loads.length) continue;
+        const source=sources[0];
+        if (!source.total || source.first.type==="g36Plant") continue;
+        const demand=loads.flatMap(b=>b.items);
+        source.demand=demand;
+        if (result || !loads.every(b=>b.total)) continue;
+        const need=loads.reduce((sum,b)=>sum+b.total,0);
+        const multi=source.items.length>1 || demand.length>1;
+        if (!multi) {
+          if (need>source.total*1.1) add("warning",source.names+" · 額定容量需確認",
+            `${source.names} 為 ${kw(source.total)} kW，${loads[0].names} 的額定需求約 ${kw(need)} kW。請核對同時負載與設計工況。`,source.first);
+          continue;
+        }
+        const shortage=need>source.total, atRisk=need>source.reserve;
+        const spare=source.reserve===undefined?"":`最大一台停機後${atRisk?"不足":"餘裕"} ${kw(Math.abs(source.reserve-need))} kW。`;
+        add(shortage || atRisk?"warning":"info",supply+" · 同時滿載試算",
+          `${source.names} 共 ${kw(source.total)} kW，${loads.map(b=>b.names).join("、")} 同時滿載約 ${kw(need)} kW。${spare}`,source.first);
+      }
+    }
+    if (!result) return;
+    const time=result.columns[result.timeIndex], columns=new Map(result.names.map((name,i)=>[name,result.columns[i]]));
+    const start=tutorials.get(data.tutorial)?.startTime??0;
+    if (!time || time.length<2 || time[0]!==start || time.at(-1)!==data.stopTime ||
+        time.some((t,i)=>!Number.isFinite(t) || (i && t<time[i-1]))) {
+      add("warning","模擬時段不完整","時間軸必須涵蓋設定的起訖時間並依序排列，無法判斷全期負載。");
+      return;
+    }
+    // Repeated event timestamps contribute no duration. Use both sides for
+    // peak detection and interpolate between adjacent samples for crossings.
+    function stats(items,unit,total,reserve) {
+      const traces=items.map(x=>columns.get(x.field));
+      if (traces.some(c=>c?.length!==time.length)) return;
+      let peak=-Infinity, at=0, previous=0, above=0, risk=0, integral=0;
+      const individual=items.map(()=>0);
+      const ratedWindow={both:0,crossing:0}, reserveWindow={both:0,crossing:0};
+      function duration(a,b,limit,dt,window) {
+        if (!(limit>=0) || !dt) return 0;
+        if (a>limit && b>limit) {window.both+=dt; return dt;}
+        if (a<=limit && b<=limit) return 0;
+        window.crossing+=dt;
+        return dt*(Math.max(a,b)-limit)/Math.abs(a-b);
+      }
+      for (let i=0;i<time.length;i++) {
+        let y=0;
+        for (let j=0;j<traces.length;j++) {
+          const value=traces[j][i], sign=items[j].sign;
+          if (!Number.isFinite(value)) return;
+          const output=sign===0 ? Math.abs(value) : Math.max(0,value*sign);
+          individual[j]=Math.max(individual[j],output);
+          y+=unit==="kg/s"?value:output;
+        }
+        y=unit==="kW" ? y/1000 : Math.abs(y);
+        if (y>peak) { peak=y; at=time[i]-start; }
+        if (i) {
+          const dt=time[i]-time[i-1];
+          above+=duration(previous,y,total,dt,ratedWindow);
+          risk+=duration(previous,y,reserve,dt,reserveWindow);
+          integral+=(previous+y)*0.5*dt;
+        }
+        previous=y;
+      }
+      return {peak,at,above,risk,ratedWindow,reserveWindow,average:integral/(time.at(-1)-start),
+        individual:individual.map(v=>unit==="kW"?v/1000:v)};
+    }
+    const seconds=s=>s>=3600 ? kw(s/3600)+" 小時" : kw(s)+" 秒";
+    function elapsed(estimate,window) {
+      if (window.crossing>estimate*0.25)
+        return `時長未定，依取樣區間約 ${seconds(window.both)} 至 ${seconds(window.both+window.crossing)}，建議縮短輸出間隔`;
+      return "約 "+seconds(estimate);
+    }
+    let records=0;
+    for (const b of banks) {
+      const {kind,items,total,reserve,unit,first,names}=b;
+      function report(traces,title,description) {
+        const metrics=stats(traces,unit,total,reserve);
+        if (!metrics) {
+          add("info",title+" · 資料不足","缺少完整有效的輸出，未估算峰值或備援。請核對 "+traces.map(x=>x.field).join("、"),first);
+          return;
+        }
+        records++;
+        const {peak,at,above,risk,average}=metrics;
+        let detail=`${description}峰值 ${kw(peak)} ${unit}（啟動後 ${+at.toFixed(3)} 秒），全期平均 ${kw(average)} ${unit}。`;
+        if (traces===items && items.length>1)
+          detail+="各台個別峰值 "+metrics.individual.map(x=>kw(x)).join("、")+" "+unit+"。";
+        if (total) {
+          detail+=`占${kind==="控制器冷量需求"?"控制設計值":"額定值"} ${kw(total)} ${unit} 的 ${kw(100*peak/total)}%，超額${elapsed(above,metrics.ratedWindow)}。`;
+          if (reserve!==undefined) {
+            const margin=Math.abs(peak-reserve)<=reserve*0.001;
+            detail+=`N−1 剩 ${kw(reserve)} ${unit}，`;
+            if (margin) detail+="峰值接近剩餘容量（差距在 0.1% 內），請留意餘裕。";
+            else if (peak>reserve) detail+=`峰值缺口 ${kw(peak-reserve)} ${unit}，超出${elapsed(risk,metrics.reserveWindow)}。`;
+            else detail+="可涵蓋此峰值。";
+          }
+        }
+        // Retain exact crossings in metrics, but do not treat a near-equal
+        // transient heat balance as evidence of a backup shortfall.
+        const alert=peak>total*1.1 || (risk>0 && peak>reserve*1.001);
+        if (alert) {
+          if (kind==="冷卻盤管") detail+="請核對設計與運轉時的進水、進氣條件。";
+          if (kind==="冷卻塔") detail+="請核對濕球溫度、水流量及冷凝側排熱。";
+          if (kind==="控制器冷量需求") detail+="請另核對主機額定容量。";
+        }
+        add(alert?"warning":"info",title,detail,first,undefined,
+          {...metrics,total,reserve,unit,fields:traces.map(x=>x.field)});
+      }
+      report(items,names+" · "+kind,(items.length>1?"同步合計":"")+(items[0].sign===0?"絕對值":""));
+      if (items.length>1 && first.type==="g36Plant" && kind==="冷卻塔")
+        report(items.map((x,i)=>({...x,field:key(first,"chi"+(i+1)+".QCon_flow"),sign:1})),names+" · 冷凝側排熱","主機同步排熱");
+      if (kind==="冰水主機" && first.type==="g36Plant") {
+        const demand=banks.find(a=>a.first===first && a.kind==="控制器冷量需求");
+        report(demand.items,names+" · 需求與主機容量","機房需求");
+      }
+      if (b.demand) report(b.demand,names+" · 負載側",b.demand.map(x=>x.label).join("、")+" 合計");
+    }
+    if (!records) add("info","沒有可評估的負載曲線","此模型未提供可辨識的設備熱量或流量輸出，無法判定動態餘裕。");
+  }
+
   function checkRatings(data,state,values,circuits,add) {
     const waterCp=4184, airCp=1006; // J/(kg K), liquid water and dry-air estimates
-    // Carrier 19XR performance record used by electricEIR and the packaged plant.
-    const chiller={power:742000,cop:5.42};
     const fmt=x=>Number.isFinite(x) ? +x.toPrecision(5) : "超出範圍";
     const differs=(a,b)=>Math.max(a,b)>1.10*Math.min(a,b);
     const rates=new Map(), towers=data.components.filter(p=>p.type==="towerData");
@@ -1014,30 +1216,7 @@ const CircuitEngine = (() => {
       if (nominal>0 && Math.abs(command)>nominal*1.1)
         warn("固定流量指令超過額定值",`指令為 ${fmt(command)} kg/s，額定為 ${fmt(nominal)} kg/s。請核對訊號來源與設備選型。`);
     }
-    // A medium package may serve independent loops. Compare only uniquely paired
-    // equipment on a connected circuit, without summing parallel or standby units.
-    for (const group of circuits) {
-      const equipment=group.filter(({part,field})=>field.type==="waterMedium" &&
-        ["boiler","heater","radiator","electricEIR","yorkTower","g36Plant","economizer","dryCoil","coolingCoil"].includes(part.type));
-      const single=(...types)=>{
-        const hits=equipment.filter(x=>types.includes(x.part.type));
-        return hits.length===1 ? hits[0] : undefined;
-      };
-      function compare(source,capacity,load,required) {
-        if (!(capacity>0 && required>capacity*1.1)) return;
-        add("warning",source.id+" · 額定容量需確認",
-          `${source.id} 為 ${fmt(capacity/1000)} kW，${load.id} 的額定需求約 ${fmt(required/1000)} kW。請核對同時負載與設計工況。`,source);
-      }
-      const heat=single("boiler","heater")?.part, rad=single("radiator")?.part;
-      if (equipment.length===2 && heat && rad)
-        compare(heat,values.get(heat)?.Q_flow_nominal,rad,values.get(rad)?.Q_flow_nominal);
-      const chi=single("electricEIR"), tower=single("yorkTower")?.part, coil=single("coolingCoil")?.part;
-      if (equipment.length===2 && chi && chi.field.key==="medium2Id" && coil)
-        compare(chi.part,chiller.power,coil,-values.get(coil)?.coolingCapacity);
-      if (tower && towerData && chi?.field.key==="medium1Id" &&
-          equipment.every(x=>["yorkTower","electricEIR","economizer"].includes(x.part.type)))
-        compare(tower,-towerData.Q_flow_nominal,chi.part,chiller.power*(1+1/chiller.cop));
-    }
+    capacityChecks(data,values,circuits,add);
     const seen=new Set();
     for (const {from,to} of data.wires) {
       const keys=[from,to].map(e=>e.id+"."+e.port);
@@ -1053,14 +1232,14 @@ const CircuitEngine = (() => {
     }
   }
 
-  function checkModel(data) {
-    try { return inspectModel(data); }
+  function checkModel(data,result) {
+    try { return inspectModel(data,result); }
     catch (e) { return [{level:"error",title:"模型設定",detail:e.message}]; }
   }
 
-  function inspectModel(data) {
+  function inspectModel(data,result) {
     const issues = [];
-    const add = (level,title,detail,part,port) => issues.push({level,title,detail,id:part?.id,port});
+    const add = (level,title,detail,part,port,metrics) => issues.push({level,title,detail,id:part?.id,port,metrics});
     const error = (title,detail,part,port) => add("error",title,detail,part,port);
     const warn = (title,detail,part) => add("warning",title,detail,part);
     if (!data.components.some(p=>!["medium","waterMedium","stateGraphRoot","towerData"].includes(p.type)))
@@ -1150,6 +1329,10 @@ const CircuitEngine = (() => {
           }
         }
         if (!issues.slice(firstFieldIssue).some(i=>i.level==="error")) values.set(part,settings);
+      }
+      if (result) {
+        capacityChecks(data,values,circuits,add,result);
+        return issues;
       }
       checkRatings(data,state,values,circuits,add);
     }

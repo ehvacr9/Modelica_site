@@ -1878,6 +1878,18 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { $("check-dialog").close(); app.loadSystem2(); }
   });
 
+  test("post-simulation report links peak time and clears stale results",()=>{
+    app.loadSystem1();
+    app.showResults({names:["time","preHea.port.Q_flow"],columns:[[0,3600,10800],[-1000,-2500,0]],timeIndex:0});
+    $("tab-plotting").click();
+    $("check-loads").click();
+    assert($("check-dialog").open && $("check-run").hidden && $("check-items").textContent.includes("2.5 kW"),"未顯示動態熱負載");
+    $("check-items").querySelector(".check-row div button").click();
+    assert(app.eval("replayTime===3600 && selectedVariables.size===1") && !$("check-dialog").open,"未切換至峰值曲線");
+    app.loadSystem2();
+    assert($("check-loads").disabled,"不應沿用前一個模型的結果");
+  });
+
   let failures = 0;
   for (const [name, run] of tests) {
     try { await run(); output.textContent += `PASS ${name}\n`; }

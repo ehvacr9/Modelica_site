@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-17">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-19">
 </head>
 <body>
   <header class="topbar">
@@ -81,6 +81,7 @@
       <section class="workspace-panel" aria-label="變數工作區">
         <div class="workspace-title"><div><div class="section-label">模擬資料</div><h2>變數工作區</h2></div><span id="workspace-count" class="pill">0</span></div>
         <div class="result-actions">
+          <button type="button" class="button subtle" id="check-loads" aria-haspopup="dialog" aria-controls="check-dialog" disabled>負載與備援分析</button>
           <label><input id="raw-results" type="checkbox" disabled> 顯示原始值</label>
           <button type="button" class="button subtle" id="compare-csv" disabled title="含補充欄位。預設範例依桌面版欄序，停流時保留原始溫度。">對照 CSV</button>
           <button type="button" class="button subtle" id="desktop-compare" disabled>比對桌面 CSV</button>
@@ -106,7 +107,7 @@
     <h2 id="check-title">智慧建模檢查</h2>
     <p id="check-summary"></p>
     <div id="check-items"></div>
-    <p class="muted">本機檢查參數、端口、介質與模型設定。初始化、設備出力與控制事件仍需實際模擬確認。</p>
+    <p class="muted" id="check-note"></p>
     <div class="module-actions">
       <button class="button subtle" id="close-check" autofocus>返回畫布</button>
       <button class="button primary" id="check-run">執行模擬</button>
@@ -214,7 +215,7 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-12"></script><script src="./engine.js?v=20261231-18"></script>
+  <script src="./studio-parts.js?v=20261231-12"></script><script src="./engine.js?v=20261231-19"></script>
   <script src="./router.js?v=20261230-4"></script>
   <script src="./layout.js?v=20261231-12"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
@@ -222,6 +223,6 @@
   <script src="./tutorials.js?v=20261231-14"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-18"></script>
+  <script src="./app.js?v=20261231-19"></script>
 </body>
 </html>

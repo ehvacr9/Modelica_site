@@ -408,6 +408,10 @@ h3 { font-size: 14px; margin: 9px 0; }
 .canvas-tools { gap: 5px; }
 #check-model { color: #075a86; }
 #check-dialog { width: 600px; background: white; }
+#check-dialog.load-report { width: 760px; }
+#check-dialog.load-report #check-items { max-height: 56dvh; }
+.load-report .check-row p { white-space: pre-line; margin-bottom: 7px; }
+#check-loads { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #check-dialog h2 { font-size: 18px; margin-bottom: 6px; }
 #check-summary { margin: 0 0 12px; color: #28536e; }
 #check-items { max-height: 48dvh; overflow: auto; }
