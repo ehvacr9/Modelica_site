@@ -3216,9 +3216,6 @@ function syncVariableSelection() {
     const index=Number(button.dataset.index);
     const selected=editingX ? currentPlot.x===index : currentPlot.y.has(index);
     const check=button.parentElement.querySelector(".workspace-check");
-    if (editingX && !selected) check.checked=false;
-    check.type=editingX ? "radio" : "checkbox";
-    check.name=editingX ? "plot-x-variable" : "";
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
     button.title = editingX ? "設為 X 軸："+simulationResult.names[index] : `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;

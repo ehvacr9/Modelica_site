@@ -387,6 +387,9 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("plot-label").firstChild === legend, "重播不需重建圖例");
     $("plot-x").click();
     assert(!$("axis-picker") && rows[0].querySelector("input").checked && $("select-all-variables").hidden,"X 軸應預設選取時間");
+    assert(rows.every(row=>row.querySelector(".workspace-check").type==="checkbox"),"X 軸應使用方形核選框");
+    rows[0].querySelector(".workspace-check").click();
+    assert(rows[0].querySelector(".workspace-check").checked,"重按不可清空 X 軸");
     rows[3].querySelector("input").click();
     assert(!rows[0].querySelector("input").checked && $("plot-x").textContent.includes("fan.m_flow"),"X 軸應單選");
     $("plot-y").click();
