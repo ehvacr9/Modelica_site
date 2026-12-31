@@ -227,7 +227,8 @@
 #plotting [data-field="plot-area"] { padding-top: 30px; }
 #plotting [data-field="plot"] { height: 310px; margin-top: 0; display: block; }
 .plot-legend { max-height: 22vh; overflow: auto; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 7px 14px; margin-bottom: 12px; color: #526174; font-size: 12px; }
-.plot-series { display: inline-flex; align-items: center; gap: 5px; }
+.plot-series { display: inline-flex; flex-wrap:wrap; align-items: center; gap: 5px; }
+.plot-reading { color:#16476e; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .plot-series-swatch { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
 .plot-chart { display: flex; gap: 8px; min-width: 0; }
 [data-field="plot-y-ticks"] { position: relative; height: 310px; width: 76px; flex: 0 0 76px; color: #8291a4; font-size: 11px; text-align: right; }

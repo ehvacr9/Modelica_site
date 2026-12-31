@@ -58,6 +58,8 @@ document.getElementById("app").addEventListener("load", async event => {
     $("replay-play").click();
     assert($("replay-progress").value === "0", "播放應從頭開始");
     frame(1000); frame(1500);
+    const readings=()=>[...$("plot-label").querySelectorAll(".plot-reading")].map(el=>el.textContent);
+    assert(readings()[0]==="0.5 K","播放時圖例未同步");
     assert(value(0)==="0.25" && value(1)==="0.5" && value(2)==="1.5","播放中未同步內插");
     assert($("replay-progress").value === "2500", "播放速度錯誤");
     assert($("plot").querySelector("polyline").getAttribute("points").split(" ").length === 2, "曲線應內插至目前時間");
@@ -67,6 +69,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const points = $("plot").querySelector("polyline").getAttribute("points");
     assert(points.split(" ").length === 4 && !points.includes("NaN"), "重複時間點顯示錯誤");
     doc.querySelector('[data-index="2"]').click();
+    assert(readings().join("|")==="2 K|3","事件後多曲線讀值錯誤");
     assert($("replay-progress").value === "5000" && $("plot-label").textContent.includes("x") &&
       $("plot").querySelectorAll("polyline").length === 2, "新增曲線後時間或既有曲線不一致");
     doc.querySelector('[data-index="2"]').click();
@@ -76,7 +79,7 @@ document.getElementById("app").addEventListener("load", async event => {
     input("replay-progress","7500");
     assert(value(1)==="3","拖曳未更新");
     input("replay-progress","0");
-    assert(value(1)==="0","倒退未更新");
+    assert(value(1)==="0" && readings()[0]==="0 K","倒退未更新");
     input("replay-progress","10000");
     assert(value(1)==="4","結束值錯誤");
   });
@@ -494,6 +497,7 @@ document.getElementById("app").addEventListener("load", async event => {
     const parsed = engine.parseCsv(new TextEncoder().encode(view.comparisonCsv(app.eval("simulationResult"))));
     assert(parsed.columns[1][4] === 249 && parsed.names[1] === raw.names[1], "對照 CSV 不可覆寫停流溫度");
     app.showVariable(1,false);
+    assert($("plot-label").lastElementChild.querySelector(".plot-reading").textContent==="停流","圖例應顯示停流");
     assert($("plot-label").textContent.includes("樣本平均 302"), "停流溫度不可納入平均");
     const other = JSON.parse(snapshot);
     other.columns[1][1] = 200;
@@ -579,6 +583,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("plot-style").value="scatter";
     $("plot-style").dispatchEvent(new app.Event("change"));
     input("replay-progress","5000");
+    assert([...$("plot-tabs").querySelectorAll(".plot-reading")].map(el=>el.textContent).join("|")==="291 K|291 K|30","各圖讀值應同步更新");
     tabs()[0].click();
     assert(color().value===firstColor && $("plot-style").value==="line" && app.eval("currentPlot.x===simulationResult.timeIndex") &&
       $("plot").querySelectorAll("polyline").length===1 && $("replay-progress").value==="5000","Plot1 設定或重播位置遺失");

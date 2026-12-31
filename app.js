@@ -3048,7 +3048,11 @@ function drawPlot(result, times, horizontal) {
     swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
     const range = Number.isFinite(series.min) ? series.min.toPrecision(4) + " – " + series.max.toPrecision(4) +
       " · 樣本平均 " + series.mean.toPrecision(4) : "全程停流";
-    legend.append(swatch, document.createTextNode(series.variable + "　" + range));
+    const reading = document.createElement("strong");
+    reading.className = "plot-reading";
+    const stats = document.createElement("span");
+    stats.textContent = range;
+    legend.append(swatch, document.createTextNode(series.name), reading, stats);
     const status = document.createElement("span");
     if (series.mask) {
       status.className = "stopped";
@@ -3069,7 +3073,7 @@ function drawPlot(result, times, horizontal) {
       }
       return (series.mask ? start ? "M" : "L" : "")+edge+point;
     });
-    return {line, marker, ys, points, step:series.step, mask:series.mask, status};
+    return {line, marker, ys, points, reading, entry:series.entry, step:series.step, mask:series.mask, status};
   });
   let shown=0;
   svg.onpointermove=event=>{
@@ -3121,7 +3125,12 @@ function drawPlot(result, times, horizontal) {
       marker.style.display=stopped ? "none" : "";
       marker.setAttribute("cx",cx);
       marker.setAttribute("cy",cy);
-      if (mask) status.textContent=stopped ? " · 停流" : scatter ? " · 已略過停流點" : " · 斷線處為停流";
+      const {reading,entry}=curve;
+      if (reading.textContent!==entry.display) {
+        reading.textContent=entry.display;
+        reading.classList.toggle("stopped",entry.value===null);
+      }
+      if (mask) status.textContent=entry.value===null ? "" : stopped ? " · X 軸停流" : scatter ? " · 已略過停流點" : " · 斷線處為停流";
     }
   };
   currentPlot.progress();
@@ -3233,7 +3242,7 @@ function drawSelectedVariables() {
   const series = [...currentPlot.y].map(index => {
     const values=columns[index], yMask=stopped.get(index)?.mask;
     const mask=xMask && yMask ? xMask.map((v,i)=>v || yMask[i]) : xMask || yMask;
-    return {values,mask,variable:axisLabel(index),color:plotColor(index),
+    return {values,mask,name:names[index],entry:workspaceValues[index],variable:axisLabel(index),color:plotColor(index),
       step:steps?.has(names[index]),...sampleStats(values,mask)};
   });
   drawPlot(series, columns[timeIndex], horizontal);
@@ -3304,6 +3313,7 @@ function updateWorkspaceValues() {
     if (entry.value===value) continue;
     entry.value=value;
     const text=stopped ? "停流" : String(Number(value.toPrecision(7)));
+    entry.display=stopped || !entry.unit ? text : text+" "+entry.unit;
     if (cell.textContent!==text) cell.textContent=text;
     cell.classList.toggle("stopped",!!stopped);
     cell.title=stopped ? stop.rate+" 接近零，無有效讀值" : String(value);
@@ -3423,6 +3433,7 @@ function showResults(raw, saved = null) {
     const extraUnit = result.units.get(name);
     const metadata = variableQuantity(name) || (extraUnit ? {unit:extraUnit,
       quantity:extraUnit === "kg/m³" ? "密度" : quantityByUnit.get(extraUnit) || extraUnit} : null);
+    workspaceValues[index].unit=metadata?.unit;
     unitCell.textContent = metadata ? metadata.unit : "—";
     unitCell.title = metadata ? metadata.quantity + "（" + metadata.unit + "）" : "未知單位";
     const part = model.components.find(item => item.id === name.replace(/^der\(/,"").split(".")[0]);
