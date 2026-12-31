@@ -155,30 +155,7 @@ function clearResults() {
   $("workspace-count").textContent = "0";
 }
 
-// Only an installed example can own a preview. Keep provenance out of exported models.
-const previewExamples=new WeakMap();
-function previewSignature(data) {
-  const endpoint=p=>[p.id,p.port];
-  return JSON.stringify([
-    Object.entries(data.parameters ?? {}).sort(),
-    data.components.map(({x,y,rotation,...settings})=>[settings.id,Object.entries(settings).sort()]).sort(),
-    data.wires.map(w=>[endpoint(w.from),endpoint(w.to)].sort()).sort()
-  ]);
-}
-function refreshPreviewTab() {
-  const tab=$("tab-plant-view"), example=previewExamples.get(model);
-  tab.disabled=!example || example!==previewSignature(model);
-  tab.title=!tab.disabled ? "查看範例示意圖" :
-    example===null ? "此範例尚未提供 3D 示意圖。" :
-    example ? "請還原範例的原始參數、元件及接線。" : "僅適用於支援的預設範例。";
-  return !tab.disabled;
-}
-
 function activateTab(tabId, choices, restoring=false) {
-  if (tabId==="tab-plant-view" && !refreshPreviewTab()) {
-    if (!restoring) return false;
-    tabId="tab-model-view";
-  }
   const leavingParameters = choices === primaryTabs && !$("parameters").hidden;
   if (!restoring && (pending || wireSelection || groupIds.size)) { resetTools(); render(); }
   if (choices === primaryTabs && !restoring) {
@@ -221,7 +198,6 @@ function activateTab(tabId, choices, restoring=false) {
   if (choices === viewTabs) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
     if (tabId === "tab-code-view") updateCode();
-    if (tabId === "tab-plant-view") drawWires();
   }
   if ((tabId === "tab-modeling" || tabId === "tab-model-view") && !$("model-view").hidden) {
     if (fitOnShow) fitView();
@@ -231,7 +207,7 @@ function activateTab(tabId, choices, restoring=false) {
 }
 
 const primaryTabs = [["model-parameters", "parameters"], ["tab-modeling", "modeling"], ["tab-solver", "solver"], ["tab-plotting", "plotting"]];
-const viewTabs = [["tab-model-view", "model-view"], ["tab-code-view", "code-view"], ["tab-plant-view","plant-view"]];
+const viewTabs = [["tab-model-view", "model-view"], ["tab-code-view", "code-view"]];
 function wireTabs(choices) {
   for (const [id] of choices) {
     $(id).addEventListener("click", () => activateTab(id, choices));
@@ -715,11 +691,6 @@ function drawWires() {
   }
   const pathData = (...args) => wirePathData(geometry, ...args);
   const hitGroups = [];
-  if (!refreshPreviewTab() && !$("plant-view").hidden) {
-    activateTab("tab-model-view",viewTabs,true);
-    return;
-  }
-  const previewPaths=$("plant-view").hidden ? null : [];
   const wireDomain = wire => {
     const part = model.components.find(item => item.id === wire.from.id);
     return CircuitEngine.connectorDomain(part.type, wire.from.port);
@@ -736,13 +707,6 @@ function drawWires() {
     const end = branchEnd || b;
     const middle = WireRouter.snap((a.x + end.x) / 2);
     const route = points || [a, {x: middle, y: a.y}, {x: middle, y: end.y}, end];
-    if (previewPaths) {
-      const bridges=route.slice(1).map((point,i)=>{
-        const crossings=geometry.bridges.get(index+":"+i);
-        return crossings && [...new Set(crossings)].sort((a,b)=>(a-b)*Math.sign(point.x-route[i].x));
-      });
-      previewPaths.push({route,domain:wireDomain(wire),bridges});
-    }
     path.setAttribute("d", pathData(route, index));
     path.setAttribute("class", `wire wire-domain-${wireDomain(wire)}${points ? "" : " wire-unrouted"}`);
     const title = document.createElementNS(ns, "title");
@@ -921,7 +885,6 @@ function drawWires() {
       }
     }
   }
-  if (previewPaths) PumpPreview(model,previewPaths);
   svg.append(...hitGroups);
   for (const point of geometry.junctions) {
     const dot = document.createElementNS(ns, "circle");
@@ -2538,7 +2501,7 @@ function system1Model() {
 }
 
 function loadSystem1() {
-  installModel(system1Model(),"SpaceCooling.System1");
+  installModel(system1Model());
 }
 
 function system2Model() {
@@ -2608,7 +2571,7 @@ function system2Model() {
 }
 
 function loadSystem2() {
-  installModel(system2Model(),"SpaceCooling.System2");
+  installModel(system2Model());
 }
 
 // Align the actual exchanger ports, which are offset from their symbol centres.
@@ -2646,7 +2609,7 @@ function exampleLayout(sample) {
   return CircuitLayout.optimize(sample.components, sample.wires);
 }
 
-function installModel(sample,key=sample.tutorial) {
+function installModel(sample) {
   const layout = exampleLayout(sample);
   if (!layout) {
     notify("無法建立範例的優化布局，原模型未變更。", true);
@@ -2654,9 +2617,6 @@ function installModel(sample,key=sample.tutorial) {
   }
   resetTools();
   model = {...sample, components: layout.components, wires: layout.wires};
-  if (/^(SpaceCooling\.System[123]|Boiler\.System[1-7]|CDL\.System[1-6]|Movers\.PumpsParallel)$/.test(key))
-    previewExamples.set(model,previewSignature(model));
-  else if (key) previewExamples.set(model,null); // Unsupported preset, distinct from a custom model.
   exampleLayouts.set(model, JSON.stringify(layoutSnapshot()));
   if (sample.parameters && !sample.parameterDescriptions) {
     model.parameterDescriptions = Object.fromEntries(Object.keys(sample.parameters)
@@ -3964,7 +3924,7 @@ function geometryOf(data) {
 // Only model data is retained. Solver output stays outside the history.
 let checkpoint=null, restoringHistory=false, checkTimer, editingField=null;
 function historyState() {
-  return {data:structuredClone(model), ...selectionState(), geometry:exampleLayouts.get(model), preview:previewExamples.get(model),
+  return {data:structuredClone(model), ...selectionState(), geometry:exampleLayouts.get(model),
     detached:structuredClone(disconnectedLayout())};
 }
 function refreshHistory() {
@@ -4016,7 +3976,6 @@ function changeModelHistory(redo=false) {
       inspectorDraft.clear();
       syncSimulationTime(true);
     }
-    if (saved.preview!==undefined) previewExamples.set(model,saved.preview);
     if (saved.geometry) exampleLayouts.set(model,saved.geometry);
     if (saved.detached) disconnected.set(model.wires,structuredClone(saved.detached));
     restoreSelection(saved);
@@ -4205,7 +4164,6 @@ $("clear").addEventListener("click", () => {
   if (!confirm("確定要清空畫布？")) return;
   resetTools();
   propertyStates.delete(model);
-  previewExamples.delete(model);
   if (model.tutorial) { delete model.tutorial; model.stopTime = 1; syncSimulationTime(); }
   model.components = []; model.wires = []; delete model.parameters; delete model.parameterDescriptions;
   selected = null; pending = null; $("wire-hint").textContent = "就緒"; render(); invalidate();
@@ -4999,7 +4957,7 @@ function restoreSheet(saved) {
     }
   });
   activateTab(saved?.primary ?? "tab-modeling",primaryTabs,true);
-  activateTab(saved?.mode ?? "tab-model-view",viewTabs,true);
+  activateTab(saved?.mode === "tab-code-view" ? "tab-code-view" : "tab-model-view",viewTabs,true);
   render();
   updateView();
   if (!saved || saved.fitOnShow) fitView();
@@ -5084,7 +5042,6 @@ function copySheet(source) {
     result:result && {...result,raw:null}
   });
   if (result) saved.result.raw=result.raw;
-  if (previewExamples.has(state.model)) previewExamples.set(saved.model,previewExamples.get(state.model));
   if (exampleLayouts.has(state.model)) exampleLayouts.set(saved.model,exampleLayouts.get(state.model));
   if (propertyStates.has(state.model)) propertyStates.set(saved.model,structuredClone(propertyStates.get(state.model)));
   let name, number=2;

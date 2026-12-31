@@ -880,16 +880,3 @@ h3 { font-size: 14px; margin: 9px 0; }
 #curve-editor select, #curve-color { width:72%; height:28px; border:1px solid #cad5e0; background:white; border-radius:5px; cursor:pointer; }
 #curve-width { width:50%; accent-color:#0876c9; }
 #curve-size { min-width:43px; font-variant-numeric:tabular-nums; text-align:right; }
-
-#plant-view { display:flex; flex-direction:column; flex:1; min-height:320px; height:65vh; overflow:hidden; border:1px solid #ccd5df; border-radius:9px; background:white; }
-#plant-controls, #plant-caption { display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding:10px 14px; color:#435c74; font-size:13px; }
-#plant-controls strong { margin-right:auto; color:#183f67; }
-#plant-controls label { margin-right:6px; }
-#plant-canvas { width:100%; height:0; min-height:0; flex:1; background:linear-gradient(#f9fbfd,#eaf1f7); cursor:grab; touch-action:none; }
-#plant-canvas:active { cursor:grabbing; }
-#plant-caption { justify-content:space-between; font-size:12px; }
-#plant-empty { margin:auto; padding:22px; color:#48627b; }
-
-#tab-plant-view small { font-size:11px; font-weight:400; color:#667383; pointer-events:none; }
-#tab-plant-view:disabled { cursor:not-allowed; color:#707986; opacity:.72; }
-#tab-plant-view:disabled::before { content:"🔒 "; font-size:10px; }

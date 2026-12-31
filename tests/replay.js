@@ -34,125 +34,19 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(["100", "500", "1000"].every(value =>
       [...$("replay-speed").options].some(option => option.value === value)), "缺少高速播放選項");
   });
-  test("3D diagrams require a supported example and its original connections",()=>{
-    const tab=$("tab-plant-view"), canvas=$("plant-canvas");
-    assert(tab.disabled && !$("room-mode") && tab.textContent==="3D示意圖（僅限預設範例）" && tab.title==="僅適用於支援的預設範例。","自建 Case 應鎖定");
+  test("model and code views survive Case switching",()=>{
+    assert(doc.querySelectorAll(".view-tabs .view-tab").length===2,"建模區應只有兩個視圖");
+    app.loadSystem1();
     $("tab-model-view").dispatchEvent(new app.KeyboardEvent("keydown",{key:"ArrowLeft"}));
-    assert(!$("code-view").hidden,"鍵盤應略過鎖定的分頁");
-    $("tab-model-view").click();
-    app.addComponent("fixedTemperature",120,120);
-    assert(tab.disabled,"自建元件解鎖示意圖");
-    app.installModel(app.eval('CircuitEngine.createTutorial("SimpleHouse.SimpleHouse0")'));
-    assert(tab.disabled && tab.title==="此範例尚未提供 3D 示意圖。","未支援的範例應鎖定");
-    app.installModel(app.eval('CircuitEngine.createTutorial("Movers.PumpsParallel")'));
-    tab.click();frame(0);
-    const initial=canvas.toDataURL();
-    $("plant-in").click();frame(1);
-    assert(initial!==canvas.toDataURL(),"立體預覽未縮放");
-    $("plant-reset").click();frame(2);
-    assert(initial===canvas.toDataURL() && app.saveSheet().mode===tab.id,"視角或 Case 狀態錯誤");
-    $("tab-model-view").click();
-    app.addComponent("waterLoss",336,0);
-    assert(tab.disabled && tab.title.includes("還原範例"),"新增元件後未鎖定");
-    app.loadSystem1();
-    tab.click();frame(0);
-    assert($("plant-title").textContent.includes("熱傳"),"房間示意未顯示");
-    app.loadSystem2();
-    assert($("plant-title").textContent.includes("熱回收"),"空調示意未顯示");
-    app.installModel(app.eval('CircuitEngine.createTutorial("SpaceCooling.System3")'));
-    assert($("plant-caption").textContent.includes("24.5 °C → 0.498 kg/s"),"控制條件未顯示");
-    $("model-parameters").click();
-    const row=[...$("parameter-rows").rows].find(r=>r.querySelector("textarea").value==="TRooSet");
-    const expression=row.querySelectorAll("textarea")[1];
-    expression.value="298.15[K]";
-    expression.dispatchEvent(new app.Event("input",{bubbles:true}));
-    $("tab-modeling").click();
-    assert(tab.disabled && $("plant-view").hidden,"修改參數後應鎖定並退出示意圖");
-    const modified=app.saveSheet();
+    const saved=app.saveSheet();
+    assert(saved.mode==="tab-code-view","鍵盤切換程式碼視圖失敗");
     app.restoreSheet(null);
-    app.loadSystem1();
-    assert(!tab.disabled,"不同 Case 不應互相影響");
-    app.restoreSheet(modified);
-    assert(tab.disabled,"切回修改過的 Case 應保持鎖定");
-    app.changeModelHistory(false);
-    assert(!tab.disabled,"復原參數後未解鎖");
-    app.changeModelHistory(true);
-    assert(tab.disabled,"重做參數修改後未鎖定");
-    app.changeModelHistory(false);
-    tab.click();
-    app.eval("model.wires.pop();render()");
-    assert(tab.disabled && $("plant-view").hidden && !$("model-view").hidden,"拆線後仍顯示示意圖");
-    app.restoreSheet(null);
+    assert(!$("model-view").hidden,"新 Case 應顯示模型");
+    app.restoreSheet(saved);
+    assert(!$("code-view").hidden,"未恢復程式碼視圖");
+    app.restoreSheet({...saved,mode:"obsolete"});
+    assert(!$("model-view").hidden && $("code-view").hidden,"舊視圖應回到模型");
   });
-
-  for(const [i,title] of ["房間熱平衡","外部熱水供暖","鍋爐與雙泵迴路","鍋爐與泵浦連鎖",
-    "供回水溫度控制","氣象驅動供暖","狀態機循序控制"].entries()) {
-    const key="Boiler.System"+(i+1);
-    test(key+" renders, locks on edits and restores with undo",()=>{
-      const tab=$("tab-plant-view");
-      app.installModel(app.eval("CircuitEngine.createTutorial('"+key+"')"));
-      assert(!tab.disabled,"原始範例被鎖定");
-      tab.click();frame(0);
-      assert(!$("plant-canvas").hidden && $("plant-title").textContent.includes(title),"供暖階段不符");
-      $("tab-model-view").click();
-      const wall=app.eval('model.components.find(p=>p.id==="theCon")');
-      const original=wall.value;
-      wall.value=500;
-      app.render();
-      assert(tab.disabled,"修改元件參數未鎖定");
-      wall.value=original;
-      app.render();
-      assert(!tab.disabled,"還原元件參數未解鎖");
-      app.eval('selected="theCon";removeSelected()');
-      assert(tab.disabled && !app.eval('model.components.some(p=>p.id==="theCon")'),"刪除後未鎖定");
-      app.changeModelHistory(false);
-      assert(!tab.disabled,"復原後未解鎖");
-      app.selectWire(app.eval("model.wires.at(-1)"));
-      app.deleteWire();
-      assert(tab.disabled,"拆線後未鎖定");
-      app.changeModelHistory(false);
-      assert(!tab.disabled,"復原連線後未解鎖");
-      app.changeModelHistory(true);
-      assert(tab.disabled,"重做後未鎖定");
-      app.restoreSheet(null);
-    });
-  }
-
-  for(const [i,title] of ["固定指令供暖","開迴路控制架構","鍋爐回水控制","設備啟停控制","系統啟停控制","完整閉迴路控制"].entries()) {
-    const key="CDL.System"+(i+1);
-    test(key+" detects connected controls and locks on changed settings or wiring",()=>{
-      const tab=$("tab-plant-view");
-      app.installModel(app.eval("CircuitEngine.createTutorial('"+key+"')"));
-      try {
-        tab.click();frame(0);
-        const canvas=$("plant-canvas");
-        assert(!canvas.hidden && $("plant-title").textContent.includes(title),"控制階段錯誤");
-        assert($("plant-caption").textContent.includes(i?(i-1)+" / 4":"固定指令"),"回授組數錯誤");
-        const initial=canvas.toDataURL();
-        const data=app.eval("model");
-        data.components.reverse();
-        const wire=data.wires.at(-1);
-        [wire.from,wire.to]=[wire.to,wire.from];
-        app.render();frame(0);
-        assert(!tab.disabled && $("plant-title").textContent.includes(title),"元件順序或接線方向影響辨識");
-        const old=data.parameters.V;
-        data.parameters.V="1[m^3]";
-        app.render();
-        assert(tab.disabled && $("plant-view").hidden,"參數變更未鎖定");
-        data.parameters.V=old;
-        data.components.reverse();
-        app.render();
-        tab.click();frame(0);
-        assert(canvas.toDataURL()===initial,"還原後示意圖不同");
-        data.wires.pop();
-        app.render();
-        assert(tab.disabled && $("plant-view").hidden,"拆控制線後未鎖定");
-        data.wires.push(wire);
-        app.render();
-        assert(!tab.disabled,"接回後未解鎖");
-      } finally { app.restoreSheet(null); }
-    });
-  }
 
   test("tabs hide settings and initial controls are disabled", () => {
     assert($("result-sidebar").hidden && !$("model-settings").hidden, "建模頁不應顯示結果側欄");
