@@ -195,6 +195,7 @@ const CircuitEngine = (() => {
   editableParameters.temperatureSensor = [{field:"tau",label:"時間常數",type:"real",unit:"s",optional:true,min:0,max:1e9}];
   editableParameters.waterSink = [{field:"boundaryT",label:"邊界溫度",type:"real",unit:"K",optional:true,min:1e-9,max:1e4}];
   function parameterSetting(part, definition) {
+    if (part[definition.field]==="" && !activeInput(part,definition.field)) return definition.default;
     return part[definition.field] === undefined ?
       definition.fallback ? part[definition.fallback] : definition.default : part[definition.field];
   }
@@ -314,6 +315,31 @@ const CircuitEngine = (() => {
     coolingCoil:{value:"kg/s",waterFlow:"kg/s",coolingCapacity:"W",waterTemperature:"K",airTemperature:"K",airHumidity:"1"},
     medium:{pDefault:"Pa",tDefault:"K",xWater:"1"},realConstant:{value:""}
   };
+  // Only newly inserted parts get explicit blank design fields. An absent
+  // setting still means "use the existing default" in saved cases and examples.
+  function designFields(type) {
+    const keys = Object.keys(inputUnits[type] || {}).filter(()=>type!=="medium");
+    for (const {field,type:kind} of editableParameters[type] || []) {
+      if (kind!=="real") continue;
+      if (/(_nominal|^m_flow$|^flow[123]$|^dp[ABC12]$|^uaNominal$|^eps$|^massFlow$|^mSenFac$)/.test(field) ||
+          ["thermalResistor","heatCapacitor","serverRoom","fcuZone","fcuWater1","fcuWater3","fcuSetpoint",
+           "constant","gain","kMinusU","integerSource","returnFlow","expansionVessel","solarArray","battery","towerData","g36Plant"].includes(type))
+        keys.push(field);
+    }
+    return keys;
+  }
+  function activeInput(p,key) {
+    if (p.type==="coolingCoil") {
+      if (key==="uaNominal") return p.useQFlowNominal===false;
+      if (["coolingCapacity","waterTemperature","airTemperature","airHumidity"].includes(key)) return p.useQFlowNominal!==false;
+    }
+    if (p.type==="waterSource" && key==="massFlow") return p.useMassFlowInput===false;
+    if (p.type==="weatherReader" && key==="value") return (p.dryBulbSource ?? "Parameter")==="Parameter";
+    return true;
+  }
+  function missingDesignInputs(data) {
+    return data.components.flatMap(p=>p ? designFields(p.type).filter(k=>p[k]==="" && activeInput(p,k)).map(k=>p.id+"."+k) : []);
+  }
   function inputSpec(p,key) {
     if (Object.hasOwn(inputUnits,p.type) && Object.hasOwn(inputUnits[p.type],key))
       return {field:key,unit:inputUnits[p.type][key]};
@@ -350,16 +376,16 @@ const CircuitEngine = (() => {
     const volumes = data.components.filter(part => part && part.type === "mixingVolume");
     const heatFlows = data.components.filter(part => part && part.type === "fixedHeatFlow");
     if (volumes.length === 1) {
-      const automaticVolume = !data.tutorial && !Object.hasOwn(data.parameters || {}, "V");
+      const automaticVolume = volumes[0].value!=="" && !data.tutorial && !Object.hasOwn(data.parameters || {}, "V");
       if (automaticVolume) definitions.set("V", volumes[0].value);
-      if (!data.tutorial && !Object.hasOwn(data.parameters || {}, "mA_flow_nominal"))
+      if (volumes[0].value!=="" && volumes[0].mFlow!=="" && !data.tutorial && !Object.hasOwn(data.parameters || {}, "mA_flow_nominal"))
         definitions.set("mA_flow_nominal", volumes[0].mFlow === undefined ?
           defaultRoomFlow(volumes[0], automaticVolume) : volumes[0].mFlow);
     }
     if (data.parameters !== undefined && (!data.parameters || Array.isArray(data.parameters) || typeof data.parameters !== "object"))
       throw new Error("模型參數格式無效。");
     const parameters = Object.entries(data.parameters || {});
-    if (volumes.length && heatFlows.length === 1 && !Object.hasOwn(data.parameters || {}, "QRooInt_flow"))
+    if (volumes.length && heatFlows.length === 1 && heatFlows[0].value!=="" && !Object.hasOwn(data.parameters || {}, "QRooInt_flow"))
       definitions.set("QRooInt_flow", heatFlows[0].value);
     if (parameters.length > 100) throw new Error("模型參數數量超過上限。");
     for (const [name, value] of parameters) {
@@ -593,10 +619,11 @@ const CircuitEngine = (() => {
   }
 
   function componentAnnotation(data, part) {
+    if (part.value==="") return "";
     const definition = types[part.type];
     if (definition.fields) {
       const key = Object.keys(definition.fields).find(k=>typeof definition.fields[k] === "number");
-      return key ? key+"="+(part[key] ?? definition.fields[key]) : "";
+      return key && part[key]!=="" ? key+"="+(part[key] ?? definition.fields[key]) : "";
     }
     if (definition.parameter) {
       const roomHeatFlow = part.type === "fixedHeatFlow" &&
@@ -688,6 +715,8 @@ const CircuitEngine = (() => {
     "|chiPla[.]chiPlaCon[.](staSetCon[.]yCapReq|towCon[.]towFanSpe[.]fanSpeRetTem[.]parLoaRat[.]y)";
 
   async function executableModel(data, simulation = false, signal) {
+    const pending=missingDesignInputs(data);
+    if (pending.length) throw new Error("請先填寫必填參數："+pending.join("、"));
     let code = generate(data, simulation);
     // Desktop OMC already evaluates the forward pressure law. Keep exports native.
     if (simulation && data.components.some(p=>types[p.type]?.fcu)) {
@@ -1552,6 +1581,7 @@ const CircuitEngine = (() => {
         const fields = [...(editableParameters[part.type]||[])];
         const settings={}, firstFieldIssue=issues.length;
         if (part.type==="realConstant") real("value","常數");
+        if (part.type==="weatherReader") real("value","室外乾球溫度","K");
         function real(field,label,unit,min,max) { fields.push({field,label,unit,min,max,type:"real"}); }
         if (primaryFields[part.type]) real("value",...primaryFields[part.type]);
         if (part.type==="coolingCoil") {
@@ -1567,9 +1597,13 @@ const CircuitEngine = (() => {
         if (part.type==="mixingVolume" && part.mFlow!==undefined)
           fields.push({field:"mFlow",label:"額定空氣質量流率",unit:"kg/s",type:"real"});
         for (const field of fields) {
-          if (field.type!=="real") continue;
+          if (field.type!=="real" || !activeInput(part,field.field)) continue;
           const value = parameterSetting(part,field);
           if (value===undefined && field.optional) continue;
+          if (value==="") {
+            if (!field.fallback) error(part.id+" · "+field.label,"請輸入數值或選擇參數。",part);
+            continue;
+          }
           let actual;
           try { actual=context.measure(value); }
           catch (e) { error(part.id+" · "+field.label,e.message,part); continue; }
@@ -1607,6 +1641,8 @@ const CircuitEngine = (() => {
   function generate(data, simulation = false) {
     if (!data || !Array.isArray(data.components) || !Array.isArray(data.wires) ||
         data.components.length > 100 || data.wires.length > 300) throw new Error("元件或連線格式無效，或超出數量上限。");
+    const pending=missingDesignInputs(data);
+    if (simulation && pending.length) throw new Error("請先填寫必填參數："+pending.join("、"));
     data=linkedInputs(data);
     const parts = new Map(), pairs = new Set();
     const spec = tutorials.get(data.tutorial);
@@ -1646,19 +1682,21 @@ const CircuitEngine = (() => {
     const roomModel = volumes.length > 0;
     const bindings = resolveMedia(data);
     const singleVolume = !spec && volumes.length === 1;
-    const automaticVolume = singleVolume && !Object.hasOwn(data.parameters || {}, "V");
-    const automaticAirFlow = singleVolume && !Object.hasOwn(data.parameters || {}, "mA_flow_nominal");
+    const automaticVolume = singleVolume && volumes[0].value!=="" && !Object.hasOwn(data.parameters || {}, "V");
+    const automaticAirFlow = singleVolume && volumes[0].mFlow!=="" && volumes[0].value!=="" && !Object.hasOwn(data.parameters || {}, "mA_flow_nominal");
     const roomHeatFlow = roomModel && heatFlows.length === 1;
-    const automaticHeatFlow = roomHeatFlow && !Object.hasOwn(data.parameters || {}, "QRooInt_flow");
+    const automaticHeatFlow = roomHeatFlow && heatFlows[0].value!=="" && !Object.hasOwn(data.parameters || {}, "QRooInt_flow");
     const media = data.components.filter(part => part && part.type === "medium");
     const waterMedia = data.components.filter(part => part && part.type === "waterMedium");
     const name = modelName(data);
     const lines = [`model ${name}`];
     const expressions = expressionContext(data);
-    const numeric = value => expressions.evaluate(value);
+    // Validate wiring and the other inputs while a draft is incomplete.
+    const numeric = value => pending.length && value==="" ? NaN : expressions.evaluate(value);
     const {scales, scaleRecovery} = selectiveScales(data, bindings, findNet);
     const classes = derivedClasses(data, lines, bindings, scaleRecovery);
     const inRange = (value, min, max) => {
+      if (pending.length && value==="") return true;
       const result = numeric(value);
       return result >= min && result <= max;
     };
@@ -1730,7 +1768,7 @@ const CircuitEngine = (() => {
           throw Error(part.id+" 的熱區尺寸須為正值，窗牆比須介於 0.01 至 0.99。");
         if (part.type==="fcuOccupancy" && !(read("occupiedStart")>=0 && read("occupiedStart")<read("occupiedEnd") && read("occupiedEnd")<=86400))
           throw Error(part.id+" 的使用時段須在一天內，且結束時間須晚於開始時間。");
-        if (part.type==="integerSource") {
+        if (part.type==="integerSource" && part.k!=="") {
           const k = read("k");
           if (!Number.isSafeInteger(k)) throw new Error(part.id+" 需要整數常數。");
           settings.set("k", k);
@@ -1829,7 +1867,7 @@ const CircuitEngine = (() => {
               !/^modelica:\/\/Buildings\/Resources\/weatherdata\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.mos$/.test(file))
             throw new Error(`${part.id} 的氣象資料檔必須是 Buildings 氣象資源的 modelica:// 路徑。`);
           const source = field => `Buildings.BoundaryConditions.Types.DataSource.${settings.get(field)}`;
-          modifier = `(pAtmSou=${source("pressureSource")}, TDryBulSou=${source("dryBulbSource")}, TDryBul=${valid("value", 1e-12, 1e4)}${part.atmosphericPressure === undefined ? "" : `, pAtm=${settings.get("atmosphericPressure")}`}, filNam=Modelica.Utilities.Files.loadResource(${JSON.stringify(file)}))`;
+          modifier = `(pAtmSou=${source("pressureSource")}, TDryBulSou=${source("dryBulbSource")}${part.value==="" && !activeInput(part,"value") ? "" : ", TDryBul="+valid("value", 1e-12, 1e4)}${part.atmosphericPressure === undefined ? "" : `, pAtm=${settings.get("atmosphericPressure")}`}, filNam=Modelica.Utilities.Files.loadResource(${JSON.stringify(file)}))`;
         }
       } else if (part.type === "outside") {
         modifier = `(nPorts=${part.nPorts ?? 2}, redeclare package Medium = ${binding.mediumId})`;
@@ -1883,6 +1921,7 @@ const CircuitEngine = (() => {
       if (typeof data.stopTime !== "number" || !Number.isFinite(data.stopTime) || data.stopTime <= startTime || data.stopTime-startTime > 1e6)
         throw new Error("模擬時間必須大於 0 且不超過 1000000 秒。");
     }
+    if (pending.length) return "// 尚待填寫："+pending.join("、")+"\n"+lines.join("\n").replace(/^/gm,"// ");
     return lines.join("\n") + "\n";
   }
 
@@ -2177,7 +2216,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, parameterDefinitions, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, designFields, activeInput, missingDesignInputs, parameterDefinitions, inputSpec, connectionTargets, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

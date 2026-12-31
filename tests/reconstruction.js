@@ -225,15 +225,50 @@ document.getElementById("app").addEventListener("load", async event => {
     }
   });
 
-  test("new volume supports an optional nominal flow", () => {
+  test("library design inputs start blank and examples remain populated", () => {
+    const engine=app.eval("CircuitEngine");
+    const errors=[];
+    for (const type of app.eval("Object.keys(definitions)")) {
+      const candidate={components:[],wires:[],stopTime:3600};
+      const part=app.appendComponent(candidate,type,0,0);
+      if (!part) { errors.push(type); continue; }
+      for (const key of engine.designFields(type)) {
+        if (engine.activeInput(part,key) && part[key]!=="") errors.push(type+"."+key);
+      }
+      try { engine.generate(candidate); }
+      catch(e) { errors.push(type+" "+e.message); }
+    }
+    assert(!errors.length,errors.join(" / "));
+    clean();
+    addFromLibrary("coolingCoil");
+    const keys=["value","waterFlow","coolingCapacity","waterTemperature","airTemperature","airHumidity","dp1","dp2"];
+    for (const key of keys) {
+      const input=field(key);
+      assert(input.value==="" && input.placeholder==="必填" && input.nextElementSibling.hidden,key+" 帶入了範例值");
+    }
+    const draft=state();
+    assert(engine.missingDesignInputs(draft).length===8 && engine.checkModel(draft).some(i=>i.title.includes("額定冷卻能力")),"應列出缺少的設計值");
+    let error;
+    try { engine.generate(draft,true); } catch (e) { error=e.message; }
+    assert(error?.includes("必填"),"未填參數不可模擬");
+    change(field("useQFlowNominal"),false);
+    for (const [key,value] of Object.entries({value:2,waterFlow:1,dp1:0,dp2:0,uaNominal:800})) change(field(key),value);
+    assert(!engine.missingDesignInputs(state()).length && engine.generate(state()).includes("UA_nominal=800"),"UA 模式不應要求額定冷卻能力");
+    change(field("waterFlow"),"");
+    assert(engine.missingDesignInputs(state()).length===1,"清空流量不可恢復範例值");
+    app.loadSystem2();
+    assert(!engine.missingDesignInputs(state()).length && state().components.find(p=>p.id==="cooCoi").waterFlow==="mW_flow_nominal","範例參數遺失");
+  });
+
+  test("new volume leaves the nominal flow blank until specified", () => {
     clean();
     app.addComponent("mixingVolume", 0, 0);
     change(field("mFlow"), 0.65);
     assert(state().components.find(part => part.type === "mixingVolume").mFlow === 0.65,
       "新混合容積的額定流率應可設定");
     change(field("mFlow"), "");
-    assert(!Object.hasOwn(state().components.find(part => part.type === "mixingVolume"), "mFlow"),
-      "清空額定流率後應恢復預設計算");
+    assert(state().components.find(part => part.type === "mixingVolume").mFlow==="" && field("mFlow").required,
+      "清空後不可自動套用範例的換氣次數");
   });
 
   test("room volume can bind to an explicit model parameter", () => {
@@ -619,7 +654,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("check-model").click();
     try {
       const rows=[...$("check-items").querySelectorAll(".check-row")].filter(r=>r.querySelector("details"));
-      assert(!$("check-run").hidden && rows.length===air+water &&
+      assert(!$("check-run") && rows.length===air+water &&
         rows.filter(r=>r.textContent.includes("風路拓撲")).length===air &&
         rows.filter(r=>r.textContent.includes("水路拓撲")).length===water,"迴路數不符");
       const paths=rows.flatMap(row=>[...row.querySelectorAll("details p")].map(p=>p.textContent));
@@ -798,7 +833,9 @@ document.getElementById("app").addEventListener("load", async event => {
     const coil=()=>state().components.find(p=>p.id==="cooCoi");
     assert(coil().waterFlow===0.5 && coil().value===0.6 && coil().dp1===8000,"換算後 SI 值錯誤");
     field("dp1").closest(".property-field").querySelector(".property-reset").click();
-    assert(coil().dp1===undefined && field("dp1").placeholder.includes("6"),"未還原額定壓降");
+    assert(coil().dp1==="" && field("dp1").required && field("dp1").placeholder==="必填","清空後不可套用範例壓降");
+    change(field("dp1"),6);
+    assert(coil().dp1===6000,"清空後應能重新輸入 kPa");
     change(field("value"),"mA_flow_nominal");
     assert(field("value").nextElementSibling.textContent.includes("1938"),"代入結果應依參考密度換算");
     $("model-parameters").click();
@@ -1125,7 +1162,11 @@ document.getElementById("app").addEventListener("load", async event => {
   test("model and component expressions update safely through the UI", () => {
     clean();
     app.addComponent("mixingVolume", 0, 0);
+    change(field("value"),180);
+    change(field("mFlow"),0.36);
+    change(field("mSenFac"),3);
     app.addComponent("heatRecovery", 240, 0);
+    change(field("dp2"),200);
     $("model-parameters").click();
     setParameters("eps=min(4/5, sin(Modelica.Constants.pi/2))");
     $("tab-modeling").click();
@@ -1224,7 +1265,11 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(state().components.some(part => part.type === "medium" && part.id === "MediumA2") &&
       state().components.some(part => part.type === "mixingVolume" && part.id === "mixingVolume2"),
       "自動介質或房間名稱與模型參數衝突");
+    change(field("value"),180);
+    change(field("mFlow"),0.36);
+    change(field("mSenFac"),3);
     app.addComponent("realConstant", 480, 120);
+    change(field("value"),0);
     assert(state().components.some(part => part.type === "realConstant" && part.id === "realConstant2") &&
       $("code").textContent.startsWith("model "), "新增元件名稱與模型參數衝突");
   });

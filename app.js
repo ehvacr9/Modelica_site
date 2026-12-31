@@ -1,43 +1,39 @@
 "use strict";
 
-const system2AirFlow = 1.3 * 3000 / 1006 / 6;
-const system2CoilLoad = system2AirFlow * (291.15 - 298.35 - 2) * 1006 +
-  system2AirFlow * (0.012 - 0.0135) * 2458.3e3;
-const system2WaterFlow = -system2CoilLoad / 4 / 4200;
 const definitions = {
   fixedTemperature: {name: "固定溫度", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.FixedTemperature",
-    parameter: "溫度 T", unit: "K", value: 263.15, category:"熱源與溫度邊界"},
+    parameter: "溫度 T", unit: "K", category:"熱源與溫度邊界"},
   thermalConductor: {name: "熱導體", modelicaClass: "Modelica.Thermal.HeatTransfer.Components.ThermalConductor",
-    parameter: "熱導度 G", unit: "W/K", value: 10000 / 30, category:"房間與熱傳"},
+    parameter: "熱導度 G", unit: "W/K", category:"房間與熱傳"},
   mixingVolume: {name: "混合容積", modelicaClass: "Buildings.Fluid.MixingVolumes.MixingVolume",
-    parameter: "房間體積 V", unit: "m³", value: 180, category:"房間與熱傳"},
+    parameter: "房間體積 V", unit: "m³", category:"房間與熱傳"},
   fixedHeatFlow: {name: "固定熱流", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.FixedHeatFlow",
-    parameter: "熱傳率 Q_flow", unit: "W", value: 1000, category:"熱源與溫度邊界"},
+    parameter: "熱傳率 Q_flow", unit: "W", category:"熱源與溫度邊界"},
   prescribedTemperature: {name: "指定溫度", modelicaClass: "Modelica.Thermal.HeatTransfer.Sources.PrescribedTemperature", category:"熱源與溫度邊界"},
   realConstant: {name: "實數常數", modelicaClass: "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
-    parameter: "常數 k", unit: "1", value: 303.15, category:"控制與訊號"},
+    parameter: "常數 k", unit: "1", category:"控制與訊號"},
   temperatureSensor: {name: "空氣溫度感測器", modelicaClass: "Buildings.Fluid.Sensors.TemperatureTwoPort",
-    parameter: "額定質量流率 m_flow_nominal", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "感測器"},
+    parameter: "額定質量流率 m_flow_nominal", parameterGroup:"Nominal", unit: "kg/s", category: "感測器"},
   airFan: {name: "定流量風機", modelicaClass: "Buildings.Fluid.Movers.FlowControlled_m_flow",
-    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備"},
+    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", category: "空調設備"},
   heatRecovery: {name: "熱回收器", modelicaClass: "Buildings.Fluid.HeatExchangers.ConstantEffectiveness",
-    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
-    extra: [{field:"effectiveness", label:"熱回收效率", unit:"1", group:"Nominal", value:0.8, min:0, max:1}]},
+    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", category: "空調設備",
+    extra: [{field:"effectiveness", label:"熱回收效率", unit:"1", group:"Nominal", min:0, max:1}]},
   coolingCoil: {name: "濕式冷卻盤管", modelicaClass: "Buildings.Fluid.HeatExchangers.WetCoilEffectivenessNTU",
-    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", value: system2AirFlow, category: "空調設備",
+    parameter: "額定空氣質量流率", parameterGroup:"Nominal", unit: "kg/s", category: "空調設備",
     extra: [
-      {field:"waterFlow", label:"額定水質量流率", unit:"kg/s", group:"Nominal", value:system2WaterFlow, min:1e-12, max:1e12},
-      {field:"coolingCapacity", label:"額定冷卻能力", unit:"W", group:"Nominal", value:system2CoilLoad, min:-1e12, max:-1e-12},
-      {field:"waterTemperature", label:"設計進水溫度", unit:"K", group:"Nominal", value:285.15, min:1e-12, max:1e4},
-      {field:"airTemperature", label:"設計進氣溫度", unit:"K", group:"Nominal", value:298.35, min:1e-12, max:1e4},
-      {field:"airHumidity", label:"設計進氣含濕比", unit:"kg/kg", group:"Nominal", value:0.0135, min:0, max:1}
+      {field:"waterFlow", label:"額定水質量流率", unit:"kg/s", group:"Nominal", min:1e-12, max:1e12},
+      {field:"coolingCapacity", label:"額定冷卻能力", unit:"W", group:"Nominal", min:-1e12, max:-1e-12},
+      {field:"waterTemperature", label:"設計進水溫度", unit:"K", group:"Nominal", min:1e-12, max:1e4},
+      {field:"airTemperature", label:"設計進氣溫度", unit:"K", group:"Nominal", min:1e-12, max:1e4},
+      {field:"airHumidity", label:"設計進氣含濕比", unit:"kg/kg", group:"Nominal", min:0, max:1}
     ]},
   outside: {name: "室外空氣邊界", modelicaClass: "Buildings.Fluid.Sources.Outside", category:"流體邊界"},
   waterSource: {name: "水流量源", modelicaClass: "Buildings.Fluid.Sources.MassFlowSource_T",
-    parameter:"供水溫度", unit:"K", value:285.15, category:"流體邊界"},
+    parameter:"供水溫度", unit:"K", category:"流體邊界"},
   waterSink: {name: "水壓力邊界", modelicaClass: "Buildings.Fluid.Sources.Boundary_pT", category:"流體邊界"},
   weatherReader: {name: "氣象資料讀取器", modelicaClass: "Buildings.BoundaryConditions.WeatherData.ReaderTMY3",
-    parameter:"室外乾球溫度", unit:"K", value:303.15, category:"氣象資料"},
+    parameter:"室外乾球溫度", unit:"K", category:"氣象資料"},
   weatherBus: {name: "氣象資料匯流排", modelicaClass: "Buildings.BoundaryConditions.WeatherData.Bus", category:"氣象資料"},
   medium: {name: "空氣介質", modelicaClass: "Buildings.Media.Air", category:"介質"},
   waterMedium: {name:"水介質", modelicaClass:"Buildings.Media.Water", category:"介質"}
@@ -1859,6 +1855,7 @@ function setupPropertyUnits(item,key,label,input,heading,wrapper) {
     const current = !$("parameters").hidden && draft?.has(key) ? draft.get(key) : item[key];
     input.value = displayProperty(input,current);
     const setting = CircuitEngine.editableParameters[item.type]?.find(s=>s.field===key);
+    if (input.required) return;
     if (setting?.fallback) input.placeholder = "預設：同第一側流率";
     else if (typeof setting?.default==="number") input.placeholder = "預設："+displayProperty(input,setting.default);
   };
@@ -1872,6 +1869,11 @@ function setupPropertyUnits(item,key,label,input,heading,wrapper) {
 }
 
 function bindNumber(input, item, field, valid, message, optional = false) {
+  const design = CircuitEngine.designFields(item.type).includes(field) && (!optional || Object.hasOwn(item,field));
+  if (design) {
+    input.required = true;
+    input.placeholder = "必填";
+  }
   attachParameterPicker(input, item, field);
   input.dataset.field = field;
   const update = event => {
@@ -1883,13 +1885,14 @@ function bindNumber(input, item, field, valid, message, optional = false) {
     const editing = !$("parameters").hidden;
     let candidate, previousValue;
     try {
-      if (empty && !optional) throw new Error(message);
+      if (empty && !optional && !design) throw new Error(message);
       candidate = editing ? parameterCandidate() : structuredClone(model);
       const target = candidate.components.find(part => part.id === item.id);
       previousValue = target[field];
       if (typeof value==="string" && value.includes("@") && previousValue!==value)
         throw new Error("請輸入數值或選擇參數表中的名稱。");
-      if (empty) delete target[field];
+      if (empty && design) target[field] = "";
+      else if (empty) delete target[field];
       else {
         target[field] = value;
         if (!valid(CircuitEngine.evaluateParameter(candidate, value))) throw new Error(message);
@@ -1915,12 +1918,12 @@ function bindNumber(input, item, field, valid, message, optional = false) {
     input.title = input.unitHint || "";
     if (editing) {
       if (!inspectorDraft.has(item)) inspectorDraft.set(item, new Map());
-      inspectorDraft.get(item).set(field, empty ? undefined : value);
+      inspectorDraft.get(item).set(field, empty && !design ? undefined : value);
       refreshParameterPreview();
       return;
     }
-    if (empty && item[field] === undefined || !empty && item[field] === value) return;
-    if (empty) delete item[field];
+    if (item[field] === (empty && !design ? undefined : value)) return;
+    if (empty && !design) delete item[field];
     else item[field] = value;
     updateBoundValues(model, item);
     render(false);
@@ -2029,6 +2032,7 @@ function propertyField(item, label, control) {
   if (!help && StudioParts.parts[item.type]?.fields && Object.hasOwn(StudioParts.parts[item.type].fields,key)) {
     help = key + " · " + label.textContent + "。留空使用預設值 " + StudioParts.parts[item.type].fields[key] + "。";
   }
+  if (control.required) help = (help || label.textContent).replace(/留空.*$/, "") + "請輸入設計值或選擇參數。";
   if (key === "nPorts" && CircuitEngine.arrayPorts[item.type].domain === "air") {
     help = "nPorts · 可連接的空氣管路數量。例如 System2 的房間有兩個連接口，分別接送風和回風。減少連接口前，請先移除對應的連線。";
   }
@@ -2066,7 +2070,7 @@ function propertyField(item, label, control) {
       const reset=document.createElement("button");
       reset.type="button";
       reset.className="button subtle property-reset";
-      reset.textContent="還原預設值";
+      reset.textContent=control.required ? "清空設計值" : "還原預設值";
       reset.onclick=()=>{
         control.value="";
         control.dispatchEvent(new Event("change",{bubbles:true}));
@@ -2442,14 +2446,18 @@ function buildPropertyFields() {
       select.addEventListener("change", () => {
         const value = setting.type === "boolean" ? select.value === "true" : select.value;
         const candidate = structuredClone(model);
-        candidate.components.find(part => part.id === item.id)[setting.field] = value;
+        const next = candidate.components.find(part => part.id === item.id);
+        next[setting.field] = value;
+        for (const key of CircuitEngine.designFields(item.type)) {
+          if (!CircuitEngine.activeInput(item,key) && CircuitEngine.activeInput(next,key) && next[key]===undefined) next[key]="";
+        }
         try { CircuitEngine.generate(candidate); }
         catch (error) {
           select.value = String(CircuitEngine.parameterSetting(item, setting));
           notify(error.message, true);
           return;
         }
-        item[setting.field] = value;
+        Object.assign(item,next);
         if (pending?.id === item.id && !portNames(item).includes(pending.port)) {
           pending = null;
           $("wire-hint").textContent = "就緒";
@@ -2495,8 +2503,9 @@ function appendComponent(candidate,type,x,y) {
   const component = {id, type, rotation: defaultRotation(type),
     x: Math.max(-limit, Math.min(limit, WireRouter.snap(x))),
     y: Math.max(-limit, Math.min(limit, WireRouter.snap(y)))};
-  if (definitions[type].parameter) component.value = definitions[type].value;
-  for (const field of definitions[type].extra || []) component[field.field] = field.value;
+  for (const field of CircuitEngine.designFields(type)) {
+    if (CircuitEngine.activeInput(component,field)) component[field] = "";
+  }
   if (type === "medium") {
     component.pDefault = 101325;
     component.tDefault = 293.15;
@@ -2591,7 +2600,7 @@ function system1Model() {
       {id: "MediumA", type: "medium", pDefault: 101325, tDefault: 293.15, xWater: 0.01, x: 480, y: -48},
       {id: "TOut", type: "fixedTemperature", value: 263.15, rotation: 90, x: 0, y: 120},
       {id: "theCon", type: "thermalConductor", value: 10000 / 30, rotation: 270, x: 240, y: 120},
-      {id: "vol", type: "mixingVolume", value: "V", mFlow: "mA_flow_nominal", rotation: 270, x: 480, y: 120},
+      {id: "vol", type: "mixingVolume", value: "V", mFlow: "mA_flow_nominal", mSenFac:3, rotation: 270, x: 480, y: 120},
       {id: "preHea", type: "fixedHeatFlow", value: "QRooInt_flow", rotation: 0, x: 360, y: 288}
     ],
     wires: [
@@ -2639,12 +2648,12 @@ function system2Model() {
       component("weaBus", "weatherBus"),
       component("TOut", "prescribedTemperature"),
       component("theCon", "thermalConductor", {value:10000/30}),
-      component("vol", "mixingVolume", {value:"V", nPorts:2, mFlow:"mA_flow_nominal"}),
+      component("vol", "mixingVolume", {value:"V", nPorts:2, mFlow:"mA_flow_nominal", mSenFac:3}),
       component("preHea", "fixedHeatFlow", {value:"QRooInt_flow"}),
       component("out", "outside"),
-      component("hex", "heatRecovery", {value:"mA_flow_nominal", effectiveness:"eps"}),
+      component("hex", "heatRecovery", {value:"mA_flow_nominal", effectiveness:"eps", dp1:200, dp2:200}),
       component("senTemHXOut", "temperatureSensor", {value:"mA_flow_nominal"}),
-      component("cooCoi", "coolingCoil", {value:"mA_flow_nominal", waterFlow:"mW_flow_nominal",
+      component("cooCoi", "coolingCoil", {value:"mA_flow_nominal", waterFlow:"mW_flow_nominal", dp1:6000, dp2:200,
         coolingCapacity:"QCoiC_flow_nominal", waterTemperature:"TWSup_nominal", airTemperature:"THeaRecLvg", airHumidity:"wHeaRecLvg"}),
       component("senTemSupAir", "temperatureSensor", {value:"mA_flow_nominal"}),
       component("fan", "airFan", {value:"mA_flow_nominal"}),
@@ -4178,7 +4187,7 @@ function updateBoundValues(candidate, part) {
     const fallback = value===undefined && part &&
       CircuitEngine.editableParameters[part.type]?.find(setting=>setting.field===key)?.fallback;
     const source = fallback ? part[fallback] : value;
-    output.hidden = typeof source!=="string" && !(fallback && typeof source==="number");
+    output.hidden = source==="" || typeof source!=="string" && !(fallback && typeof source==="number");
     if (!output.hidden) {
       try { output.textContent = "= " + displayParameter(displayProperty(input,CircuitEngine.evaluateParameter(candidate, source))); }
       catch { output.textContent = "參數待確認"; }
@@ -4293,7 +4302,7 @@ function showModelCheck(issues,dynamic=false) {
   const levels={error:"需修正",warning:"請確認",info:dynamic?"分析":"設計參考"};
   $("check-title").textContent=dynamic?"負載與備援分析":"智慧建模檢查";
   $("check-dialog").classList.toggle("load-report",dynamic);
-  $("close-check").textContent=dynamic?"返回結果":"返回畫布";
+  $("close-check").textContent=dynamic?"返回結果":"關閉";
   $("check-note").textContent=dynamic?
     "N−1 假設最大一台停機。時長依輸出點線性估算，實際出力可能受限於設備及控制。備援切換仍需另行驗證。曲線保留原始單位與正負號。":
     "本機檢查參數、端口、流體迴路與設備容量。模擬後可在結果頁查看負載與備援分析。";
@@ -4367,28 +4376,24 @@ function showModelCheck(issues,dynamic=false) {
       tag.hidden=true;
     }
   }
-  $("check-run").hidden=dynamic || errors>0;
-  $("check-run").textContent=warnings ? "確認並執行模擬" : "執行模擬";
   $("check-dialog").showModal();
   list.scrollTop=0;
 }
 $("check-dialog").addEventListener("keydown",event=>event.stopPropagation());
 $("close-check").onclick=()=>$("check-dialog").close();
 $("check-model").onclick=()=>showModelCheck(CircuitEngine.checkModel(model));
-$("check-run").onclick=()=>{
-  $("check-dialog").close();
-  startSimulation(true);
-};
 $("simulate").addEventListener("click",()=>startSimulation());
-async function startSimulation(confirmed=false) {
+async function startSimulation() {
   if (simulationController) return;
   if (moduleOperation) { notify("請等待資源包下載或清除完成。", true); return; }
   if (!activateTab("tab-solver", primaryTabs)) return;
   const issues=CircuitEngine.checkModel(model);
-  if (issues.some(i=>i.level==="error" || (!confirmed && i.level==="warning"))) {
+  if (issues.some(i=>i.level==="error")) {
     showModelCheck(issues);
     return;
   }
+  const warnings=issues.filter(i=>i.level==="warning");
+  if (warnings.length && !confirm("請確認下列建模警告後再繼續。\n\n"+warnings.map(i=>i.title+"　"+i.detail).join("\n\n")+"\n\n仍要繼續求解嗎？")) return;
   const button = $("simulate"), current = revision;
   const controller = new AbortController();
   simulationController = controller;
@@ -4556,6 +4561,8 @@ $("confirm-export").addEventListener("click", async () => {
     if ($("export-format").value === "json") {
       downloadFile(JSON.stringify(model, null, 2), "application/json", "circuit.json");
     } else if ($("export-format").value === "mo") {
+      const missing = CircuitEngine.missingDesignInputs(model);
+      if (missing.length) throw new Error("請先填寫必填參數："+missing.join("、"));
       const code = model.tutorial === "ChillerPlant.Guideline36.ClosedLoop"
         ? await CircuitEngine.executableModel(model) : CircuitEngine.generate(model);
       const name = /^model ([A-Za-z][A-Za-z0-9_]*)\n/.exec(code);

@@ -704,7 +704,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const issues=engine.checkModel(current);
       assert(prior===engine.generate(current,true),"智慧檢查不應變動模型方程式");
       $("check-model").click();
-      assert($("check-dialog").open && $("check-items").querySelectorAll(".check-row").length===issues.length && !$("check-items").querySelector(".check-group[open]") && !$("check-run").hidden,"範例檢查報告不完整");
+      assert($("check-dialog").open && $("check-items").querySelectorAll(".check-row").length===issues.length && !$("check-items").querySelector(".check-group[open]") && !$("check-run"),"範例檢查報告不完整");
       $("check-dialog").close();
       assert(!issues.some(i=>i.level!=="info"),JSON.stringify(issues));
       const code = app.eval("CircuitEngine.generate(model,true)");
@@ -1887,7 +1887,7 @@ document.getElementById("app").addEventListener("load", async event => {
       const original=data.wires;
       data.wires=original.filter(w=>!(w.to.id==="fan" && w.to.port==="signal"));
       $("simulate").click();
-      assert($("check-dialog").open && $("check-run").hidden && !$("simulation-dialog").open,"缺線應先停止模擬");
+      assert($("check-dialog").open && !$("check-run") && !$("simulation-dialog").open,"缺線應先停止模擬");
       $("check-items").querySelector("button[aria-label^='定位端口 fan']").click();
       assert(!$("check-dialog").open && doc.activeElement.closest(".node")?.dataset.componentId==="fan","未定位風機端口");
       data.wires=original;
@@ -1896,7 +1896,7 @@ document.getElementById("app").addEventListener("load", async event => {
       data.components.find(p=>p.id==="fan").value="V";
       const before=JSON.stringify(data);
       $("check-model").click();
-      assert($("check-dialog").open && !$("check-run").hidden && $("check-items").textContent.includes("核對參數單位"),$("check-dialog").innerText);
+      assert($("check-dialog").open && !$("check-run") && $("check-items").textContent.includes("核對參數單位"),$("check-dialog").innerText);
       assert(JSON.stringify(data)===before,"檢查不應更動模型");
     } finally { $("check-dialog").close(); app.loadSystem2(); }
   });
@@ -1906,7 +1906,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.showResults({names:["time","preHea.port.Q_flow"],columns:[[0,3600,10800],[-1000,-2500,0]],timeIndex:0});
     $("tab-plotting").click();
     $("check-loads").click();
-    assert($("check-dialog").open && $("check-run").hidden && $("check-items").textContent.includes("2.5 kW"),"未顯示動態熱負載");
+    assert($("check-dialog").open && !$("check-run") && $("check-items").textContent.includes("2.5 kW"),"未顯示動態熱負載");
     $("check-items").querySelector(".check-row div button").click();
     assert(app.eval("replayTime===3600 && selectedVariables.size===1") && !$("check-dialog").open,"未切換至峰值曲線");
     app.loadSystem2();
