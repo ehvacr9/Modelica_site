@@ -42,7 +42,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("tab-model-view").click();
     app.addComponent("fixedTemperature",120,120);
     assert(tab.disabled,"自建元件解鎖示意圖");
-    app.installModel(app.eval('CircuitEngine.createTutorial("CDL.System1")'));
+    app.installModel(app.eval('CircuitEngine.createTutorial("SimpleHouse.SimpleHouse0")'));
     assert(tab.disabled && tab.title==="此範例尚未提供 3D 示意圖。","未支援的範例應鎖定");
     app.installModel(app.eval('CircuitEngine.createTutorial("Movers.PumpsParallel")'));
     tab.click();frame(0);
@@ -115,6 +115,42 @@ document.getElementById("app").addEventListener("load", async event => {
       app.changeModelHistory(true);
       assert(tab.disabled,"重做後未鎖定");
       app.restoreSheet(null);
+    });
+  }
+
+  for(const [i,title] of ["固定指令供暖","開迴路控制架構","鍋爐回水控制","設備啟停控制","系統啟停控制","完整閉迴路控制"].entries()) {
+    const key="CDL.System"+(i+1);
+    test(key+" detects connected controls and locks on changed settings or wiring",()=>{
+      const tab=$("tab-plant-view");
+      app.installModel(app.eval("CircuitEngine.createTutorial('"+key+"')"));
+      try {
+        tab.click();frame(0);
+        const canvas=$("plant-canvas");
+        assert(!canvas.hidden && $("plant-title").textContent.includes(title),"控制階段錯誤");
+        assert($("plant-caption").textContent.includes(i?(i-1)+" / 4":"固定指令"),"回授組數錯誤");
+        const initial=canvas.toDataURL();
+        const data=app.eval("model");
+        data.components.reverse();
+        const wire=data.wires.at(-1);
+        [wire.from,wire.to]=[wire.to,wire.from];
+        app.render();frame(0);
+        assert(!tab.disabled && $("plant-title").textContent.includes(title),"元件順序或接線方向影響辨識");
+        const old=data.parameters.V;
+        data.parameters.V="1[m^3]";
+        app.render();
+        assert(tab.disabled && $("plant-view").hidden,"參數變更未鎖定");
+        data.parameters.V=old;
+        data.components.reverse();
+        app.render();
+        tab.click();frame(0);
+        assert(canvas.toDataURL()===initial,"還原後示意圖不同");
+        data.wires.pop();
+        app.render();
+        assert(tab.disabled && $("plant-view").hidden,"拆控制線後未鎖定");
+        data.wires.push(wire);
+        app.render();
+        assert(!tab.disabled,"接回後未解鎖");
+      } finally { app.restoreSheet(null); }
     });
   }
 

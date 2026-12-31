@@ -349,6 +349,68 @@ const PumpPreview=(()=>{
     }
   }
 
+  // Identify control functions from their connected inputs and outputs.
+  // A wired OpenLoop block is still a placeholder, not an active feedback loop.
+  function controlPanel(data) {
+    const parts=new Map(data.components.map(p=>[p.id,p]));
+    function target(part,port,type,end) {
+      for(const {from,to} of data.wires) {
+        const [a,b]=from.id===part.id?[from,to]:[to,from];
+        if(a.id===part.id && a.port===port && b.port===end && parts.get(b.id)?.type===type) return parts.get(b.id);
+      }
+    }
+    const roles=[
+      ["BoilerReturn","鍋爐回水",[[0,"waterProbe",2],[1,"threeWay",3]]],
+      ["EquipmentOnOff","設備啟停",[[0,"boiler",3],[1,"cdlBooleanToReal",0],[3,"cdlBooleanToReal",0]]],
+      ["SystemOnOff","系統啟停",[[0,"heatProbe",1],[2,"heatProbe",1]]],
+      ["RadiatorSupply","散熱器供水",[[0,"heatProbe",1],[2,"waterProbe",2],[1,"threeWay",3]]]
+    ];
+    const modules=roles.map(([type,label,pins])=>{
+      const part=data.components.find(p=>p.type===type || p.type==="OpenLoop"+type);
+      if(!part || !pins.every(([a,t,b])=>target(part,"pin"+a,t,"pin"+b))) return;
+      return {label,part,active:part.type===type};
+    });
+    if(modules.every(Boolean) && target(modules[2].part,"pin1",modules[1].part.type,"pin2")) {
+      const active=modules.filter(m=>m.active);
+      return {modules,title:active.length===4?"完整閉迴路控制":active.length?active.at(-1).label+"控制":"開迴路控制架構",
+        caption:"青綠色為回授控制 · 灰色為開迴路 · 已啟用 "+active.length+" / 4 組回授"};
+    }
+    const fixed=data.components.filter(p=>p.type==="realConstant");
+    const commands=fixed.map(part=>{
+      const pump=target(part,"p","waterPump","pin2");
+      const valve=target(part,"p","threeWay","pin3");
+      let label;
+      if(pump) label=target(pump,"pin0","boiler","pin1")?"鍋爐泵":"散熱器泵";
+      if(valve) label=target(valve,"pin1","waterProbe","pin0")?"回水閥":"供水閥";
+      if(target(part,"p","boiler","pin2")) label="鍋爐";
+      return {part,label};
+    });
+    if(commands.length===5 && commands.every(m=>m.label) && new Set(commands.map(m=>m.label)).size===5)
+      return {modules:commands,title:"固定指令供暖",caption:"橙色為固定指令 · 鍋爐、兩部泵浦及兩只三通閥各一路"};
+  }
+
+  function panelScene({modules}) {
+    const y=-8.32, width=9/modules.length;
+    box(0,-7.93,-.18,10.46,2.68,.42,iron);
+    box(0,-7.93,.035,10.42,2.66,.08,0xcbd6dd);
+    box(0,y,.2,9.36,1.12,.25,dark);
+    box(0,y,1,9.28,1,1.42,iron);
+    box(0,y,1.74,9.4,1.1,.1,steel);
+    modules.forEach(({label,active},i)=>{
+      const x=(i-(modules.length-1)/2)*width;
+      const color=active===undefined?gold:active?aqua:0x8795a3;
+      box(x,y-.53,1,width-.06,.08,1.32,0xf1f4f6);
+      box(x,y-.59,1.26,width-.35,.08,.58,dark);
+      box(x,y-.64,1.26,width-.5,.04,.42,color);
+      box(x,y,1.81,width-.13,.76,.05,color);
+      for(const dx of [-.39,0,.39]) {
+        shaft(x+dx,y-.63,.65,1,.16,.135,iron);
+        shaft(x+dx,y-.73,.65,1,.07,.09,dx===0?color:steel);
+      }
+      tags.push([label,x,y-.65,.36,true]);
+    });
+  }
+
   // The example gate already checks every port pair. Select equipment by
   // role in the water train, keeping open boundary supplies distinct from boilers.
   function heatingNetwork(data) {
@@ -362,7 +424,8 @@ const PumpPreview=(()=>{
     const rad=neighbor(room,"radiator"),supply=neighbor(rad,"waterProbe");
     const boiler=byType("boiler"),primary=neighbor(boiler,"waterPump"),secondary=neighbor(supply,"waterPump");
     const sequence=byType("stateGraphRoot"), pid=byType("pid"), interlock=byType("andGate");
-    const title=sequence?"狀態機循序控制":weather?"氣象驅動供暖":pid?"供回水溫度控制":
+    const panel=boiler && controlPanel(data);
+    const title=panel?panel.title:sequence?"狀態機循序控制":weather?"氣象驅動供暖":pid?"供回水溫度控制":
       interlock?"鍋爐與泵浦連鎖":boiler?"鍋爐與雙泵迴路":rad?"外部熱水供暖":"房間熱平衡";
     const read=expr=>{
       try {return CircuitEngine.evaluateParameter(data,expr);}
@@ -370,11 +433,11 @@ const PumpPreview=(()=>{
     };
     return {room,wall,outside,gain,volume:read(room.value),temperature:weather?NaN:read(outside.value)-273.15,
       conductance:read(wall.value),power:read(gain.load2),
-      heating:{title,rad,boiler,primary,secondary,weather,sequence,pid,interlock,
+      heating:{title,panel,rad,boiler,primary,secondary,weather,sequence,pid,interlock,
         output:read(boiler?.Q_flow_nominal),capacity:read(byType("heatCapacitor").C)}};
   }
 
-  function heatingPlant({rad,boiler,primary,secondary,weather,sequence,pid,interlock,output,capacity},fmt) {
+  function heatingPlant({panel,rad,boiler,primary,secondary,weather,sequence,pid,interlock,output,capacity},fmt) {
     const hot=0xd64e31,cold=0x347fae,white=0xf6f6ee;
     // Thermal mass is represented by the room fabric, not a separate tank.
     tags.push(["室內熱容量 · "+fmt(capacity/1000)+" kJ/K",0,2.8,1.55]);
@@ -434,13 +497,15 @@ const PumpPreview=(()=>{
     box(-4.46,-6.14,2,.65,.04,.2,aqua);
     shaft(-4.48,-4.46,2.97,2,1.13,.21,steel);
     shaft(-4.48,-4.46,3.51,2,.11,.29,iron);
-    tags.push(["鍋爐 "+boiler.id+" · "+fmt(output/1000)+" kW",-4,-6.4,.48,true]);
+    tags.push(["鍋爐 "+boiler.id+" · "+fmt(output/1000)+" kW",panel?-4.98:-4,-6.4,panel?1.83:.48,!panel]);
     // Cross connections between the primary and radiator headers.
-    for(const [x,y] of [[-1.58,-5.74],[-.82,-4.27]]) {
+    for(const [x,y,role] of [[-1.58,-5.74,"BoilerReturn"],[-.82,-4.27,"RadiatorSupply"]]) {
       shaft(x,-5,.67,1,1.51,.08,0xc58548);
       shaft(x,y,.8,2,.47,.18,gold);
-      box(x,y,1.18,.44,.37,.36,pid?0x167b80:iron);
+      const regulated=pid || panel?.modules.some(m=>m.active && m.part.type===role);
+      box(x,y,1.18,.44,.37,.36,regulated?0x167b80:iron);
     }
+    if(panel) return panelScene(panel);
     if(!interlock && !pid && !sequence) return;
     box(4.31,-5.19,1.08,1.29,.81,1.98,steel);
     box(4.31,-5.62,1.1,1.16,.1,1.82,white);
@@ -533,10 +598,11 @@ const PumpPreview=(()=>{
       ["外殼熱導 "+metric(wall,conductance,"W/K"),0,3,3.13],
       ["室內空氣 "+metric(room,volume,"m³"),2.35,heating?.rad ? .4:-2.48,heating?.rad?1.5:.12]);
     bounds=[];
-    for(const x of [-8.35,5.24]) for(const y of [cooling||heating?.rad?-6.8:-3.25,3.25])
+    for(const x of [-8.35,5.24]) for(const y of [heating?.panel?-9.4:cooling||heating?.rad?-6.8:-3.25,3.25])
       for(const z of [-.39,3.15]) bounds.push([x*scale,y*scale,z]);
     shadows.push([-1.55*scale,0,13.6*scale,6.6*scale]);
     if(cooling||heating?.rad) shadows.push([0,-4.92*scale,10.46*scale,3.34*scale]);
+    if(heating?.panel) shadows.push([0,-7.93*scale,10.46*scale,2.68*scale]);
     const vertices=new Set();
     for(const f of faces) for(let i=0;i<4;i++) vertices.add(f[i]);
     for(const p of vertices){p[0]*=scale;p[1]*=scale;}
@@ -711,7 +777,7 @@ const PumpPreview=(()=>{
     let title=[data.tutorial, data.components.length+" 個元件",paths.length+" 條連線"].filter(Boolean).join(" · ");
     if(network?.heating) {
       title=data.tutorial+" · "+network.heating.title;
-      caption=network.heating.rad?"紅色供水 · 藍色回水 · 設備與管路為示意":"室內熱源依排程變化 · 示意圖顯示設定值";
+      caption=network.heating.panel?network.heating.panel.caption:network.heating.rad?"紅色供水 · 藍色回水 · 設備與管路為示意":"室內熱源依排程變化 · 示意圖顯示設定值";
     } else if(network?.cooling) {
       title=control?"單區空調 · 室溫回授控制":"單區空調 · 熱回收與冷卻";
       caption=control?controlCaption(control):"藍色送風 · 橙色回風 · 流量為設定值 · 配置示意";

@@ -2654,7 +2654,7 @@ function installModel(sample,key=sample.tutorial) {
   }
   resetTools();
   model = {...sample, components: layout.components, wires: layout.wires};
-  if (/^(SpaceCooling\.System[123]|Boiler\.System[1-7]|Movers\.PumpsParallel)$/.test(key))
+  if (/^(SpaceCooling\.System[123]|Boiler\.System[1-7]|CDL\.System[1-6]|Movers\.PumpsParallel)$/.test(key))
     previewExamples.set(model,previewSignature(model));
   else if (key) previewExamples.set(model,null); // Unsupported preset, distinct from a custom model.
   exampleLayouts.set(model, JSON.stringify(layoutSnapshot()));
