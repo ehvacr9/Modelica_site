@@ -2747,11 +2747,18 @@ function variableQuantity(name) {
 
 // A Case shares one result table and replay clock across all its plots.
 function newPlot(id, x) {
-  return {id, x, y:new Set(), colors:new Map(), custom:new Set()};
+  return {id, x, y:new Set(), colors:new Map(), styles:new Map(), custom:new Set()};
 }
 let editingX=false;
 let currentPlot=newPlot(1,null);
 let plots=[currentPlot], nextPlot=2;
+
+const lineStyles = new Map([
+  ["solid", ["實線", ""]],
+  ["dash", ["虛線", "9 5"]],
+  ["dot", ["點線", "1 5"]],
+  ["dashdot", ["點畫線", "10 4 2 4"]]
+]);
 
 function plotColor(index) {
   return currentPlot.colors.get(index) || curvePalette[index % curvePalette.length];
@@ -2764,6 +2771,7 @@ function savePlots() {
     active:currentPlot.id, nextPlot,
     items:plots.map(p=>({
       id:p.id,x:names[p.x],y:[...p.y].map(i=>names[i]),
+      styles:[...p.styles],
       colors:[...p.colors].map(([i,color])=>[names[i],color]), custom:[...p.custom]
     }))
   };
@@ -2777,6 +2785,7 @@ function restorePlots(saved) {
       const p=newPlot(item.id,indices.get(item.x) ?? time);
       for (const name of item.y) if (indices.has(name)) p.y.add(indices.get(name));
       for (const [name,color] of item.colors) if (indices.has(name)) p.colors.set(indices.get(name),color);
+      p.styles=new Map((item.styles || []).filter(([name,key])=>indices.has(name) && lineStyles.has(key)));
       p.custom=new Set(item.custom.filter(name=>indices.has(name)));
       return p;
     });
@@ -3005,11 +3014,20 @@ function drawPlot(result, times, horizontal) {
     const marker = document.createElementNS(svg.namespaceURI, "circle");
     marker.setAttribute("r", "3");
     marker.setAttribute("fill", color);
-    svg.append(line, marker);
+    const [label,dash]=lineStyles.get(series.style);
+    if (dash) line.setAttribute("stroke-dasharray",dash);
+    if (series.style==="dot") line.setAttribute("stroke-linecap","round");
+    // Keep a continuous stroke behind any coincident broken strokes.
+    const firstDashed=svg.querySelector("[stroke-dasharray]");
+    if (!dash && firstDashed) svg.insertBefore(line,firstDashed);
+    else svg.append(line);
+    svg.append(marker);
     const legend = document.createElement("span");
     legend.className = "plot-series"; legend.setAttribute("role", "listitem");
     const swatch = document.createElement("span");
     swatch.className = "plot-series-swatch"; swatch.style.backgroundColor = color;
+    swatch.dataset.style=series.style;
+    swatch.title=label;
     const reading = document.createElement("strong");
     reading.className = "plot-reading";
     legend.append(swatch, document.createTextNode(series.name), reading);
@@ -3127,8 +3145,20 @@ function syncVariableSelection() {
     }
     used.add(color);
   }
+  const usedStyles=new Set([...currentPlot.y].map(i=>currentPlot.styles.get(simulationResult.names[i])));
+  for (const i of currentPlot.y) {
+    const name=simulationResult.names[i];
+    if (currentPlot.styles.has(name)) continue;
+    const keys=[...lineStyles.keys()];
+    const key=keys.find(k=>!usedStyles.has(k)) || keys[currentPlot.styles.size%keys.length];
+    currentPlot.styles.set(name,key);
+    usedStyles.add(key);
+  }
   document.querySelectorAll(".workspace-variable").forEach(button => {
     const index=Number(button.dataset.index);
+    const style=button.parentElement.querySelector(".workspace-line-style");
+    style.hidden=editingX || !currentPlot.y.has(index);
+    if (!style.hidden) style.value=currentPlot.styles.get(simulationResult.names[index]);
     const selected=editingX ? currentPlot.x===index : currentPlot.y.has(index);
     const check=button.parentElement.querySelector(".workspace-check");
     if (editingX && !selected) check.checked=false;
@@ -3184,7 +3214,7 @@ function drawSelectedVariables() {
   const series = [...currentPlot.y].map(index => {
     const values=columns[index], yMask=stopped.get(index)?.mask;
     const mask=xMask && yMask ? xMask.map((v,i)=>v || yMask[i]) : xMask || yMask;
-    return {values,mask,name:names[index],entry:workspaceValues[index],variable:axisLabel(index),color:plotColor(index),
+    return {values,mask,name:names[index],style:currentPlot.styles.get(names[index]) || "solid",entry:workspaceValues[index],variable:axisLabel(index),color:plotColor(index),
       step:steps?.has(names[index]),...sampleBounds(values,mask)};
   });
   drawPlot(series, columns[timeIndex], horizontal);
@@ -3352,7 +3382,15 @@ function showResults(raw, saved = null) {
     };
     color.addEventListener("input", updateColor);
     color.addEventListener("change", updateColor);
-    controls.append(checkbox, color, button);
+    const style=document.createElement("select");
+    style.className="workspace-line-style";
+    style.setAttribute("aria-label","設定 "+name+" 線型");
+    for (const [key,[label]] of lineStyles) style.add(new Option(label,key));
+    style.onchange=()=>{
+      currentPlot.styles.set(name,style.value);
+      drawSelectedVariables();
+    };
+    controls.append(checkbox, color, button, style);
     const source = result.sources.get(name);
     if (source) {
       const tag = document.createElement("span");

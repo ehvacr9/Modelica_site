@@ -584,6 +584,24 @@ document.getElementById("app").addEventListener("load", async event => {
     app.loadSystem1();
   });
 
+  test("coincident curves use distinct strokes and keep manual styles during replay and Case restore",()=>{
+    app.loadSystem1();
+    app.showResults({names:["time","vol.T","flow","power","other"],timeIndex:0,columns:Array.from({length:5},()=>[0,1,2])});
+    $("tab-plotting").click();
+    chooseAxis("y",1,2,3,4);
+    const styles=()=>[...$("plot").querySelectorAll("polyline")].map(l=>l.getAttribute("stroke-dasharray"));
+    assert(new Set(styles()).size===4,"重疊曲線未自動區分線型");
+    const control=doc.querySelector('[data-variable-row="1"] .workspace-line-style');
+    control.value="dashdot";
+    control.dispatchEvent(new app.Event("change"));
+    input("replay-progress","5000");
+    assert(styles()[0]==="10 4 2 4" && $("plot-label").querySelector(".plot-series-swatch").dataset.style==="dashdot","線型及圖例未同步");
+    const saved=app.saveSheet();
+    app.clearResults();
+    app.restoreSheet(saved);
+    assert(styles()[0]==="10 4 2 4" && $("replay-progress").value==="5000","切換 Case 後線型或進度遺失");
+    app.loadSystem1();
+  });
   test("plots keep independent axes, colors and selection across a solve",()=>{
     app.loadSystem1();
     const raw={names:["time","vol.T","flow","power"],columns:[[0,1,2],[290,291,292],[0,2,1],[0,30,12]],timeIndex:0};
