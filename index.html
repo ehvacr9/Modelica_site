@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-22">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-23">
 </head>
 <body>
   <header class="topbar">
@@ -37,7 +37,7 @@
       </div>
     </div>
   </header>
-  <main class="layout">
+  <main class="layout" id="sheet-workspace">
     <aside id="library-panel" class="sidebar" aria-label="元件庫">
       <div class="section-label">元件資源</div>
       <h2>元件庫</h2><p class="muted">拖曳元件至畫布，或點擊預覽後新增。</p>
@@ -126,6 +126,10 @@
       </div>
     </aside>
   </main>
+  <nav class="sheet-bar" aria-label="畫布工作區">
+    <div id="sheet-tabs" role="tablist" aria-label="畫布分頁"></div>
+    <button id="add-sheet" type="button" title="新增畫布" aria-label="新增畫布">＋</button>
+  </nav>
   <dialog id="check-dialog" class="modules-dialog" aria-labelledby="check-title" aria-describedby="check-summary">
     <h2 id="check-title">智慧建模檢查</h2>
     <p id="check-summary"></p>
@@ -246,6 +250,6 @@
   <script src="./tutorials.js?v=20261231-20"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-5"></script>
-  <script src="./app.js?v=20261231-21"></script>
+  <script src="./app.js?v=20261231-23"></script>
 </body>
 </html>

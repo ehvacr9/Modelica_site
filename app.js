@@ -160,9 +160,9 @@ function clearResults() {
   $("workspace-empty").textContent = "模擬完成後顯示變數";
 }
 
-function activateTab(tabId, choices) {
+function activateTab(tabId, choices, restoring=false) {
   const leavingParameters = choices === primaryTabs && !$("parameters").hidden;
-  if (choices === primaryTabs) {
+  if (choices === primaryTabs && !restoring) {
     if (tabId === "model-parameters") {
       if (!$("parameters").hidden) return true;
       openParameters();
@@ -2444,12 +2444,12 @@ $("replay-progress").addEventListener("input", event => {
 });
 $("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 
-function showResults(raw, switching = false) {
-  if (!switching) $("raw-results").checked = false;
+function showResults(raw, switching = false, saved = null) {
+  if (!switching) $("raw-results").checked = saved?.rawMode ?? false;
   const original = $("raw-results").checked;
   const selection = switching ? [...selectedVariables].map(i => simulationResult.names[i]) : [];
   const position = replayTime;
-  const colors = switching ? new Map(simulationResult.names.map((name,i) => [name,variableColors.get(i)])) : new Map();
+  const colors = switching ? new Map(simulationResult.names.map((name,i) => [name,variableColors.get(i)])) : saved?.colors ?? new Map();
   const result = original ? {...raw, original:raw, sources:new Map(), units:new Map(), stopped:new Map()} :
     ResultView.prepare(raw, model);
   simulationResult = result;
@@ -2461,7 +2461,7 @@ function showResults(raw, switching = false) {
     $("check-loads").onclick=()=>showModelCheck(checks,true);
     $("solver-messages").textContent = raw.diagnostics || "";
     $("alias-help").hidden = !/alias (?:set|variables)|aliasConflicts/i.test(raw.diagnostics || "");
-    $("solver-diagnostics").open = false;
+    $("solver-diagnostics").open = saved?.diagnostics ?? false;
     $("solver-diagnostics").hidden = !raw.diagnostics;
   }
   $("raw-results").disabled = false;
@@ -2471,10 +2471,10 @@ function showResults(raw, switching = false) {
     "顯示結束值。" + (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
     (result.sources.size ? "標記可查看欄位來源。" : "");
   if (model.tutorial==="ChillerPlant.Guideline36.ClosedLoop") $("result-notes").textContent += plantDemandNote(raw);
-  if (!switching) $("workspace-search").value = "";
+  if (!switching) $("workspace-search").value = saved?.search ?? "";
   $("workspace-search").disabled = false;
   const filter = $("result-filter");
-  const category = switching ? filter.value : "";
+  const category = switching ? filter.value : saved?.category ?? "";
   const categories = new Set();
   filter.disabled = false;
   $("workspace-table-wrap").scrollTop = 0;
@@ -2562,10 +2562,10 @@ function showResults(raw, switching = false) {
   filter.replaceChildren(new Option("全部變數",""), ...[...categories].sort().map(label => new Option(label,label)));
   if (categories.has(category)) filter.value = category;
   sortWorkspace();
-  if (switching) {
+  if (switching || saved) {
     filterWorkspace();
-    replayTime = position;
-    selectedVariables = new Set(selection.map(name => result.names.indexOf(name)).filter(i => i >= 0));
+    replayTime = saved?.time ?? position;
+    selectedVariables = new Set((saved?.selection ?? selection).map(name => result.names.indexOf(name)).filter(i => i >= 0));
     syncVariableSelection();
     drawSelectedVariables();
     updateReplayControls();
@@ -3827,6 +3827,7 @@ $("confirm-export").addEventListener("click", async () => {
   }
 });
 $("load").addEventListener("change", async event => {
+  const targetSheet=activeSheet;
   if (!$("parameters").hidden && !activateTab("tab-modeling", primaryTabs)) { event.target.value = ""; return; }
   const file = event.target.files[0];
   if (!file) return;
@@ -3852,6 +3853,7 @@ $("load").addEventListener("change", async event => {
           !Object.hasOwn(candidate.parameters || {}, name) || typeof description !== "string" || description.length > 500)))
       throw new Error("參數說明格式無效。");
     await post("/api/model", candidate);
+    if (activeSheet!==targetSheet) throw new Error("畫布已切換，請在目標畫布重新匯入。");
     if (typeof candidate.stopTime !== "number" || !Number.isFinite(candidate.stopTime) || candidate.stopTime <= 0 || (!candidate.tutorial && candidate.stopTime > 1e6) ||
         candidate.components.some(item => !Number.isFinite(item.x) || !Number.isFinite(item.y) || Math.abs(item.x) > positionLimit || Math.abs(item.y) > positionLimit)) {
       throw new Error("元件位置或模擬時間無效。");
@@ -3881,3 +3883,176 @@ $("load").addEventListener("change", async event => {
   finally { event.target.value = ""; }
 });
 render(); fitView(); invalidate();
+
+// A sheet owns its live model and raw solver output. Only the active sheet
+// needs a rendered canvas, plot and variable table.
+const sheets=[];
+let activeSheet=null, sheetSequence=0;
+const displayOptions=["toggle-component-names","toggle-port-names","toggle-medium-links"];
+function saveSheet() {
+  const editing=!$("parameters").hidden;
+  return {
+    model,selected,view:{...view},fitOnShow,
+    primary:primaryTabs.find(([,panel])=>!$(panel).hidden)[0],
+    mode:$("model-view").hidden?"tab-code-view":"tab-model-view",
+    options:displayOptions.map(id=>$(id).checked),
+    undo:layoutUndo.slice(),redo:layoutRedo.slice(),unit:$("duration-unit").value,
+    // Keep incomplete formulas and invalid rows editable without committing them.
+    draft:editing ? {rows:[...$("parameter-rows").rows],fields:new Map(inspectorDraft),
+      scroll:$("parameters").scrollTop} : null,
+    state:$("result-state").textContent,status:$("compiler-status").textContent,
+    failed:$("compiler-status").classList.contains("error"),
+    result:simulationResult && {
+      raw:simulationResult.original,rawMode:$("raw-results").checked,
+      selection:[...selectedVariables].map(i=>simulationResult.names[i]),
+      colors:new Map(simulationResult.names.map((name,i)=>[name,variableColors.get(i)])),
+      time:replayTime,speed:$("replay-speed").value,sort:variableSort,
+      search:$("workspace-search").value,category:$("result-filter").value,
+      scroll:$("workspace-table-wrap").scrollTop,diagnostics:$("solver-diagnostics").open
+    }
+  };
+}
+
+function restoreSheet(saved) {
+  revision++;
+  stopLayoutAnimation();
+  clearResults();
+  $("message").hidden=true;
+  $("simulation-settings-menu").open=false;
+  model=saved?.model ?? {diagramVersion:2,components:[],wires:[],stopTime:1};
+  selected=saved?.selected ?? null;
+  pending=null;
+  $("wire-hint").textContent="就緒";
+  layoutUndo.splice(0,layoutUndo.length,...(saved?.undo ?? []));
+  layoutRedo.splice(0,layoutRedo.length,...(saved?.redo ?? []));
+  Object.assign(view,saved?.view ?? {x:0,y:0,scale:1});
+  fitOnShow=false;
+  if (saved) $("duration-unit").value=saved.unit;
+  syncSimulationTime(!!saved);
+  inspectorDraft.clear();
+  $("parameter-rows").replaceChildren();
+  if (saved?.draft) {
+    for (const [item,fields] of saved.draft.fields) inspectorDraft.set(item,fields);
+    $("parameter-rows").append(...saved.draft.rows);
+  }
+  $("canvas-world").querySelectorAll(".node").forEach(node=>node.remove());
+  displayOptions.forEach((id,i)=>{
+    const value=saved?.options[i] ?? $(id).defaultChecked;
+    if ($(id).checked!==value) {
+      $(id).checked=value;
+      $(id).dispatchEvent(new Event("change"));
+    }
+  });
+  activateTab(saved?.primary ?? "tab-modeling",primaryTabs,true);
+  activateTab(saved?.mode ?? "tab-model-view",viewTabs);
+  render();
+  updateView();
+  if (!saved || saved.fitOnShow) fitView();
+  if (saved?.draft) {
+    fitParameterText();
+    $("parameters").scrollTop=saved.draft.scroll;
+  }
+  const result=saved?.result;
+  variableSort=result?.sort ?? null;
+  $("replay-speed").value=result?.speed ?? "1";
+  if (result) {
+    showResults(result.raw,false,result);
+    $("workspace-table-wrap").scrollTop=result.scroll;
+  } else sortWorkspace();
+  $("result-state").textContent=saved?.state ?? "尚未執行";
+  $("compiler-status").textContent=saved?.status ?? "模擬使用已下載資源包";
+  $("compiler-status").classList.toggle("error",!!saved?.failed);
+}
+
+function selectSheet(sheet) {
+  if (sheet===activeSheet || simulationController) return;
+  if (activeSheet) activeSheet.saved=saveSheet();
+  activeSheet=sheet;
+  restoreSheet(sheet.saved);
+  sheet.saved=null;
+  updateSheetTabs();
+}
+
+function updateSheetTabs() {
+  for (const sheet of sheets) {
+    const current=sheet===activeSheet;
+    sheet.item.classList.toggle("current",current);
+    sheet.tab.textContent=sheet.name;
+    sheet.tab.title=sheet.name+"（雙擊或按 F2 重新命名）";
+    sheet.tab.setAttribute("aria-selected",String(current));
+    sheet.tab.tabIndex=current?0:-1;
+    sheet.close.hidden=sheets.length===1;
+    sheet.close.setAttribute("aria-label","關閉 "+sheet.name);
+  }
+  activeSheet.tab.focus({preventScroll:true});
+  const strip=$("sheet-tabs"), bounds=strip.getBoundingClientRect(), box=activeSheet.item.getBoundingClientRect();
+  if (box.left<bounds.left) strip.scrollLeft+=box.left-bounds.left;
+  else if (box.right>bounds.right) strip.scrollLeft+=box.right-bounds.right;
+}
+
+function renameSheet(sheet) {
+  const next=prompt("畫布名稱",sheet.name)?.trim();
+  if (!next || next===sheet.name) return;
+  if (next.length>40 || sheets.some(s=>s.name===next)) {
+    notify("請使用不重複且不超過 40 個字的畫布名稱。",true);
+    return;
+  }
+  sheet.name=next;
+  updateSheetTabs();
+}
+
+function closeSheet(sheet) {
+  if (sheets.length<=1 || simulationController) return;
+  const current=sheet===activeSheet;
+  const target=current?model:sheet.saved.model;
+  const rows=current?($("parameters").hidden?[]:[...$("parameter-rows").rows]):sheet.saved.draft?.rows;
+  if ((target.components.length || Object.keys(target.parameters ?? {}).length || (current?simulationResult:sheet.saved.result) ||
+       rows?.some(row=>[...row.querySelectorAll("textarea")].some(f=>f.value.trim()))) &&
+      !confirm("確定關閉「"+sheet.name+"」？此畫布的參數、模型與結果將會移除。")) return;
+  const index=sheets.indexOf(sheet);
+  sheets.splice(index,1);
+  sheet.item.remove();
+  if (sheet===activeSheet) {
+    activeSheet=null;
+    selectSheet(sheets[Math.min(index,sheets.length-1)]);
+  } else updateSheetTabs();
+}
+
+function addSheet() {
+  if (simulationController) return;
+  let name;
+  do { name="畫布 "+(++sheetSequence); } while (sheets.some(s=>s.name===name));
+  const item=document.createElement("div"), tab=document.createElement("button"), close=document.createElement("button");
+  const sheet={name,item,tab,close};
+  item.className="sheet-item";
+  item.setAttribute("role","presentation");
+  tab.type=close.type="button";
+  tab.setAttribute("role","tab");
+  tab.setAttribute("aria-controls","sheet-workspace");
+  tab.onclick=()=>selectSheet(sheet);
+  tab.ondblclick=()=>renameSheet(sheet);
+  tab.onkeydown=event=>{
+    const i=sheets.indexOf(sheet);
+    if (event.key==="F2") renameSheet(sheet);
+    else if (event.key==="Home") selectSheet(sheets[0]);
+    else if (event.key==="End") selectSheet(sheets.at(-1));
+    else if (event.key==="ArrowRight" || event.key==="ArrowLeft")
+      selectSheet(sheets[(i+(event.key==="ArrowRight"?1:-1)+sheets.length)%sheets.length]);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  close.className="sheet-close";
+  close.textContent="×";
+  close.onclick=()=>closeSheet(sheet);
+  item.append(tab,close);
+  $("sheet-tabs").append(item);
+  sheets.push(sheet);
+  if (activeSheet) selectSheet(sheet);
+  else {
+    activeSheet=sheet;
+    updateSheetTabs();
+  }
+}
+$("add-sheet").onclick=addSheet;
+addSheet();

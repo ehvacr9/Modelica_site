@@ -1915,6 +1915,65 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("check-loads").disabled,"不應沿用前一個模型的結果");
   });
 
+  test("sheets preserve independent drafts, canvas views, replay and raw output",()=>{
+    const tabs=()=>[...doc.querySelectorAll('#sheet-tabs [role="tab"]')];
+    const first=tabs()[0], confirm=app.confirm, prompt=app.prompt;
+    const change=(id,value)=>{
+      $(id).value=value;
+      $(id).dispatchEvent(new app.Event("change",{bubbles:true}));
+    };
+    try {
+      app.loadSystem1();
+      $("tab-modeling").click();
+      $("tab-model-view").click();
+      app.selectInspectorComponent("vol");
+      app.eval("Object.assign(view,{x:83,y:27,scale:1.2}); updateView()");
+      const original=app.eval("model");
+      $("model-parameters").click();
+      const formula=$("parameter-rows").rows[0].querySelectorAll("textarea")[1];
+      formula.value="6*";
+      formula.dispatchEvent(new app.Event("input",{bubbles:true}));
+      $("add-sheet").click();
+      assert(tabs().length===2 && !$("modeling").hidden && app.eval("!model.components.length && !selected && !simulationResult") &&
+        $("stop-time").value==="1","新增畫布應有獨立的空白模型");
+      const second=tabs()[1];
+      const footer=doc.querySelector(".sheet-bar").getBoundingClientRect();
+      assert(footer.bottom<=app.innerHeight && (app.innerWidth<=700 || app.innerHeight<640 ||
+        doc.querySelector(".view-tabs").getBoundingClientRect().bottom<=footer.top+1),"底部分頁不可蓋住建模視圖切換按鈕");
+      app.prompt=()=>"冷房測試";
+      second.dispatchEvent(new app.MouseEvent("dblclick",{bubbles:true}));
+      assert(second.textContent==="冷房測試","畫布改名失敗");
+      app.loadSystem2();
+      change("stop-time",7200);
+      const result={names:["time","vol.T","fan.m_flow"],columns:[[0,3600,7200],[290,291,292],[0,1,0]],timeIndex:0};
+      app.showResults(result);
+      $("tab-plotting").click();
+      $("raw-results").click();
+      change("replay-speed",5);
+      $("workspace-search").value="fan";
+      app.eval("replayTime=3600;selectedVariables=new Set([2]);filterWorkspace()");
+      first.click();
+      assert(app.eval("model")===original && !$("parameters").hidden &&
+        $("parameter-rows").rows[0].querySelectorAll("textarea")[1].value==="6*" &&
+        app.eval('selected==="vol" && !simulationResult && view.x===83 && view.scale===1.2'),"參數草稿、元件或視角遺失");
+      formula.value="200[m^3]";
+      $("tab-modeling").click();
+      assert(app.eval('model.parameters.V==="200[m^3]"'),"參數修改未套用");
+      second.click();
+      assert(!$("plotting").hidden && $("raw-results").checked && app.eval("simulationResult.original")===result &&
+        app.eval("model.stopTime===7200 && replayTime===3600 && selectedVariables.has(2)") &&
+        $("replay-speed").value==="5" && $("workspace-search").value==="fan" && !$("check-loads").disabled,
+        "模擬結果、時長或曲線狀態遺失");
+      app.confirm=()=>false;
+      second.nextElementSibling.click();
+      assert(tabs().length===2,"取消後不應關閉");
+      app.confirm=()=>true;
+      second.nextElementSibling.click();
+      assert(tabs().length===1 && first.nextElementSibling.hidden && app.eval("model")===original &&
+        app.eval('model.parameters.V==="200[m^3]"'),"關閉分頁應保留其他模型");
+    } finally {app.confirm=confirm;app.prompt=prompt;}
+  });
+
   let failures = 0;
   for (const [name, run] of tests) {
     try { await run(); output.textContent += `PASS ${name}\n`; }
