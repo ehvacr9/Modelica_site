@@ -390,6 +390,13 @@ h3 { font-size: 14px; margin: 9px 0; }
 .library-group, .example-library, .example-library details { min-width: 0; margin: 0; padding: 0; border: 0; }
 .library-group .library-group, .example-library details { margin-left: 12px; }
 .library-tree .example-item span { min-width: 0; overflow-wrap: anywhere; }
+.example-library details small { display: inline-block; max-width: 100%; color: #586778; font-size: 11px; font-weight: 400; overflow-wrap: anywhere; }
+.example-library details > summary { font-weight: 500; }
+.example-library { container-type: inline-size; }
+@container (max-width: 240px) {
+  .example-library details small { display: block; line-height: 14px; }
+  .example-library details > summary::before { top: 16px; }
+}
 .library-tree summary {
   position: relative;
   min-height: 28px;

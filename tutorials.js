@@ -98,7 +98,42 @@ const TutorialView = (() => {
     installModel({...CircuitEngine.createTutorial(spec.key),parameterDescriptions});
   }
   function init() {
-    const groups = new Map([["SpaceCooling",$("sample").closest("details")]]);
+    const groups = new Map();
+    function bilingual(element, title, name) {
+      const label = document.createElement("span"), code = document.createElement("small");
+      code.lang = "en";
+      for (const word of name.split(/(?<=[a-z])(?=[A-Z])/)) {
+        if (code.hasChildNodes()) code.append(document.createElement("wbr"));
+        code.append(word);
+      }
+      label.append(title, " ", code);
+      element.replaceChildren(label);
+    }
+    // Keep the tutorial sequence within each family, independently of engine registration order.
+    for (const [family, title] of Object.entries({
+      SpaceCooling:"房間冷卻", SimpleHouse:"住宅熱傳與空調",
+      Boiler:"鍋爐供暖", CDL:"控制描述語言",
+      FanCoils:"風機盤管", "SingleZone.VAV":"單區變風量空調",
+      VAVReheat:"多區變風量再熱系統", ChillerPlant:"冰水機房"
+    })) {
+      const details = family === "SpaceCooling" ? $("sample").closest("details") : document.createElement("details");
+      const summary = details.querySelector("summary") || document.createElement("summary");
+      bilingual(summary, title, family);
+      details.prepend(summary);
+      $("example-library").append(details);
+      groups.set(family, details);
+    }
+    bilingual($("sample"), "房間熱平衡", "System1");
+    bilingual($("sample-system2"), "開迴路冷卻控制", "System2");
+    const shortTitles = {
+      "SpaceCooling.System3":"閉迴路冷卻控制",
+      "FanCoils.FourPipe":"四管式風機盤管控制",
+      "SingleZone.VAV.Examples.Guideline36":"單區空調箱控制",
+      "ChillerPlant.DataCenter.ContinuousTimeControl":"資料中心連續時間控制",
+      "ChillerPlant.DataCenter.DiscreteTimeControl":"資料中心離散時間控制",
+      "ChillerPlant.DataCenter.Renewables":"資料中心再生能源與儲能",
+      "ChillerPlant.Guideline36.ClosedLoop":"冰水機房閉迴路控制（G36）"
+    };
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
       "SingleZone.VAV.Examples.Guideline36":"單區變風量系統採用 ASHRAE Guideline 36 控制。BESTEST 600 熱區搭配氣冷式冰水主機與外氣冷房，透過室溫及送風溫度調節風機、盤管與外氣風門。可比較風機、加熱、冷卻及泵浦的累積耗能。",
@@ -134,22 +169,11 @@ const TutorialView = (() => {
     const dialog = $("tutorial-dialog");
     for (const spec of CircuitEngine.tutorials.values()) {
       const group = spec.key.startsWith("SingleZone.") ? "SingleZone.VAV" : spec.key.split(".")[0], name = spec.key.split(".").at(-1);
-      if (!groups.has(group)) {
-        const details = document.createElement("details"), summary = document.createElement("summary");
-        summary.textContent = group; details.append(summary);
-        $("example-library").append(details); groups.set(group,details);
-      }
       const button = document.createElement("button");
       button.className = "button example-item";
-      // Wrap long model names at word boundaries in narrow sidebars.
-      const label = document.createElement("span");
-      for (const word of name.split(/(?<=[a-z])(?=[A-Z])/)) {
-        if (label.hasChildNodes()) label.append(document.createElement("wbr"));
-        label.append(word);
-      }
-      button.append(label);
+      bilingual(button, shortTitles[spec.key] || spec.title, name);
       button.dataset.tutorial = spec.key;
-      button.title = spec.title;
+      button.title = spec.title + "\n" + path(spec.key);
       button.setAttribute("aria-haspopup","dialog");
       button.setAttribute("aria-controls",dialog.id);
       button.onclick = () => {

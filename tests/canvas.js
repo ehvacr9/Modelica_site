@@ -22,10 +22,15 @@ document.getElementById("app").addEventListener("load", async event => {
     const component = category.querySelector(".library-item"), sample = $("sample");
     assert(groups.length === 20 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
-    const plant = [...examples.querySelectorAll("details")].find(group=>group.firstElementChild.textContent==="ChillerPlant");
-    assert(plant?.firstElementChild.textContent==="ChillerPlant" &&
-      !plant.querySelector("details, p, a") &&
-      [...plant.querySelectorAll(":scope > button")].map(b=>b.textContent).join(",")===
+    const families = [...examples.querySelectorAll(":scope > details")];
+    assert(families.map(group=>group.querySelector("summary small")?.textContent).join(",")===
+      "SpaceCooling,SimpleHouse,Boiler,CDL,FanCoils,SingleZone.VAV,VAVReheat,ChillerPlant","範例分類順序錯誤");
+    const entries = [...examples.querySelectorAll("button")];
+    assert(entries.length===31 && [...families.map(group=>group.firstElementChild),...entries].every(el=>
+      /[一-鿿]/.test(el.textContent) && el.querySelector("small")?.textContent),"每個分類和範例都應有中英文名稱");
+    const plant = families.at(-1);
+    assert(!plant.querySelector("details, p, a") &&
+      [...plant.querySelectorAll(":scope > button small")].map(b=>b.textContent).join(",")===
         "ContinuousTimeControl,DiscreteTimeControl,Renewables,ClosedLoop","四個範例應直接列在 ChillerPlant 下方");
     try {
       category.querySelector("summary").click();
@@ -553,7 +558,7 @@ document.getElementById("app").addEventListener("load", async event => {
 
   test("System1 previews its official diagram and translated information before replacing the model", () => {
     assert($("sample").closest("#example-library") &&
-      $("sample").parentElement.querySelector("summary").textContent === "SpaceCooling" &&
+      $("sample").parentElement.querySelector("summary small").textContent === "SpaceCooling" &&
       $("example-library").querySelector("summary").textContent === "範例" &&
       !doc.querySelector(".top-actions #sample"), "範例應位於左側的範例 → SpaceCooling → System1");
     const confirm = app.confirm, before = app.eval("JSON.stringify(model)");
