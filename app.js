@@ -1306,7 +1306,18 @@ function selectNode(item,toggle=false,keep=false) {
   }
   paintSelection();
 }
+function selectionState() {
+  return {selected,group:[...groupIds]};
+}
+function restoreSelection(saved) {
+  selected=saved?.selected ?? null;
+  groupIds.clear();
+  for (const id of saved?.group || []) groupIds.add(id);
+  if (groupIds.size>1) $("wire-hint").textContent="已選取 "+groupIds.size+" 個元件";
+}
 function paintSelection() {
+  // Selection changes belong to the next edit, without modifying earlier undo entries.
+  if (checkpoint) checkpoint={...checkpoint,...selectionState()};
   renderProperties();
   for (const node of $("canvas-world").querySelectorAll(".node")) {
     const id=node.dataset.componentId;
@@ -1329,23 +1340,49 @@ function copyParts() {
     indices.set(i,wires.length);
     wires.push(wire);
   });
-  clipboardParts=structuredClone({components,wires});
+  // A device may inherit its medium from outside the selection.
+  let media;
+  try { media=CircuitEngine.resolveMedia(model); }
+  catch (e) { return notify("無法複製，請確認介質。"+e.message,true); }
+  const bindings=components.map(p=>media.get(p.id));
+  clipboardParts=structuredClone({components,wires,bindings});
   notify("已複製 "+components.length+" 個元件");
   return true;
 }
+function pasteOffset(components,wires) {
+  // Keep connected groups clear of existing equipment and hand-routed segments.
+  if (wires.length && model.components.length) {
+    function bounds(parts,lines) {
+      const points=parts.concat(lines.flatMap(w=>w.route || []));
+      const xs=points.map(p=>p.x), ys=points.map(p=>p.y);
+      return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
+    }
+    const src=bounds(components,wires), dst=bounds(model.components,model.wires);
+    const offsets=[
+      {x:0,y:dst.bottom-src.top+192}, {x:dst.right-src.left+240,y:0},
+      {x:0,y:dst.top-src.bottom-192}, {x:dst.left-src.right-240,y:0}
+    ];
+    const best=offsets.filter(({x,y})=>Math.max(Math.abs(src.left+x),Math.abs(src.right+x),
+      Math.abs(src.top+y),Math.abs(src.bottom+y))<=positionLimit)
+      .sort((a,b)=>Math.hypot(a.x,a.y)-Math.hypot(b.x,b.y))[0];
+    if (best) return best;
+  }
+  let offset=120;
+  while (components.some(p=>model.components.some(q=>Math.abs(p.x+offset-q.x)<120 && Math.abs(p.y+offset-q.y)<84))) offset+=120;
+  return {x:offset,y:offset};
+}
 function pasteParts() {
   if (!clipboardParts) return;
-  const candidate=structuredClone(model), {components,wires}=structuredClone(clipboardParts);
+  const candidate=structuredClone(model), {components,wires,bindings}=structuredClone(clipboardParts);
   if (components.length+candidate.components.length>100 || wires.length+candidate.wires.length>300)
     return notify("貼上後將超過模型大小限制。",true);
   const rename=new Map();
-  let offset=120;
-  while (components.some(p=>model.components.some(q=>Math.abs(p.x+offset-q.x)<120 && Math.abs(p.y+offset-q.y)<84))) offset+=120;
+  const offset=pasteOffset(components,wires);
   for (const p of components) {
     let i=2, id;
     do { id=p.id.slice(0,35)+"_"+i++; } while (identifierInUse(candidate,id));
     rename.set(p.id,id);
-    p.id=id; p.x+=offset; p.y+=offset;
+    p.id=id; p.x+=offset.x; p.y+=offset.y;
     if (Math.max(Math.abs(p.x),Math.abs(p.y))>positionLimit) return notify("貼上位置超出畫布範圍。",true);
     candidate.components.push(p);
   }
@@ -1359,17 +1396,29 @@ function pasteParts() {
   for (const w of wires) {
     for (const e of [w.from,w.to]) e.id=rename.get(e.id);
     if (w.branch) w.branch.parent+=base;
-    if (w.route) for (const point of w.route) { point.x+=offset; point.y+=offset; }
+    if (w.route) for (const point of w.route) { point.x+=offset.x; point.y+=offset.y; }
     candidate.wires.push(w);
   }
-  try { CircuitEngine.generate(candidate); }
+  try {
+    // Pin only one device per copied circuit if its automatic association would change.
+    const byPart=new Map(components.map((p,i)=>[p,bindings[i]]));
+    for (const circuit of CircuitEngine.mediumCircuits(candidate)) {
+      const {part,field}=circuit[0];
+      const source=byPart.get(part)?.[field.key];
+      if (!source || circuit.some(n=>n.id!==undefined)) continue;
+      const desired=rename.get(source) ?? source;
+      if (candidate.components.find(p=>p.type===field.type)?.id!==desired) part[field.key]=desired;
+    }
+    CircuitEngine.generate(candidate);
+  }
   catch(e) { return notify("無法貼上，請確認介質與參數。"+e.message,true); }
   resetTools();
   model.components=candidate.components;
   model.wires=candidate.wires;
   selected=components[0].id;
   if (components.length>1) for (const p of components) groupIds.add(p.id);
-  render(); invalidate();
+  render(false); invalidate();
+  paintSelection();
   const canvas=$("canvas");
   if (components.some(p=>p.x*view.scale+view.x<0 || (p.x+120)*view.scale+view.x>canvas.clientWidth ||
       p.y*view.scale+view.y<0 || (p.y+72)*view.scale+view.y>canvas.clientHeight)) fitView();
@@ -3490,7 +3539,7 @@ function geometryOf(data) {
 // Only model data is retained. Solver output stays outside the history.
 let checkpoint=null, restoringHistory=false, checkTimer, editingField=null;
 function historyState() {
-  return {data:structuredClone(model), selected, geometry:exampleLayouts.get(model),
+  return {data:structuredClone(model), ...selectionState(), geometry:exampleLayouts.get(model),
     detached:structuredClone(disconnectedLayout())};
 }
 function refreshHistory() {
@@ -3544,7 +3593,7 @@ function changeModelHistory(redo=false) {
     }
     if (saved.geometry) exampleLayouts.set(model,saved.geometry);
     if (saved.detached) disconnected.set(model.wires,structuredClone(saved.detached));
-    selected=saved.selected;
+    restoreSelection(saved);
     if (!$("parameters").hidden) openParameters();
     render();
     if (entry.kind==="layout" || previous.data.tutorial!==saved.data.tutorial) fitView();
@@ -4488,7 +4537,7 @@ const displayOptions=["toggle-component-names","toggle-port-names","toggle-mediu
 function saveSheet() {
   const editing=!$("parameters").hidden;
   return {
-    model,selected,view:{...view},fitOnShow,
+    model,...selectionState(),view:{...view},fitOnShow,
     primary:primaryTabs.find(([,panel])=>!$(panel).hidden)[0],
     mode:$("model-view").hidden?"tab-code-view":"tab-model-view",
     options:displayOptions.map(id=>$(id).checked),
@@ -4515,12 +4564,12 @@ function restoreSheet(saved) {
   clearResults();
   $("message").hidden=true;
   model=saved?.model ?? {diagramVersion:2,components:[],wires:[],stopTime:1};
-  selected=saved?.selected ?? null;
   pending=null;
   $("wire-hint").textContent="就緒";
   modelUndo.splice(0,modelUndo.length,...(saved?.undo ?? []));
   modelRedo.splice(0,modelRedo.length,...(saved?.redo ?? []));
   resetTools();
+  restoreSelection(saved);
   editingField=null;
   checkpoint=historyState();
   refreshHistory();
@@ -4547,7 +4596,7 @@ function restoreSheet(saved) {
     }
   });
   activateTab(saved?.primary ?? "tab-modeling",primaryTabs,true);
-  activateTab(saved?.mode ?? "tab-model-view",viewTabs);
+  activateTab(saved?.mode ?? "tab-model-view",viewTabs,true);
   render();
   updateView();
   if (!saved || saved.fitOnShow) fitView();
