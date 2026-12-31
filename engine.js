@@ -304,6 +304,46 @@ const CircuitEngine = (() => {
     return unit;
   }
 
+  // @ references are editable design inputs, never Modelica runtime variables.
+  // Resolve on a copy before export so a saved case keeps its live formulas.
+  const inputUnits = {
+    fixedTemperature:{value:"K"}, thermalConductor:{value:"W/K"}, fixedHeatFlow:{value:"W"},
+    waterSource:{value:"K"}, weatherReader:{value:"K"}, mixingVolume:{value:"m^3",mFlow:"kg/s"},
+    airFan:{value:"kg/s"},temperatureSensor:{value:"kg/s"},heatRecovery:{value:"kg/s",effectiveness:"1"},
+    coolingCoil:{value:"kg/s",waterFlow:"kg/s",coolingCapacity:"W",waterTemperature:"K",airTemperature:"K",airHumidity:"1"},
+    medium:{pDefault:"Pa",tDefault:"K",xWater:"1"},realConstant:{value:""}
+  };
+  function inputSpec(p,key) {
+    if (Object.hasOwn(inputUnits,p.type) && Object.hasOwn(inputUnits[p.type],key))
+      return {field:key,unit:inputUnits[p.type][key]};
+    const setting=editableParameters[p.type]?.find(s=>s.field===key && s.type==="real");
+    if (!setting) return;
+    const suffix=setting.label.match(/[(（]([^()（）]+)[)）]$/)?.[1];
+    const unit=setting.unit || designUnits[key] || suffix?.replace("³","^3").replace("²","^2");
+    return {...setting,unit};
+  }
+  function linkedInputs(data) {
+    let context, changed=false;
+    const components=data.components.map(p=>{
+      if (!p) return p;
+      let copy=p;
+      for (const [key,value] of Object.entries(p)) {
+        if (typeof value!=="string" || !value.includes("@")) continue;
+        const spec=inputSpec(p,key);
+        if (!spec) continue;
+        context ??= expressionContext(data);
+        const actual=context.measure(value);
+        if (actual.unit && spec.unit && !sameUnit(actual.unit,parseUnit(spec.unit).powers))
+          throw new Error(p.id+"."+key+" 的關聯單位不符，預期 "+spec.unit+"。");
+        if (copy===p) copy={...p};
+        copy[key]=actual.number;
+        changed=true;
+      }
+      return copy;
+    });
+    return changed ? {...data,components} : data;
+  }
+
   function expressionContext(data, preview = false) {
     const compiled = new Map();
     const scalar = number => ({number});
@@ -370,6 +410,46 @@ const CircuitEngine = (() => {
           return result;
         }
         if (/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token || "")) return scalar(finite(Number(token)));
+        if (token==="@" && !parameter) {
+          const id=list[index++];
+          if (["flow","heat","vent"].includes(id) && list[index]==="(") {
+            index++;
+            const args=[];
+            const units=id==="vent" ? ["m^3","1","kg/m^3"] : [id==="flow" ? "W" : "kg/s","K","J/(kg*K)"];
+            for (const unit of units) {
+              const input=sum();
+              if (input.unit && !sameUnit(input.unit,parseUnit(unit).powers))
+                throw new Error("熱平衡輸入單位不符，預期 "+unit+"。");
+              args.push(input.number);
+              if (list[index++]!==(args.length===3 ? ")" : ",")) throw new Error("熱平衡公式格式錯誤。");
+            }
+            const [load,delta,cp]=args;
+            if (id==="vent") {
+              if (!(load>0 && delta>0 && cp>0)) throw new Error("體積、每小時換氣次數與密度必須大於零。");
+              return {number:finite(load*delta*cp/3600),unit:parseUnit("kg/s").powers};
+            }
+            if (!(delta>0 && cp>0)) throw new Error("設計溫差與比熱必須大於零。");
+            return {number:finite(id==="flow" ? Math.abs(load)/(cp*delta) : Math.abs(load)*cp*delta),
+              unit:parseUnit(id==="flow" ? "kg/s" : "W").powers};
+          }
+          if (list[index++]!==".") throw new Error("請使用 @元件名稱.欄位。");
+          const key=list[index++], name="@"+id+"."+key;
+          if (cache.has(name)) return cache.get(name);
+          if (resolving.has(name)) throw new Error(name+" 有循環參照。");
+          const part=data.components.find(p=>p.id===id), spec=part && inputSpec(part,key);
+          if (!spec) throw new Error("找不到關聯的元件屬性 "+name+"。");
+          const raw=parameterSetting(part,spec);
+          if (raw===undefined) throw new Error(name+" 尚未設定。");
+          resolving.add(name);
+          try {
+            const result=evaluate(raw);
+            const unit=spec.unit ? parseUnit(spec.unit).powers : result.unit;
+            if (unit && result.unit && !sameUnit(unit,result.unit)) throw new Error(name+" 的來源單位不符。");
+            const measured={number:result.number,unit};
+            cache.set(name,measured);
+            return measured;
+          } finally { resolving.delete(name); }
+        }
         if (token === "Modelica" && list[index] === ".") {
           if (definitions.has(token) || data.components.some(part => part && part.id === token))
             throw new Error("Modelica 名稱已被模型元件或參數使用，無法引用標準常數。");
@@ -1116,8 +1196,151 @@ const CircuitEngine = (() => {
     if (!records) add("info","沒有可評估的負載曲線","此模型未提供可辨識的設備熱量或流量輸出，無法判定動態餘裕。");
   }
 
-  // Build a bipartite graph of connector nets and equipment sides. Boundary
-  // ports terminate paths independently, even when they share a medium.
+  function flowField(p,port) {
+    const side=fluidSide(p,port);
+    if (!side) return;
+    const second=side.key==="medium2Id";
+    switch (p.type) {
+      case "mixingVolume": return p.nPorts===2 ? "mFlow" : undefined;
+      case "temperatureSensor": case "airFan": return "value";
+      case "coolingCoil": return second ? "value" : "waterFlow";
+      case "heatRecovery": return second ? "secondAirFlow" : "value";
+      case "junction": case "airMixer": return {pin0:"flow1",pin1:"flow2",pin2:"flow3"}[port];
+      case "g36Plant": return "mChi_flow_nominal";
+      case "outdoorFlow": case "returnFlow": return "m_flow";
+      case "waterSource": return p.useMassFlowInput===false && (p.nPorts??1)===1 ? "massFlow" : undefined;
+    }
+    if (mediumFields[p.type].length===2) return second ? "m2_flow_nominal" : "m1_flow_nominal";
+    if (inputSpec(p,"m_flow_nominal") && p.type!=="threeWay") return "m_flow_nominal";
+  }
+
+  // Follow only two-terminal nets and through devices. A shared medium, a
+  // branch or a second exchanger side does not establish equal design flow.
+  function seriesSources(data,target,key,offer,waterCp=4184) {
+    const state=connectionState(data), nets=new Map();
+    for (const p of data.components) for (const port of ports(p)) {
+      const side=fluidSide(p,port);
+      if (!side) continue;
+      const net=state.find(p.id+"."+port);
+      if (!nets.has(net)) nets.set(net,[]);
+      nets.get(net).push({p,port,side});
+    }
+    function command(part) {
+      const pin=ports(part).find(port=>connectorName(part.type,port,part)==="m_flow_in");
+      if (!pin || (part.type==="waterSource" && (part.nPorts??1)!==1)) return;
+      const net=state.find(part.id+"."+pin);
+      const drivers=data.components.filter(c=>["constant","realConstant"].includes(c.type) &&
+        state.find(c.id+"."+(c.type==="constant" ? "pin0" : "p"))===net);
+      if (drivers.length===1) {
+        const driver=drivers[0];
+        offer("@"+driver.id+(driver.type==="constant" ? ".k" : ".value"),"固定流量指令 · "+driver.id);
+      }
+    }
+    command(target);
+    const queue=ports(target).filter(port=>flowField(target,port)===key).map(port=>({p:target,port}));
+    const seen=new Set();
+    for (const {p,port} of queue) {
+      const net=state.find(p.id+"."+port), ends=nets.get(net);
+      if (seen.has(net) || ends?.length!==2) continue;
+      seen.add(net);
+      const next=ends.find(e=>e.p!==p);
+      if (!next || next.p===target || next.side.type!==fluidSide(p,port).type) continue;
+      const part=next.p, field=flowField(part,next.port);
+      const ref="@"+part.id+".";
+      command(part);
+      if (field) {
+        const signed=["junction","airMixer"].includes(part.type);
+        offer(signed ? "abs("+ref+field+")" : ref+field,"串聯流量 · "+part.id);
+      }
+      if (part.type==="radiator")
+        offer("@flow("+ref+"Q_flow_nominal,abs("+ref+"T_a_nominal-"+ref+"T_b_nominal),"+waterCp+")","散熱器熱平衡 · "+part.id);
+      if (part.type==="yorkTower") {
+        const records=data.components.filter(c=>c.type==="towerData");
+        if (records.length===1) {
+          const r="@"+records[0].id+".";
+          offer("@flow("+r+"Q_flow_nominal,abs("+r+"TCooIn_nominal-"+r+"TCooOut_nominal),"+waterCp+")","冷卻塔熱平衡 · "+part.id);
+        }
+      }
+      const through=ports(part).filter(x=>fluidSide(part,x)===next.side);
+      if (through.length===2 && !["outside","airBoundary","waterSource","waterSink"].includes(part.type))
+        queue.push({p:part,port:through.find(x=>x!==next.port)});
+    }
+  }
+
+  // Reuse an explicit specific heat from this field's parameter only. Other
+  // parameters may describe another fluid or the building envelope.
+  function designCp(data,p,key) {
+    const name=p[key];
+    if (typeof name!=="string" || !Object.hasOwn(data.parameters || {},name)) return;
+    const values=new Set();
+    for (const match of String(data.parameters[name]).matchAll(/(?:^|[^\w.])((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*\[([^\]]+)\]/g)) {
+      const unit=parseUnit(match[2]);
+      if (sameUnit(unit.powers,parseUnit("J/kg/K").powers)) values.add(Number(match[1])*unit.scale);
+    }
+    const [value]=values;
+    if (values.size===1 && value>0 && Number.isFinite(value)) return {name,value};
+  }
+
+  function designChoices(data,id,key) {
+    const p=data.components.find(c=>c.id===id), spec=p && inputSpec(p,key);
+    const links=[], matches=[], names={W:[],K:[],"kg/s":[]}, otherUnits=new Map();
+    if (!spec) return {links,matches,names};
+    const ctx=expressionContext(data), expected=spec.unit && parseUnit(spec.unit).powers;
+    for (const name of Object.keys(data.parameters || {})) {
+      const {unit}=ctx.measure(name);
+      if (!unit) continue;
+      if (expected && sameUnit(unit,expected)) matches.push(name);
+      else if (expected) otherUnits.set(name,formatUnit(unit)||"1");
+      for (const type of Object.keys(names)) if (sameUnit(unit,parseUnit(type).powers)) names[type].push(name);
+    }
+    function offer(expression,label) {
+      if (links.some(l=>l.expression===expression)) return;
+      const trial={...data,components:data.components.map(c=>c===p ? {...p,[key]:expression} : c)};
+      try {
+        const value=expressionContext(trial).evaluate(expression);
+        if (!(value>0) || value>1e12) return;
+        linkedInputs(trial);
+        links.push({expression,label,value});
+      } catch { /* A missing source or circular reference cannot be offered. */ }
+    }
+    // Only suggest homogeneous-wall formulas for unambiguous dimensions.
+    if (["thermalResistor","heatCapacitor","thermalConductor"].includes(p.type) && key!=="fixedT") {
+      const unique=unit=>{
+        const dim=parseUnit(unit).powers;
+        const found=Object.keys(data.parameters || {}).filter(name=>{
+          const u=ctx.measure(name).unit;
+          return u && sameUnit(u,dim);
+        });
+        return found.length===1 ? found[0] : null;
+      };
+      const area=unique("m^2"), depth=unique("m"), conductivity=unique("W/(m*K)");
+      if (area && depth && conductivity) {
+        if (key==="R") offer(depth+"/"+area+"/"+conductivity,"均質層熱阻");
+        if (key==="value") offer(conductivity+"*"+area+"/"+depth,"均質層熱導");
+      }
+      const density=unique("kg/m^3"), cp=unique("J/(kg*K)");
+      if (area && depth && density && cp && key==="C") offer([area,depth,density,cp].join("*"),"均質層熱容量");
+    }
+    if (p.type==="mixingVolume" && key==="mFlow") offer("@vent(@"+id+".value,6,1.2)","房間換氣 · 6 次/h、1.2 kg/m³");
+    let balance;
+    if (spec.unit==="kg/s" && !["flow1","flow2","flow3","m_flow","massFlow"].includes(key)) {
+      const inherited=designCp(data,p,key);
+      seriesSources(data,p,key,offer,inherited?.value);
+      const side=key==="m2_flow_nominal" || key==="secondAirFlow" || (p.type==="coolingCoil" && key==="value") ? 1 : 0;
+      const air=mediumFields[p.type]?.[side]?.type==="medium";
+      const source=p.type==="coolingCoil" && !air && p.useQFlowNominal!==false ? "coolingCapacity" :
+        inputSpec(p,"Q_flow_nominal") ? "Q_flow_nominal" : p.type==="serverRoom" ? "QRoo_flow" : null;
+      balance={mode:"flow",air,inherited,source:source ? "@"+id+"."+source : ""};
+    }
+    if (["Q_flow_nominal","coolingCapacity","QRoo_flow"].includes(key)) {
+      const flow=key==="coolingCapacity" ? "waterFlow" : "m_flow_nominal";
+      balance={mode:"heat",air:p.type==="serverRoom",inherited:designCp(data,p,key),source:inputSpec(p,flow) ? "@"+id+"."+flow : "",
+        negative:key==="coolingCapacity" || p.type==="towerData"};
+    }
+    return {links,matches,names,balance,otherUnits};
+  }
+
+  // Boundary ports terminate paths independently even when they share a medium.
   function traceCircuits(circuits,state,values,rates,towerData,add) {
     const references = new Set(["waterSink","outside","airBoundary","airSink","expansionVessel"]);
     const sources = new Set(["waterSource","outdoorFlow","returnFlow"]);
@@ -1475,6 +1698,7 @@ const CircuitEngine = (() => {
   function generate(data, simulation = false) {
     if (!data || !Array.isArray(data.components) || !Array.isArray(data.wires) ||
         data.components.length > 100 || data.wires.length > 300) throw new Error("元件或連線格式無效，或超出數量上限。");
+    data=linkedInputs(data);
     const parts = new Map(), pairs = new Set();
     const spec = tutorials.get(data.tutorial);
     if (data.tutorial !== undefined && !spec) throw new Error("未知的教學範例。");
@@ -2028,7 +2252,7 @@ const CircuitEngine = (() => {
       }
     }
   }
-  return {generate, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
+  return {generate, inputSpec, designChoices, checkModel, executableModel, tutorials, createTutorial, tutorialGraph, mediumFields, mediumCircuits, resolveMedia, simulate, installModules, clearModules, parseCsv, connectorName, connectorDomain, connectorDirection, componentAnnotation, ports, arrayPorts, editableParameters, parameterSetting, weatherSignals, defaultWeatherFile, waterMediumClasses,
     parameterResults: data => expressionContext(data,true),
     evaluateParameter: (data, value) => expressionContext(data).evaluate(value)};
 })();

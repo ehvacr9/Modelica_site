@@ -1176,6 +1176,62 @@ function parameterInputValue(text) {
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
+function openHeatBalance(input,item,key,choices,source) {
+  const dialog=$("balance-dialog"), {mode,air,negative}=choices.balance;
+  const flow=mode==="flow", unit=flow ? "kg/s" : "W";
+  const load=$("balance-load"), delta=$("balance-delta"), cp=$("balance-cp"), apply=$("balance-apply");
+  $("balance-heading").textContent=item.id+" · "+(flow ? "推導額定流量" : "推導額定熱量");
+  $("balance-equation").textContent=flow ? "質量流率 = |熱量| ÷ (比熱 × 溫差)" :
+    "熱量 = "+(negative ? "−" : "")+"|質量流率| × 比熱 × 溫差";
+  $("balance-load-label").textContent=flow ? "設計熱量 (W)" : "質量流率 (kg/s)";
+  $("balance-note").textContent=(air ? "空氣僅估算顯熱，不含除濕潛熱。" : "水側採定比熱估算。")+"可輸入數值、參數名稱或公式。";
+  const sources=choices.names[flow ? "W" : "kg/s"];
+  load.value=choices.balance.source || (sources.length===1 ? sources[0] : "");
+  const modeSelect=$("balance-mode"), supply=$("balance-supply"), back=$("balance-return");
+  modeSelect.value="delta";
+  supply.value=back.value=delta.value="";
+  const inherited=choices.balance.inherited;
+  cp.value=inherited?.value ?? (air ? "1006" : "4184");
+  if (inherited) $("balance-note").textContent+=" 比熱初值取自 "+inherited.name+"。";
+  $("balance-sources").replaceChildren(...[choices.balance.source,...sources].filter(Boolean).map(name=>new Option(name,name)));
+  $("balance-temps").replaceChildren(...choices.names.K.map(name=>new Option(name,name)));
+  let expression;
+  function preview() {
+    const pair=modeSelect.value==="pair";
+    $("balance-pair").hidden=!pair;
+    delta.hidden=pair;
+    const diff=pair ? (supply.value.trim() && back.value.trim() ?
+      "abs(("+back.value.trim()+")-("+supply.value.trim()+"))" : "") : delta.value.trim();
+    const args=[load.value.trim(),diff,cp.value.trim()];
+    apply.disabled=true;
+    const output=$("balance-result");
+    if (args.includes("")) { output.textContent="請填入設計條件。"; return; }
+    expression=(negative ? "-" : "")+"@"+mode+"("+args.join(",")+")";
+    try {
+      for (const entry of pair ? [load,supply,back,cp] : [load,delta,cp])
+        CircuitEngine.evaluateParameter(source,entry.value);
+      const trial=structuredClone(source);
+      trial.components.find(p=>p.id===item.id)[key]=expression;
+      const value=CircuitEngine.evaluateParameter(trial,expression);
+      if (!value) throw new Error("設計值不可為零。");
+      CircuitEngine.generate(trial);
+      output.textContent="溫差 "+displayParameter(CircuitEngine.evaluateParameter(trial,diff))+" K　·　計算結果 "+displayParameter(value)+" "+unit;
+      apply.disabled=false;
+    } catch (e) { output.textContent=e.message; }
+  }
+  dialog.oninput=preview;
+  modeSelect.onchange=preview;
+  $("balance-cancel").onclick=()=>dialog.close();
+  apply.onclick=()=>{
+    dialog.close();
+    input.value=expression;
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+  };
+  preview();
+  dialog.showModal();
+}
+$("balance-dialog").addEventListener("keydown",event=>event.stopPropagation());
+
 function attachParameterPicker(input, item, field) {
   const menu = $("parameter-picker");
   input.autocomplete = "off";
@@ -1195,7 +1251,39 @@ function attachParameterPicker(input, item, field) {
     let source;
     try { source = $("parameters").hidden ? model : parameterCandidate(); }
     catch (error) { showParameterError(error); return; }
-    const names = new Set(Object.keys(source.parameters || {}));
+    let choices;
+    try { choices=CircuitEngine.designChoices(source,item.id,field); }
+    catch { /* Keep the basic picker available for incomplete drafts. */ }
+    const matches=new Set(choices?.matches);
+    const names = new Set([...matches,...Object.keys(source.parameters || {})]);
+    function smartOption(label,hint,title,action) {
+      const option=document.createElement("button"), value=document.createElement("span");
+      option.type="button"; option.tabIndex=-1;
+      option.id="smart-option-"+menu.childElementCount;
+      option.className="smart-option";
+      option.setAttribute("role","option");
+      value.textContent=hint;
+      option.append(label,value);
+      option.title=title;
+      option.onpointerdown=event=>event.preventDefault();
+      option.onclick=()=>{ close(); action(); };
+      menu.append(option);
+      return option;
+    }
+    if (choices?.balance) {
+      smartOption("熱平衡推導…",choices.balance.air ? "空氣顯熱" : "水側","設定設計條件並預覽公式",
+        ()=>openHeatBalance(input,item,field,choices,source)).id="derive-balance";
+    }
+    for (const {expression,label,value} of choices?.links || []) {
+      const option=smartOption(label,displayParameter(displayProperty(input,value)),expression,()=>{
+        input.value=expression;
+        input.dispatchEvent(new Event("change",{bubbles:true}));
+      });
+      option.dataset.expression=expression;
+      const formula=document.createElement("small");
+      formula.textContent=expression;
+      option.append(formula);
+    }
     for (const [name,type,key] of [["V","mixingVolume","value"],["mA_flow_nominal","mixingVolume","mFlow"],["QRooInt_flow","fixedHeatFlow","value"]]) {
       if (item.type !== type || field !== key) names.add(name);
     }
@@ -1212,9 +1300,14 @@ function attachParameterPicker(input, item, field) {
       option.type = "button";
       option.tabIndex = -1;
       option.id = "parameter-option-" + name;
+      if (matches.has(name)) {
+        option.className="matched-unit";
+        option.title="與欄位單位相符";
+      }
       option.setAttribute("role","option");
       const number = document.createElement("span");
-      number.textContent = displayParameter(displayProperty(input,value));
+      const other=choices?.otherUnits?.get(name);
+      number.textContent = other ? displayParameter(value)+" "+other : displayParameter(displayProperty(input,value));
       option.append(name, number);
       option.onpointerdown = event => event.preventDefault();
       option.onclick = () => {
@@ -1226,10 +1319,11 @@ function attachParameterPicker(input, item, field) {
     }
     if (!menu.childElementCount) return;
     const rect = input.getBoundingClientRect();
-    const width = Math.min(innerWidth - 16, Math.max(rect.width, 245));
+    const width = Math.min(innerWidth - 16, Math.max(rect.width, choices?.links.length ? 322 : 245));
     menu.style.width = width + "px";
     menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + "px";
     menu.hidden = false;
+    menu.scrollTop=0;
     menu.style.top = (rect.bottom + menu.offsetHeight + 8 < innerHeight ? rect.bottom + 4 :
       Math.max(4, rect.top - menu.offsetHeight - 4)) + "px";
     input.setAttribute("aria-expanded","true");
@@ -1590,6 +1684,11 @@ function buildPropertyFields() {
     function rename(data) {
       data.components.find(part => part.id === previous).id = next;
       for (const part of data.components) {
+        for (const [key,value] of Object.entries(part)) {
+          if (typeof value==="string" && value.includes("@"+previous+".") &&
+              CircuitEngine.inputSpec(part,key))
+            part[key]=value.replaceAll("@"+previous+".",()=>"@"+next+".");
+        }
         for (const {key} of CircuitEngine.mediumFields[part.type] || []) {
           if (part[key] === previous) part[key] = next;
         }

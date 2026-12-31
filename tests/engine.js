@@ -1,6 +1,44 @@
 "use strict";
 
 const tests = [];
+test("live references resolve only design values and block cycles and wrong dimensions",()=>{
+  const d={stopTime:10,parameters:{load:"100[kW]",supply:"7[degC]",ret:"12[degC]"},
+    components:[{type:"waterMedium",id:"mediumW"},{type:"waterPump",id:"pump",m_flow_nominal:"@flow(load,abs(ret-supply),4184)"},
+      {type:"waterProbe",id:"meter",m_flow_nominal:"@pump.m_flow_nominal"},
+      {type:"constant",id:"command",k:2},{type:"waterSink",id:"ref"}],wires:[
+        {from:{id:"command",port:"pin0"},to:{id:"pump",port:"pin2"}},
+        {from:{id:"pump",port:"pin0"},to:{id:"ref",port:"p"}},
+        {from:{id:"meter",port:"pin1"},to:{id:"pump",port:"pin0"}},
+        {from:{id:"pump",port:"pin1"},to:{id:"meter",port:"pin0"}}]};
+  const pump=d.components[1], meter=d.components[2], calc=()=>CircuitEngine.evaluateParameter(d,meter.m_flow_nominal);
+  assert(Math.abs(calc()-100000/20920)<1e-10,"設計流量錯誤");
+  d.parameters.ret="17[degC]";
+  assert(Math.abs(calc()-100000/41840)<1e-10,"上游參數未連動");
+  const literal=structuredClone(d);
+  literal.components[1].m_flow_nominal=literal.components[2].m_flow_nominal=calc();
+  for (const mode of [true,false]) assert(CircuitEngine.generate(d,mode)===CircuitEngine.generate(literal,mode),"關聯與直接輸入模型不一致");
+  const links=CircuitEngine.designChoices(d,"pump","m_flow_nominal").links;
+  assert(links.length===1 && links[0].expression==="@command.k","應推薦固定流量指令並排除反向循環參照");
+  for (const invalid of ["@meter.m_flow_nominal","@pump.id","@unknown.value","@flow(load,0,4184)","@flow(supply,5,4184)",
+      "@flow(load,5,-1)","@heat(1,5,4184)","@pump.constructor","@pump.startTemperature","@flow(load,5,4184);"]) {
+    pump.m_flow_nominal=invalid;
+    fails(()=>CircuitEngine.generate(d));
+  }
+});
+test("branch headers and separate exchanger sides stop automatic flow propagation",()=>{
+  const d={stopTime:10,components:[{type:"waterMedium",id:"w"},
+    {type:"economizer",id:"hx",m1_flow_nominal:1,m2_flow_nominal:2},
+    ...["a","b","c"].map(id=>({type:"waterProbe",id,m_flow_nominal:1}))],wires:[]};
+  const edge=(id,port)=>({from:{id,port:"pin0"},to:{id:"hx",port}});
+  d.wires=[edge("a","pin0"),edge("b","pin2")];
+  const choices=()=>CircuitEngine.designChoices(d,"a","m_flow_nominal").links.map(l=>l.expression);
+  assert(choices().join()==="@hx.m1_flow_nominal","熱交換器兩側不可共用流量");
+  d.wires.push(edge("c","pin0"));
+  assert(choices().length===0,"不可跨分流點指定等流量");
+  d.wires=[];
+  assert(choices().length===0,"拆線後不應再推薦");
+});
+
 test("custom pump topology follows disconnection, reconnection and nominal direction",()=>{
   const model={stopTime:10,components:[{type:"waterMedium",id:"w"},
     ...["alpha","beta"].map(id=>({type:"pressurePump",id,m_flow_nominal:2,dp_nominal:60000}))],wires:[]};
