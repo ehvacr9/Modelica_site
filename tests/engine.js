@@ -302,6 +302,9 @@ test("large event traces preserve both sides without increasing the cell budget"
 
 test("HVAC equipment examples retain the official periods, connections and editable operating points",()=>{
   const cases=[
+    ["VAVCO2.VAVSystemCTControl",0,172800,19,23,"staticSet","125[Pa]","connect(roo.p_rel, conSupFan.u_m)"],
+    ["HydronicConfigurations.InjectionTwoWayVariable",0,86400,30,46,"dpPrimary","12000[Pa]","connect(pum.port_b, T1Sup.port_a)"],
+    ["Movers.StaticReset",0,3600,26,36,"rampTime","3200[s]","connect(pDucSta3.p_rel, gai3.u)"],
     ["HeatExchangers.WetCoilCounterFlowPControl",0,3600,17,16,"phiIn",0.65,"connect(con.y, val.y)"],
     ["Chillers.ElectricEIR",0,14400,13,11,"cycleTime","3600[s]","connect(chi.on, greaterThreshold.y)"],
     ["Movers.PumpsParallel",0,300,11,11,"tStop","120[s]","connect(const1.y, floMac1.y)"],
@@ -317,6 +320,16 @@ test("HVAC equipment examples retain the official periods, connections and edita
     assert(CircuitEngine.generate(data,true)!==code && CircuitEngine.generate(CircuitEngine.createTutorial(key),true)===code,
       key+" 參數變更或重新載入失敗");
   }
+});
+test("CO₂ suite uses the original medium and forward duct laws for custom web models",async()=>{
+  const data=CircuitEngine.createTutorial("VAVCO2.VAVSystemCTControl");
+  delete data.tutorial;
+  const native="Buildings.Examples.VAVCO2.BaseClasses.Suite ";
+  const code=CircuitEngine.generate(data,true);
+  assert(code.includes('extraPropertiesNames={"CO2"}') && code.includes(native+"roo("),"CO₂ 介質或桌面版模型遺失");
+  const web=await CircuitEngine.executableModel(data,true);
+  assert(web.includes("basicFlowFunction_dp(") && web.includes("basicFlowFunction_m_flow(") &&
+    web.endsWith(code.replaceAll(native,"StudioVAVSuite ")),"網頁版風管求解或控制方程式不符");
 });
 test("DX stage data are structural parameters and follow renamed coils",()=>{
   const data=CircuitEngine.createTutorial("DXSystems.SpaceCooling");

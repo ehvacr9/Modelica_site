@@ -2750,7 +2750,7 @@ const resultFields = [
   ["熱傳率","W","QEva_flow QCon_flow"], ["時間","s","tNexOcc warUpTim cooDowTim"],
   ["風機轉速比","1","yFan_actual yFan uFan"], ["盤管控制訊號","1","yCooCoi yHeaCoi uCoo uHea"],
   ["室內熱得密度","W/m²","qGai_flow[1] qGai_flow[2] qGai_flow[3]"],
-  ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine"],
+  ["溫度","K","T T_in1 T_in2"], ["壓力","Pa","p"], ["壓差","Pa","dp dp1 dp2 dpMachine p_rel dPRoo"],
   ["質量流率","kg/s","m_flow m_flow_in m_flow_actual m1_flow m2_flow mWat_flow mWat1_flow mWat2_flow motSpe.y"],
   ["體積流率","m³/s","VMachine_flow"], ["功率","W","P PFan"],
   ["熱傳率","W","Q_flow QFue_flow QWat_flow Q1_flow Q2_flow QLat2_flow QSen2_flow QMax_flow"],
@@ -2817,7 +2817,8 @@ function variableQuantity(name) {
   })[component.type];
   const xmlUnit = meterUnit || resultUnits.get(component.type + "." + parts.slice(1).join("."));
   const unit = xmlUnit?.replace("m3", "m³").replace("m2", "m²");
-  const metadata = (component.type==="g36Plant" && plantReadings.get(field)) ||
+  const metadata = (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
+    (component.type==="g36Plant" && plantReadings.get(field)) ||
     resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
   if (!metadata) return null;
   const quantity = {unit:metadata.unit, quantity:weatherSignalNames[field] || metadata.quantity};

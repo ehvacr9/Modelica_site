@@ -15,6 +15,13 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 // Absolute engineering limits on the common grid, in SI units.
 // Control events are also compared independently at their actual timestamps.
 const checks = {
+  "Movers.StaticReset": Object.fromEntries([1,2,3].flatMap(i=>[
+    ["fan"+i+".P",0.01],["fan"+i+".m_flow",1e-6],["pDucSta"+i+".p_rel",0.001],["fan"+i+".y",1e-6]
+  ])),
+  HydronicConfigurations: {"dp1.p_rel":0.05,"dp2.p_rel":0.05,"T1Sup.T":1e-5,"T1Ret.T":1e-5,"pum.P":0.001,
+    "con.yPum":1e-6,"con.yVal_actual":1e-6,"loa.m_flow":2e-6,"loa1.m_flow":2e-6,"pum.y1":0},
+  VAVCO2: {"fan32.P":0.05,"fan56.P":0.05,"fan32.m_flow":1e-5,"fan56.m_flow":1e-5,"roo.p_rel":0.001,"onSig.y":0,
+    ...Object.fromEntries([45,46,47,48,49,50].map(n=>["roo.roo"+n+".volFraCO2.V",1e-9]))},
   HeatExchangers: {"temSen.T":0.001,"hex.Q2_flow":0.1,"hex.mWat_flow":1e-7,"val.y":1e-5},
   Chillers: {"chi.P":0.01,"chi.COP":1e-5,"chi.QEva_flow":0.01,"chi.TEvaLvg":0.0001,"chi.on":0},
   Movers: {"floMac1.m_flow":1e-7,"floMac2.m_flow":1e-7,"floMac1.P":1e-5,"floMac2.P":1e-5},
@@ -50,12 +57,16 @@ function transitions(data,key,mode) {
   return data.time.flatMap((t,i)=>i && mode(values[i])!==mode(values[i-1]) ? [[t,mode(values[i])]] : []);
 }
 function verify(key) {
-  const model=engine.createTutorial(key), limits=checks[key.split(".")[0]];
+  const model=engine.createTutorial(key), limits=checks[key] || checks[key.split(".")[0]];
   const a=load(path.join(web,key),model), b=load(path.join(desktop,key+"_res"),model);
   const maximum={}, events={};
   let common=0;
   for (const [name,i] of a.index) {
     const j=b.index.get(name);
+    // OMC versions differ in exporting constant density and controller setpoint aliases.
+    if (j===undefined && key==="Movers.StaticReset" && /^damExp[123]\.rho$/.test(name)) continue;
+    if (j===undefined && key.startsWith("VAVCO2.") &&
+        /^(mixBox\.dam(Exh|OA|Rec)\.rho|roo\.roo(4[5-9]|50)\.(vav\.rho|con\.(xSetNor\.y|con\.(addP\.u1|u_s))))$/.test(name)) continue;
     assert.notEqual(j,undefined,key+" 桌面版缺少 "+name);
     let max=0, valid=0;
     for (const [k,x] of a.grid.entries()) {
@@ -69,7 +80,13 @@ function verify(key) {
     if (valid) maximum[name]=max;
     common++;
   }
-  assert.equal(common,b.index.size,key+" 輸出欄位集合不一致");
+  for (const name of b.index.keys()) {
+    if (key.startsWith("HydronicConfigurations.") &&
+        /^(T2SetLim1\.y|dp1SetVal\.y|T2Set(Cst)?\.[uy]|con\.(ctl\.(mulSet\.u2|u_s)|set)|ctlPum1\.(controlError\.u1|u_s))$/.test(name)) continue;
+    assert(a.index.has(name),key+" 網頁版缺少 "+name);
+  }
+  if (key.startsWith("VAVCO2.")) checkEvents("onSig.y",0.0001);
+  if (key.startsWith("HydronicConfigurations.")) checkEvents("pum.y1",0.0001);
   for (const [name,limit] of Object.entries(limits))
     assert(maximum[name]<=limit,key+" "+name+" 最大差異 "+maximum[name]);
   function checkEvents(name,limit,mode=value=>value) {

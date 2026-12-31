@@ -264,5 +264,20 @@ const tutorialIcons = (() => {
     dxSingleSpeed:icons.dryCoil,dxMultiStage:[...icons.dryCoil,ink("M36 63 H55 V54 H80")],
     dxVariableSpeed:[...icons.dryCoil,ink("M36 66 L84 9 M71 9 H84 V22")]
   });
+  const deltaP=[control,ink("M31 48 L43 21 L55 48 Z M64 51 V20 H77 Q92 30 77 38 H64")];
+  const manifold=[control,path("water-line","M24 36 H96 M42 36 V12 M60 36 V60 M78 36 V12")];
+  Object.assign(icons,{
+    curveFan:motor,eulerFan:[...motor,ink("M30 60 Q55 60 85 13")],efficiencyFan:[...motor,ink("M32 57 H88")],
+    ductReference:icons.ahuResistance,airSix:icons.airBoundary,resetDamper:icons.damper,damperRamp:icons.tempRamp,ductPressure:deltaP,waterPressure:deltaP,
+    co2Suite:[...floor,face("fan","M50 26 H70 V46 H50 Z")],
+    mixingBox:[control,ink("M24 22 H96 M24 50 H96 M37 12 L54 32 M65 40 L82 60 M60 22 V50 M52 43 L68 29")],
+    outsidePressure:icons.airBoundary,supplyDpFan:motor,returnDpFan:motor,ductP:icons.pid,onPulse:icons.runPulse,rateLimiter:icons.tempRamp,
+    waterRef:icons.ahuWater,primaryPump:icons.waterPump,liquidProbe:icons.waterProbe,returnDelay3:manifold,returnDelay4:manifold,
+    injection:[...manifold,metal("M33 24 L57 48 V24 L33 48 Z"),path("fan","M63 23 L87 36 L63 49 Z")],
+    branchLoad:icons.dryCoil,hydMode:icons.schedule,hydLoads:icons.fcuLoad,modeEnabled:icons.greater,pumpReset:icons.pid,
+    modePID:icons.pid,valveMax:[control,ink("M35 50 L58 20 L85 43 M35 24 L58 48 L85 15")],
+    temperaturePass:[control,ink("M24 36 H96 M63 21 L78 36 L63 51")]
+  });
+
   return icons;
 })();

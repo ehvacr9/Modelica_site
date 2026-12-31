@@ -1,5 +1,12 @@
 const TutorialView = (() => {
   const labels = {
+    scaM_flow:"設計流量倍率",leakRatio:"風門洩漏比",ductFlow:"風管阻力基準流率",fanFlow:"六室合計額定質量流率",
+    pAtm:"室外大氣壓力",damperRatio:"混合箱風門開度",staticSet:"風管靜壓設定值",fanStart:"風機啟用時間",fanPeriod:"風機排程週期",
+    mTer:"各末端額定冰水流率",TAir:"末端進風乾球溫度",TSup:"一次側冰水供水溫度",TEnt:"二次側供水溫度設定值",TRet:"末端設計回水溫度",
+    dpPrimary:"一次側壓差設定值",dpPipe:"管路額定壓降",dpTerminal:"末端額定壓降",dpValve:"末端控制閥額定壓降",dpSecondary:"二次側遠端壓差設定值",
+    dpPump1:"一次泵浦額定壓差",dpPump2:"二次泵浦額定壓差",mSecondary:"二次側額定流率",mPrimary:"一次側注入額定流率",
+    mPump:"一次泵浦額定流率",bypass1:"一次側旁通流率",bypass2:"二次側旁通流率",mBranch:"遠端支路設計流率",
+    VDesign:"額定體積流率",dpDesign:"風路額定壓差",dpSection:"各段風路額定壓降",pressureGain:"風管靜壓回授增益",rampTime:"風門全開所需時間",
     T_a1_nominal:"冰水入口設計溫度",T_b1_nominal:"冰水出口設計溫度",T_a2_nominal:"進風設計溫度",T_b2_nominal:"出風設計溫度",
     m1_flow_nominal:"額定冰水質量流率",m2_flow_nominal:"額定空氣質量流率",phiIn:"進風相對濕度（0 至 1）",
     mCon_flow_nominal:"冷凝器水側質量流率",mEva_flow_nominal:"蒸發器水側質量流率",dpWater:"各段額定壓降",cycleTime:"主機啟停週期",
@@ -27,6 +34,10 @@ const TutorialView = (() => {
     QHea_flow_nominal:"額定供暖功率（W）", mWat_flow_nominal:"額定水質量流率（kg/s）", dpAir_nominal:"額定空氣壓差（Pa）"
   };
   const fluidPaths = {
+    "VAVCO2.VAVSystemCTControl":"Buildings.Examples.VAVCO2.VAVSystemCTControl",
+    "HydronicConfigurations.InjectionTwoWayVariable":"Buildings.Fluid.HydronicConfigurations.ActiveNetworks.Examples.InjectionTwoWayVariable",
+    "Movers.StaticReset":"Buildings.Fluid.Movers.Examples.StaticReset",
+
     "HeatExchangers.WetCoilCounterFlowPControl": "Buildings.Fluid.HeatExchangers.Examples.WetCoilCounterFlowPControl",
     "Chillers.ElectricEIR": "Buildings.Fluid.Chillers.Examples.ElectricEIR",
     "Movers.PumpsParallel": "Buildings.Fluid.Movers.Examples.PumpsParallel",
@@ -128,7 +139,8 @@ const TutorialView = (() => {
       Boiler:"鍋爐供暖", CDL:"控制描述語言",
       HeatExchangers:"熱交換器與盤管", DXSystems:"直膨式空調",
       FanCoils:"風機盤管", "SingleZone.VAV":"單區變風量空調",
-      VAVReheat:"多區變風量再熱系統", Movers:"泵浦與水路系統",
+      VAVReheat:"多區變風量再熱系統", VAVCO2:"需求控制通風",
+      Movers:"風機與泵浦", HydronicConfigurations:"水路系統",
       Chillers:"冰水主機", CoolingTowers:"冷卻水塔", ChillerPlant:"冰水機房"
     })) {
       const details = family === "SpaceCooling" ? $("sample").closest("details") : document.createElement("details");
@@ -151,6 +163,9 @@ const TutorialView = (() => {
     };
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "VAVCO2.VAVSystemCTControl":"以 MIT 多房間變風量系統示範 CO₂ 需求控制通風。各室依 CO₂ 濃度調節送風，送風機與回風機依壓差信號調速。範例把混合箱風門指令固定為 50%，每天 6 時至 18 時啟用風機。",
+      "HydronicConfigurations.InjectionTwoWayVariable":"一次側透過二通閥向二次側注入冰水，以二次側供水溫度調節注入量。兩個末端採用不同負載排程，二次泵浦依遠端壓差調速。可觀察部分負載時的閥門開度、旁通流量及供回水溫差。",
+      "Movers.StaticReset":"三個相同風路逐漸開啟末端風門，控制器依風管靜壓調整風機轉速。比較實測功率曲線、歐拉數法與固定效率法計算的風機功率，檢視估算節能量時採用不同效率模型的影響。",
       "HeatExchangers.WetCoilCounterFlowPControl":"含凝結除濕的逆流濕式冷卻盤管。控制器依送風溫度與設定值的偏差調整水側二通閥，可觀察冰水入口升溫與設定值變化對送風溫度的影響。",
       "Chillers.ElectricEIR":"以水冷式冰水主機測試冷凝器進水與蒸發器出水溫度對效率的影響。利用性能曲線計算部分負載下的耗電，依序改變冰水回水溫度、冷卻水進水溫度與冰水出水設定值。",
       "Movers.PumpsParallel":"兩台並聯泵浦起初均以全速運轉。第 150 秒下達第一台泵浦的停機指令，觀察降速時支路流向反轉，以及另一台泵浦的流量變化。",

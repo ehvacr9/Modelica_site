@@ -317,6 +317,87 @@ const StudioParts = (() => {
         return dx+"Data.Generic.DXCoil @name(nSta="+speeds.length+",sta={"+stages.join(",")+"})";
       }});
   }
+  // VAV and static pressure experiments.
+  const fanTypes=fluid+"Movers.BaseClasses.Types.";
+  const fanMethod=method=>"etaHydMet="+fanTypes+"HydraulicEfficiencyMethod."+method+
+    ", etaMotMet="+fanTypes+"MotorEfficiencyMethod.NotProvided";
+  const speedFan=fluid+"Movers.SpeedControlled_y";
+  const fanPins="a:port_a a:port_b i:y";
+  add("curveFan","變速風機（實測功率曲線）",equipment,speedFan,fanPins,{},
+    {...air,fixed:[dynamics,"redeclare "+fluid+"Movers.Examples.Data.EnglanderNorford1992 per("+fanMethod("Power_VolumeFlowRate")+")"]});
+  for (const euler of [true,false]) {
+    add(euler?"eulerFan":"efficiencyFan",euler?"變速風機（歐拉數法）":"變速風機（固定效率）",equipment,speedFan,fanPins,
+      euler?{peakFlow:23.022856,peakDp:1211.1604,peakEta:0.74030644}:{peakEta:0.7},
+      {...air,fixed:[dynamics],custom:()=>[],
+       reference:(id,settings)=>{
+         const values=[...settings.values()];
+         const method=euler?"peak(V_flow="+values[0]+",dp="+values[1]+",eta="+values[2]+")":"efficiency(eta={"+values[0]+"})";
+         const per=id("curveFan")+".per.";
+         return "per("+method+",powerOrEfficiencyIsHydraulic="+per+"powerOrEfficiencyIsHydraulic,pressure="+per+"pressure,"+
+           fanMethod(euler?"EulerNumber":"Efficiency_VolumeFlowRate")+")";
+       }});
+  }
+  // A calibration point on a pressure curve need not equal the fan design flow.
+  add("ductReference","風管阻力（基準流量）",equipment,pipe,"a:port_a a:port_b",
+    {referenceFlow:1,dp_nominal:100,from_dp:true},
+    {...air,custom:([m,p,f])=>["m_flow_nominal="+m,"dp_nominal="+p,"from_dp="+f]});
+  add("airSix","空氣壓力邊界（六接口）","流體邊界",bound,Array.from({length:6},(_,i)=>"a:ports["+(i+1)+"]").join(" "),
+    {p:101325,T:293.15},{...air,fixed:["nPorts=6"]});
+  add("resetDamper","變風量箱風門",equipment,fluid+"Actuators.Dampers.Exponential",fanPins,
+    {m_flow_nominal:1,dpDamper_nominal:200,y_start:0},air);
+  add("damperRamp","風門開度斜坡訊號",logic,src+"Ramp","o:y",{height:1,duration:3600,offset:0});
+  for (const gas of [true,false]) add(gas?"ductPressure":"waterPressure",gas?"風管壓差感測器":"水管壓差感測器",
+    "感測器",fluid+"Sensors.RelativePressure",gas?"a:port_a a:port_b o:p_rel":"w:port_a w:port_b o:p_rel",{},gas?air:water);
+  add("co2Suite","多室 CO₂ 變風量控制區",thermal,"Buildings.Examples.VAVCO2.BaseClasses.Suite",
+    "a:port_aSup a:port_bExh i:p o:p_rel",{scaM_flow:1,l:0.0006708204},air);
+  add("mixingBox","外氣回風混合箱",equipment,fluid+"Actuators.Dampers.MixingBox",
+    "a:port_Out a:port_Sup a:port_Ret a:port_Exh i:y",
+    {mOut_flow_nominal:1,mRec_flow_nominal:1,mExh_flow_nominal:1,dpDamExh_nominal:0.27,dpDamOut_nominal:0.27,
+      dpDamRec_nominal:0.27,dpFixExh_nominal:0.467,dpFixOut_nominal:0.467,dpFixRec_nominal:0.665,l:0.0006708204},
+    {...air,fixed:["allowFlowReversal=true","from_dp=false","use_strokeTime=false"]});
+  add("outsidePressure","雙接口外氣壓力輸入","流體邊界",bound,"a:ports[1] a:ports[2] i:p_in",{T:293.15},
+    {...air,fixed:["nPorts=2","use_p_in=true"]});
+  for (const supply of [true,false]) add(supply?"supplyDpFan":"returnDpFan",supply?"壓差控制送風機":"壓差控制回風機",equipment,
+    fluid+"Movers.FlowControlled_dp","a:port_a a:port_b i:dp_in",{m_flow_nominal:10.5252},
+    {...air,fixed:[dynamics,"use_riseTime=false","init=Modelica.Blocks.Types.Init.InitialState",
+      "per(pressure(final V_flow="+(supply?"{0,11.08,14.9}, dp={1508,743,100}":"{2.676,11.05}, dp={600,100}")+"))"]});
+  add("ductP","風壓比例控制器",logic,"Buildings.Controls.Continuous.LimPID","i:u_s o:y i:u_m",
+    {k:0.1,yMin:0,yMax:1},{fixed:["controllerType=Modelica.Blocks.Types.SimpleController.P","Ti=60","Td=60"]});
+  add("onPulse","週期啟停排程",logic,src+"BooleanPulse","O:y",{period:86400,startTime:21600,width:50});
+  add("rateLimiter","上升速率限制器",logic,cdl+"Reals.LimitSlewRate","i:u o:y",{raisingSlewRate:1/120});
+
+  const hyd=fluid+"HydronicConfigurations.";
+  const active=hyd+"ActiveNetworks.";
+  const cooling=hyd+"Types.Control.Cooling";
+  add("waterRef","雙接口水壓基準","流體邊界",bound,"w:ports[1] w:ports[2]",{p:200000,T:276.15},
+    {...water,fixed:["nPorts=2"]});
+  add("primaryPump","一次側變流量泵浦",equipment,hyd+"Components.Pump","w:port_a w:port_b i:y I:y1",
+    {m_flow_nominal:1,dp_nominal:15000},{...water,fixed:[dynamics,"addPowerToMedium=false","use_riseTime=true"]});
+  add("liquidProbe","水溫感測器（含初始水溫）","感測器",fluid+"Sensors.TemperatureTwoPort","w:port_a w:port_b o:T",
+    {m_flow_nominal:1,T_start:276.15,tau:1},water);
+  for (const n of [3,4]) add("returnDelay"+n,"回水混合延遲（"+n+" 接口）",equipment,fluid+"Delays.DelayFirstOrder",
+    Array.from({length:n},(_,i)=>"w:ports["+(i+1)+"]").join(" "),{m_flow_nominal:1},{...water,fixed:[dynamics,"nPorts="+n]});
+  add("injection","二通閥變流量注入迴路",equipment,active+"InjectionTwoWay",
+    ports+" j:mode i:set i:yPum",{m1_flow_nominal:1,m2_flow_nominal:1,dp1_nominal:10000,dp2_nominal:65000,dpBal1_nominal:0},
+    {...water,fixed:[dynamics,"use_lumFloRes=true","typCtl="+cooling,"pum(addPowerToMedium=false)",
+      "typPum="+hyd+"Types.Pump.VariableInput","typVar="+hyd+"Types.ControlVariable.SupplyTemperature"]});
+  // Redeclaring both loads in InjectionTwoWayVariable restores the terminal
+  // default mAir_flow_nominal = abs(Q_flow_nominal)/10/1015.
+  add("branchLoad","二通閥冷卻末端",equipment,active+"Examples.BaseClasses.LoadTwoWayValveControl",
+    "w:port_a w:port_b i:u j:mode o:yVal_actual",
+    {mLiq_flow_nominal:2.46,TAirEnt_nominal:298.75,phiAirEnt_nominal:0.5,
+      TLiqEnt_nominal:277.55,TLiqLvg_nominal:286.65,dpTer_nominal:30000,dpValve_nominal:30000,dpBal1_nominal:0},
+    {...water,packages:["MediumLiq"],fixed:[dynamics,"typ="+cooling]});
+  add("hydMode","水路運轉時段",logic,cdl+"Integers.Sources.TimeTable","J:y[1]",{startHour:6,endHour:22},
+    {custom:([a,b])=>["table=[0,0;"+a+",0;"+a+",1;"+b+",1;"+b+",0;24,0]","timeScale=3600","period=86400"]});
+  add("hydLoads","雙區負載排程",logic,cdl+"Reals.Sources.TimeTable","o:y[1] o:y[2]",{load1:1,load2:1},
+    {custom:([a,b])=>["table=[0,0,0;6,0,0;6.1,"+a+","+b+";8,"+a+","+b+";9,"+a+",0;14,0.5*("+a+"),0;14.5,0,0;16,0,0;17,0,"+b+";21,0,"+b+";22,0,0;24,0,0]","timeScale=3600"]});
+  add("modeEnabled","水路啟用判斷",logic,cdl+"Integers.GreaterThreshold","j:u O:y",{},{fixed:["t="+hyd+"Controls.OperatingModes.disabled"]});
+  add("pumpReset","一次側泵浦壓差控制器",logic,cdl+"Reals.PIDWithReset","i:u_s o:y i:u_m I:trigger",{k:0.1,Ti:60,r:10000,y_reset:0});
+  add("modePID","含運轉模式的水路控制器",logic,hyd+"Controls.PIDWithOperatingMode","i:u_s o:y i:u_m j:mode",
+    {k:0.1,Ti:60,r:10000,y_reset:0,reverseActing:true});
+  add("valveMax","最大閥門開度",logic,cdl+"Reals.Max","i:u1 o:y i:u2");
+  add("temperaturePass","水溫設定值傳遞",logic,"Modelica.Blocks.Routing.RealPassThrough","i:u o:y");
   function equipmentCircuit(spec) {
     const components=[];
     const put=(id,type,x,y,values={},rotation=270)=>components.push({id,type,x:x*192,y:y*156,rotation,...values});
@@ -324,9 +405,170 @@ const StudioParts = (() => {
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
     const family=spec.key.split(".")[0];
-    if (family!=="DXSystems") put("MediumW","waterMedium",0,0,{},0);
-    if (family==="DXSystems" || family==="HeatExchangers") put("MediumA","medium",1,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
-    if (family==="HeatExchangers") {
+    if (!["DXSystems","VAVCO2"].includes(family) && spec.key!=="Movers.StaticReset") put("MediumW","waterMedium",0,0,{},0);
+    if (["DXSystems","HeatExchangers","VAVCO2"].includes(family) || spec.key==="Movers.StaticReset") put("MediumA","medium",family==="VAVCO2"?7:1,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+    if (family==="VAVCO2") {
+      source("PAtm",0,2,"pAtm");source("yDam",1,4,"damperRatio");
+      put("bouIn","outsidePressure",168/192,444/156);
+      put("mixBox","mixingBox",2,504/156,{l:"leakRatio",mOut_flow_nominal:"ductFlow",mRec_flow_nominal:"ductFlow",mExh_flow_nominal:"ductFlow"});
+      put("roo","co2Suite",7,3,{scaM_flow:"scaM_flow",l:"leakRatio"});
+      for(const [id,x,y,dp,from_dp] of [["res31",3,2,0.546,true],["res33",5,2,0.164,false],["res57",3,4,0.118,true]])
+        put(id,"ductReference",x,y,{referenceFlow:"ductFlow",dp_nominal:dp,from_dp},y===4?90:270);
+      put("fan32","supplyDpFan",4,2,flow("fanFlow"));
+      put("fan56","returnDpFan",5,4,flow("fanFlow"),180);
+      put("onSig","onPulse",0,0,{period:"fanPeriod",startTime:"fanStart"},90);
+      put("booToRea","cdlBooleanToReal",1,0,{realTrue:"staticSet"});
+      put("conSupFan","ductP",2,0);put("switch1","realSelect",3,0);
+      source("off",2,1,0);put("ramLim","rateLimiter",4,0);
+      put("dp32","gain",4,1,{k:150},0);put("dp56","gain",6,1,{k:60},0);
+      links=[
+        "PAtm.y bouIn.p_in",
+        "roo.p_rel conSupFan.u_m",
+        "yDam.y mixBox.y",
+        "roo.p PAtm.y",
+        "mixBox.port_Sup res31.port_a",
+        "res31.port_b fan32.port_a",
+        "res57.port_b mixBox.port_Ret",
+        "res33.port_b roo.port_aSup",
+        "bouIn.ports[1] mixBox.port_Out",
+        "bouIn.ports[2] mixBox.port_Exh",
+        "fan56.port_b res57.port_a",
+        "fan32.port_b res33.port_a",
+        "fan56.port_a roo.port_bExh",
+        "dp32.y fan32.dp_in",
+        "dp56.y fan56.dp_in",
+        "switch1.u1 conSupFan.y",
+        "off.y switch1.u3",
+        "conSupFan.u_s booToRea.y",
+        "onSig.y booToRea.u",
+        "onSig.y switch1.u2",
+        "switch1.y ramLim.u",
+        "dp32.u ramLim.y",
+        "dp56.u ramLim.y"
+      ];
+    } else if (spec.key==="Movers.StaticReset") {
+      put("sou","airSix",0,4);put("sin","ahuAir3",7,4);
+      source("y",0,0,1);put("yDam","damperRamp",6,0,{duration:"rampTime"},180);
+      for(const i of [1,2,3]) {
+        const y=3*i-2;
+        put("fan"+i,["curveFan","eulerFan","efficiencyFan"][i-1],2,y+1);
+        put("conPID"+i,"coolPID",2,y,{k:0.5,Ti:15,reverseActing:true},0);
+        put("gai"+i,"gain",3,y,{k:"pressureGain"},90);
+        put("pDucSta"+i,"ductPressure",4,y);
+        for (const j of [1,2]) put("dp"+i+j,"airLoss",j*2+1,y+1,{...flow("mDesign"),dp_nominal:"dpSection",from_dp:false});
+        put("damExp"+i,"resetDamper",6,y+1,{...flow("mDesign"),dpDamper_nominal:"dpSection"});
+      }
+      links=[
+        "y.y conPID3.u_s",
+        "pDucSta3.p_rel gai3.u",
+        "gai3.y conPID3.u_m",
+        "conPID3.y fan3.y",
+        "fan3.port_b dp31.port_a",
+        "dp31.port_b dp32.port_a",
+        "fan2.port_b dp21.port_a",
+        "dp21.port_b dp22.port_a",
+        "pDucSta2.p_rel gai2.u",
+        "gai2.y conPID2.u_m",
+        "pDucSta2.port_a dp22.port_a",
+        "y.y conPID2.u_s",
+        "conPID2.y fan2.y",
+        "fan1.port_b dp11.port_a",
+        "dp11.port_b dp12.port_a",
+        "pDucSta1.p_rel gai1.u",
+        "gai1.y conPID1.u_m",
+        "y.y conPID1.u_s",
+        "pDucSta1.port_a dp12.port_a",
+        "conPID1.y fan1.y",
+        "pDucSta3.port_a dp32.port_a",
+        "fan3.port_a sou.ports[1]",
+        "fan2.port_a sou.ports[2]",
+        "fan1.port_a sou.ports[3]",
+        "pDucSta3.port_b sou.ports[4]",
+        "pDucSta2.port_b sou.ports[5]",
+        "pDucSta1.port_b sou.ports[6]",
+        "dp12.port_b damExp1.port_a",
+        "damExp1.port_b sin.ports[1]",
+        "yDam.y damExp1.y",
+        "dp22.port_b damExp2.port_a",
+        "damExp2.port_b sin.ports[2]",
+        "dp32.port_b damExp3.port_a",
+        "damExp3.port_b sin.ports[3]",
+        "yDam.y damExp2.y",
+        "yDam.y damExp3.y"
+      ];
+    } else if (family==="HydronicConfigurations") {
+      const set=(id,x,y,k)=>put(id,"fcuSetpoint",x,y,{k},90);
+      put("ref","waterRef",0,4,{p:200000,T:"TSup"});
+      put("pum","primaryPump",1,3,{...flow("mPump"),dp_nominal:"dpPump1"});
+      for(const [id,y] of [["T1Sup",3],["T1Ret",5]]) put(id,"liquidProbe",2,y,{...flow("mPump"),T_start:"TSup"},y===3?270:90);
+      put("dT1","subtract",2,4);
+      put("res1","waterLoss",3,3,{...flow("mPump"),dp_nominal:"dpPipe"});
+      put("res2","waterLoss",9,3,{...flow("mBranch"),dp_nominal:"dpPipe"});
+      put("del1","returnDelay3",4,5,flow("mPump"),90);put("del2","returnDelay4",8,5,flow("mSecondary"),90);
+      put("mode","hydMode",5,0,{},90); put("isEna","modeEnabled",1,1,{},90);
+      put("con","injection",6,4,{m1_flow_nominal:"mPrimary",m2_flow_nominal:"mSecondary",dp1_nominal:"dpPrimary",dp2_nominal:"dpPump2"});
+      for (const i of [1,2]) {
+        put("dp"+i,"waterPressure",i===1?4:11,4);
+        put("resEnd"+i,"waterLoss",i===1?5:12,4,{...flow("bypass"+i),dp_nominal:i===1?"dpPrimary":"dpSecondary"},0);
+        put("ctlPum"+i,i===1?"pumpReset":"modePID",i===1?2:10,1,{},i===1?90:270);
+        set("dp"+i+"SetVal",i===1?3:9,1,i===1?"dpPrimary":"dpSecondary");
+        put(i===1?"loa":"loa1","branchLoad",i===1?8:10,4,{mLiq_flow_nominal:"mTer",
+          TAirEnt_nominal:"TAir",phiAirEnt_nominal:"phiIn",TLiqEnt_nominal:"TEnt",TLiqLvg_nominal:"TRet",
+          dpTer_nominal:"dpTerminal",dpValve_nominal:"dpValve",dpBal1_nominal:i===1?"dpPipe":0},0);
+      }
+      put("fraLoa","hydLoads",9,2);
+      set("T2SetLim1",4,2,"TEnt");put("T2SetCst","temperaturePass",5,2);put("T2Set","temperaturePass",6,2);
+      put("yValMax","valveMax",9,6);set("yValSet",8,7,0.9);
+      put("resT2","modePID",10,7,{k:1,r:1,reverseActing:false,y_reset:1});
+      links=[
+        "pum.port_b T1Sup.port_a",
+        "T1Sup.port_b res1.port_a",
+        "T1Ret.T dT1.u1",
+        "T1Sup.T dT1.u2",
+        "ref.ports[1] pum.port_a",
+        "ref.ports[2] T1Ret.port_b",
+        "T1Ret.port_a del1.ports[1]",
+        "con.port_b1 dp1.port_b",
+        "con.port_a1 dp1.port_a",
+        "dp1SetVal.y ctlPum1.u_s",
+        "dp1.p_rel ctlPum1.u_m",
+        "mode.y[1] con.mode",
+        "del2.ports[1] con.port_a2",
+        "res1.port_b dp1.port_a",
+        "res1.port_b resEnd1.port_a",
+        "dp1.port_b del1.ports[2]",
+        "resEnd1.port_b del1.ports[3]",
+        "ctlPum1.y pum.y",
+        "isEna.y pum.y1",
+        "mode.y[1] isEna.u",
+        "isEna.y ctlPum1.trigger",
+        "fraLoa.y[1] loa.u",
+        "fraLoa.y[2] loa1.u",
+        "con.port_b2 loa.port_a",
+        "del2.ports[2] loa1.port_b",
+        "loa.port_b del2.ports[3]",
+        "con.port_b2 res2.port_a",
+        "res2.port_b loa1.port_a",
+        "loa.yVal_actual yValMax.u2",
+        "loa1.yVal_actual yValMax.u1",
+        "yValMax.y resT2.u_m",
+        "mode.y[1] resT2.mode",
+        "yValSet.y resT2.u_s",
+        "T2SetLim1.y T2SetCst.u",
+        "T2SetCst.y T2Set.u",
+        "T2Set.y con.set",
+        "mode.y[1] loa.mode",
+        "mode.y[1] loa1.mode",
+        "dp2.port_a loa1.port_a",
+        "dp2.port_b loa1.port_b",
+        "resEnd2.port_b del2.ports[4]",
+        "dp2SetVal.y ctlPum2.u_s",
+        "mode.y[1] ctlPum2.mode",
+        "dp2.p_rel ctlPum2.u_m",
+        "ctlPum2.y con.yPum",
+        "res2.port_b resEnd2.port_a"
+      ];
+    } else if (family==="HeatExchangers") {
       const m="m1_flow_nominal",n="m2_flow_nominal";
       put("TWat","tempRamp",0,1,{offset:"T_a1_nominal"},90);
       put("sou_1","inletWater",1,1,{},90);
@@ -718,6 +960,14 @@ const StudioParts = (() => {
       "intConMod=Buildings.HeatTransfer.Types.InteriorConvection.Temperature",dynamics];
   }
   const labels = {
+    referenceFlow:"風管基準質量流率（kg/s）",peakFlow:"最高效率點風量（m³/s）",peakDp:"最高效率點壓差（Pa）",peakEta:"風機效率",
+    scaM_flow:"風量倍率",l:"風門洩漏比",mOut_flow_nominal:"額定外氣流率（kg/s）",mRec_flow_nominal:"額定再循環流率（kg/s）",
+    mExh_flow_nominal:"額定排氣流率（kg/s）",dpDamExh_nominal:"排氣風門壓降（Pa）",dpDamOut_nominal:"外氣風門壓降（Pa）",
+    dpDamRec_nominal:"回風風門壓降（Pa）",dpFixExh_nominal:"排氣固定壓降（Pa）",dpFixOut_nominal:"外氣固定壓降（Pa）",
+    dpFixRec_nominal:"回風固定壓降（Pa）",yMax:"輸出上限",raisingSlewRate:"最大上升速率（1/s）",tau:"時間常數（s）",
+    dpBal1_nominal:"平衡閥額定壓降（Pa）",mLiq_flow_nominal:"額定冰水流率（kg/s）",TAirEnt_nominal:"額定進風溫度（K）",
+    phiAirEnt_nominal:"額定進風相對濕度",TLiqEnt_nominal:"設計進水溫度（K）",TLiqLvg_nominal:"設計出水溫度（K）",
+    dpTer_nominal:"末端額定壓降（Pa）",startHour:"啟用時刻（h）",endHour:"停用時刻（h）",r:"控制誤差尺度",y_reset:"重設輸出值",
     Q_flow:"熱負載（W）",mA_flow_nominal:"額定空氣質量流率（kg/s）",
     T_a1_nominal:"設計冰水入口溫度（K）",T_b1_nominal:"設計冰水出口溫度（K）",
     T_a2_nominal:"設計空氣入口溫度（K）",T_b2_nominal:"設計空氣出口溫度（K）",

@@ -65,7 +65,7 @@ const CircuitEngine = (() => {
   function fluidSide(part,port) {
     const fields=mediumFields[part?.type];
     if (!fields || !["air","water"].includes(connectorDomain(part.type,port))) return;
-    if (types[part.type].packages) {
+    if (types[part.type].packages && fields.length>1) {
       return fields[connectorDomain(part.type,port)==="air" ? 0 : 1];
     }
     if (types[part.type].fcu) return fields[Number(port.slice(3))>=9 ? 2 : Number(port.slice(3))>=6 ? 1 : 0];
@@ -707,6 +707,8 @@ const CircuitEngine = (() => {
   const closedLoop = "ChillerPlant.Guideline36.ClosedLoop";
   const controllerUrl = typeof document !== "undefined" && document.currentScript ?
     new URL("./guideline36.mo?v=2", document.currentScript.src) : "./guideline36.mo";
+  const vavSuiteUrl = typeof document !== "undefined" && document.currentScript ?
+    new URL("./vavco2.mo?v=1",document.currentScript.src) : "./vavco2.mo";
   const fourPipeUrl = typeof document !== "undefined" && document.currentScript ?
     new URL("./fourpipe.mo?v=1", document.currentScript.src) : "./fourpipe.mo";
   const plantClass = "Buildings.Examples.ChillerPlant.Guideline36.BaseClasses.Guideline36";
@@ -721,6 +723,12 @@ const CircuitEngine = (() => {
     const pending=missingDesignInputs(data);
     if (pending.length) throw new Error("請先填寫必填參數："+pending.join("、"));
     let code = generate(data, simulation);
+    if (simulation && data.components.some(p=>p.type==="co2Suite")) {
+      const response = await fetch(vavSuiteUrl, {signal});
+      const adapter = response.ok && (await response.text()).trim();
+      if (!adapter || !adapter.endsWith("end StudioVAVSuite;")) throw Error("無法載入 CO₂ 風管模型");
+      code = adapter+"\n"+code.replaceAll("Buildings.Examples.VAVCO2.BaseClasses.Suite ","StudioVAVSuite ");
+    }
     // Desktop OMC already evaluates the forward pressure law. Keep exports native.
     if (simulation && data.components.some(p=>types[p.type]?.fcu)) {
       const response = await fetch(fourPipeUrl, {signal});
@@ -787,6 +795,22 @@ const CircuitEngine = (() => {
     mA_flow_nominal:"1.3*QRooC_flow_nominal/1006[J/kg/K]/(TASup_nominal-TRooSet)",dTFan:"2[K]",
     QCoiC_flow_nominal:"QRooC_flow_nominal+mA_flow_nominal*(TASup_nominal-THeaRecLvg-dTFan)*1006[J/kg/K]",COPDesign:3,SHRDesign:0.7
   },15811200,604800,1e-8);
+  equipmentExample("VAVCO2.VAVSystemCTControl","多室 CO₂ 需求控制通風",{
+    scaM_flow:1,leakRatio:0.0006708204,ductFlow:"scaM_flow*1[kg/s]",
+    fanFlow:"scaM_flow*(5.196+2.8428+1.0044+0.9612+0.3624+0.1584)*1[kg/s]",
+    pAtm:"101325[Pa]",damperRatio:0.5,staticSet:"120[Pa]",fanStart:"21600[s]",fanPeriod:"86400[s]"
+  },0,172800,1e-8);
+  equipmentExample("HydronicConfigurations.InjectionTwoWayVariable","二通閥變流量注入水路",{
+    mTer:"2.46[kg/s]",TAir:"298.75[K]",phiIn:0.5,TSup:"276.15[K]",TEnt:"277.55[K]",TRet:"286.65[K]",
+    dpPrimary:"10000[Pa]",dpPipe:"5000[Pa]",dpTerminal:"30000[Pa]",dpValve:"dpTerminal",dpSecondary:"dpTerminal+dpValve",
+    dpPump1:"dpPipe+dpPrimary",dpPump2:"dpPipe+dpSecondary",mSecondary:"2*mTer/0.9",
+    mPrimary:"mSecondary*(TEnt-TRet)/(TSup-TRet)",mPump:"mPrimary/0.9",bypass1:"0.1*mPump",bypass2:"0.1*mSecondary",
+    mBranch:"mSecondary-mTer"
+  },0,86400,1e-8);
+  equipmentExample("Movers.StaticReset","風管靜壓重設與風機功率比較",{
+    VDesign:"21.8[m^3/s]",mDesign:"VDesign/1.2[m^3/kg]",dpDesign:"1244.2[Pa]",
+    dpSection:"dpDesign/3",pressureGain:"2/dpDesign",rampTime:"3600[s]"
+  },0,3600,1e-8);
   const isAhu = key=>/^(SingleZone|VAVReheat)\./.test(key);
   const plantTypes = new Map(Object.entries({fan:"plantFan",pumCW:"condenserPump",wse:"economizer",
     expTowTApp:"towerApproach",PHVAC:"hvacPower",PIT:"itPower"}));
@@ -1315,7 +1339,7 @@ const CircuitEngine = (() => {
 
   // Boundary ports terminate paths independently even when they share a medium.
   function traceCircuits(circuits,state,values,rates,towerData,add) {
-    const references = new Set(["waterSink","outside","airBoundary","airSink","expansionVessel","fcuWater1","fcuWater3","fcuZone"]);
+    const references = new Set(["airSix","waterRef","outsidePressure","waterSink","outside","airBoundary","airSink","expansionVessel","fcuWater1","fcuWater3","fcuZone"]);
     const sources = new Set(["waterSource","outdoorFlow","returnFlow"]);
     const movers = new Set(["pressureFan","plantFan","pressurePump","condenserPump"]);
     const fmt = n => +n.toPrecision(5);
@@ -1465,7 +1489,8 @@ const CircuitEngine = (() => {
       for (const field of ["m_flow_nominal","m1_flow_nominal","m2_flow_nominal","mChi_flow_nominal","mCon_flow_nominal"]) {
         if (v[field]<=0) warn("額定流量應為正值",field+" 為 "+v[field]+" kg/s。請以正值設定設計流量，逆流請另核對端口方向。");
       }
-      if (v.m_flow_nominal>0) {
+      // Delay volumes use total flow for sizing, not the flow at every branch.
+      if (v.m_flow_nominal>0 && !["returnDelay3","returnDelay4"].includes(t)) {
         for (const port of ports(p)) if (["air","water"].includes(connectorDomain(t,port))) rate(port,v.m_flow_nominal);
       }
       if ("m1_flow_nominal" in v) {
@@ -1749,7 +1774,8 @@ const CircuitEngine = (() => {
           !inRange(medium.xWater, 0, 1))
         throw new Error(`${medium.id || "MediumA"} 的空氣性質設定無效。`);
       const dryAir = typeof medium.xWater === "number" ? 1 - medium.xWater : `1-(${medium.xWater})`;
-      lines.push(`  replaceable package ${medium.id} = Buildings.Media.Air(p_default=${medium.pDefault}, T_default=${medium.tDefault}, X_default={${medium.xWater}, ${dryAir}}) "Medium for air";`);
+      const co2 = data.components.some(p=>p.type==="co2Suite" && bindings.get(p.id)?.mediumId===medium.id);
+      lines.push(`  replaceable package ${medium.id} = Buildings.Media.Air(${co2?'extraPropertiesNames={"CO2"}, ':""}p_default=${medium.pDefault}, T_default=${medium.tDefault}, X_default={${medium.xWater}, ${dryAir}}) "Medium for air";`);
     }
     for (const medium of waterMedia) {
       const mediumClass = medium.mediumClass ?? waterMediumClasses[0];
@@ -1863,7 +1889,7 @@ const CircuitEngine = (() => {
             return type;
           }
           return matches[0].id;
-        }));
+        },settings));
         if (definition.record) {
           let id=part.id+"_data";
           while (data.components.some(p=>p.id===id) || Object.hasOwn(data.parameters || {},id)) id+="_";
@@ -2119,7 +2145,7 @@ const CircuitEngine = (() => {
   }
 
   async function runSimulation(data, status, allowDownloads, signal) {
-    if (isAhu(data.tutorial) || data.components.some(p=>types[p.type]?.className?.includes(".DXSystems.") || types[p.type]?.packages || p.type==="fcuZone" || types[p.type]?.fcu || p.type.startsWith("fcuControl"))) {
+    if (isAhu(data.tutorial) || data.components.some(p=>["co2Suite","curveFan","injection","branchLoad","primaryPump","modePID"].includes(p.type) || types[p.type]?.className?.includes(".DXSystems.") || types[p.type]?.packages || p.type==="fcuZone" || types[p.type]?.fcu || p.type.startsWith("fcuControl"))) {
       if (preparedSession?.projected) releaseSession();
       return runAttempt(data,status,allowDownloads,signal,false);
     }
