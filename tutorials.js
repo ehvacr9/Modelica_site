@@ -126,16 +126,6 @@ const TutorialView = (() => {
       if (!groups.has(group)) {
         const details = document.createElement("details"), summary = document.createElement("summary");
         summary.textContent = group; details.append(summary);
-        if (group==="ChillerPlant") {
-          const info = document.createElement("p"), link = document.createElement("a");
-          info.className = "example-package-info";
-          link.href = "https://build.openmodelica.org/Documentation/Buildings.Examples.ChillerPlant.html";
-          link.target = "_blank";
-          link.rel = "noopener";
-          link.textContent = "官方套件說明 ↗";
-          info.append("冰水機房範例。前三個示範資料中心冷卻與供電，ClosedLoop 測試 ASHRAE Guideline 36 控制順序。",link);
-          details.append(info);
-        }
         $("example-library").append(details); groups.set(group,details);
       }
       const button = document.createElement("button");

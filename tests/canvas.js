@@ -22,9 +22,9 @@ document.getElementById("app").addEventListener("load", async event => {
     const component = category.querySelector(".library-item"), sample = $("sample");
     assert(groups.length === 17 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
-    const plant = examples.querySelector('a[href$="Buildings.Examples.ChillerPlant.html"]')?.closest("details");
+    const plant = [...examples.querySelectorAll("details")].find(group=>group.firstElementChild.textContent==="ChillerPlant");
     assert(plant?.firstElementChild.textContent==="ChillerPlant" &&
-      !plant.querySelector("details") && plant.querySelector(".example-package-info").textContent.includes("冰水機房") &&
+      !plant.querySelector("details, p, a") &&
       [...plant.querySelectorAll(":scope > button")].map(b=>b.textContent).join(",")===
         "ContinuousTimeControl,DiscreteTimeControl,Renewables,ClosedLoop","四個範例應直接列在 ChillerPlant 下方");
     try {
