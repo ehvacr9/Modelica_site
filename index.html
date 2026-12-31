@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-60">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-61">
 </head>
 <body>
   <header class="topbar">
@@ -96,23 +96,13 @@
           </div>
         </div>
         <div class="plot-axes">
-          <button data-field="plot-x" aria-haspopup="dialog" disabled><b>X 軸</b><span>時間 (s)</span></button>
+          <button data-field="plot-x" aria-pressed="false" aria-controls="workspace-variables" disabled><b>X 軸</b><span>時間 (s)</span></button>
           <button data-field="plot-swap" class="button subtle" aria-label="交換 X 軸與 Y 軸" title="交換 X 軸與 Y 軸" disabled>⇄</button>
-          <button data-field="plot-y" aria-haspopup="dialog" disabled><b>Y 軸</b><span>選擇變數</span></button>
+          <button data-field="plot-y" aria-pressed="false" aria-controls="workspace-variables" disabled><b>Y 軸</b><span>選擇變數</span></button>
         </div>
         <div data-field="plot-empty" class="plot-empty"><span>⌁</span><strong>尚無繪圖資料</strong><p>模擬完成後，可自訂 X、Y 軸，或從右側勾選 Y 軸變數。</p></div>
         <div data-field="plot-area" hidden><div data-field="plot-label" class="plot-legend" role="list" aria-label="繪圖曲線"></div><div class="plot-chart"><div data-field="plot-y-ticks" aria-label="縱軸數值刻度"></div><div class="plot-graph"><svg data-field="plot" viewBox="0 0 600 190" preserveAspectRatio="none" aria-label="選取變數隨時間變化圖"></svg><div data-field="plot-range"></div><div data-field="plot-x-caption"></div></div></div><output data-field="plot-hover" class="muted" hidden></output></div>
         </article></template>
-        <dialog id="axis-picker" aria-labelledby="axis-heading">
-          <h2 id="axis-heading">選擇變數</h2>
-          <input id="axis-search" type="search" placeholder="搜尋變數、元件或單位" aria-label="搜尋座標軸變數" autocomplete="off">
-          <div id="axis-options"></div>
-          <footer>
-            <button id="axis-clear" class="button subtle">清除選取</button>
-            <button id="axis-cancel" class="button subtle">取消</button>
-            <button id="axis-apply" class="button primary">套用</button>
-          </footer>
-        </dialog>
       </section>
     </section>
     <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側側邊欄寬度" aria-valuemin="180" aria-valuemax="480" aria-valuenow="205" tabindex="0"></div>
@@ -131,7 +121,7 @@
         <p class="replay-hint">自動模式會將完整重播調整為約 12～25 秒。播放已完成的模擬結果，不會暫停或重新執行模擬。</p>
       </section>
       <section class="workspace-panel" aria-label="變數工作區">
-        <div class="workspace-title"><div><div class="section-label">模擬資料</div><h2>變數工作區</h2></div><span id="workspace-count" class="pill">0</span></div>
+        <div class="workspace-title"><div><div class="section-label">模擬資料</div><h2>變數工作區</h2><div id="workspace-axis" hidden></div></div><span id="workspace-count" class="pill">0</span></div>
         <p class="muted" id="result-notes">數值隨重播進度更新。</p>
         <details id="solver-diagnostics" hidden>
           <summary>OpenModelica 訊息</summary>
@@ -281,6 +271,6 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./app.js?v=20261231-60"></script>
+  <script src="./app.js?v=20261231-61"></script>
 </body>
 </html>

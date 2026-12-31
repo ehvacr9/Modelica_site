@@ -130,7 +130,8 @@ function clearResults() {
   updateAutoSpeedLabel();
   restorePlots();
   $("plot").onpointermove=null;
-  if ($("axis-picker").open) $("axis-picker").close();
+  $("workspace-axis").hidden=true;
+  $("select-all-variables").hidden=false;
   $("solver-diagnostics").hidden = true;
   $("solver-messages").textContent = "";
   $("result-notes").textContent = "數值隨重播進度更新。";
@@ -2747,6 +2748,7 @@ function variableQuantity(name) {
 function newPlot(id, x) {
   return {id, x, y:new Set(), colors:new Map(), custom:new Set()};
 }
+let editingX=false;
 let currentPlot=newPlot(1,null);
 let plots=[currentPlot], nextPlot=2;
 
@@ -2797,6 +2799,7 @@ function activatePlot(plot) {
 }
 
 function markActivePlot() {
+  editingX=false;
   for (const p of plots) {
     const active=p===currentPlot;
     p.card.classList.toggle("selected",active);
@@ -2901,7 +2904,7 @@ function syncAxes() {
   const ready = !!simulationResult;
   const empty = $("plot-empty");
   empty.querySelector("strong").textContent = ready ? "選擇 Y 軸變數" : "尚無繪圖資料";
-  empty.querySelector("p").textContent = ready ? "點選上方的 Y 軸，或在右側變數工作區勾選曲線。" : "模擬完成後，即可自訂 X、Y 軸。";
+  empty.querySelector("p").textContent = ready ? "點選 Y 軸後，在右側變數工作區勾選曲線。" : "模擬完成後，即可自訂 X、Y 軸。";
   const y = [...currentPlot.y];
   const yLabel = y.length ? axisLabel(y[0])+(y.length>1 ? " 等 "+y.length+" 項" : "") : "選擇變數";
   for (const [id,label] of [["plot-x",ready ? axisLabel(currentPlot.x) : "時間 (s)"],["plot-y",yLabel]]) {
@@ -2913,79 +2916,19 @@ function syncAxes() {
   $("plot-swap").title = y.length===1 ? "交換 X 軸與 Y 軸" : "選取一個 Y 軸變數即可交換";
 }
 
-function openAxisPicker(axis) {
-  pauseReplay();
-  const dialog=$("axis-picker"), list=$("axis-options"), search=$("axis-search");
-  const multiple=axis==="Y";
-  const draft=new Set(multiple ? currentPlot.y : [currentPlot.x]);
-  const rows=[...$("workspace-variables").rows];
-  $("axis-heading").textContent="選擇 "+axis+" 軸變數"+(multiple ? "（可複選）" : "");
-  $("axis-clear").hidden=!multiple;
-  search.value="";
-  function renderOptions() {
-    const words=search.value.trim().toLowerCase().split(/\s+/);
-    const matches=rows.filter(row=>words.every(w=>row.dataset.search.includes(w)));
-    const selected=row=>draft.has(Number(row.dataset.variableRow));
-    if (draft.size) matches.sort((a,b)=>Number(selected(b))-Number(selected(a)));
-    list.replaceChildren();
-    list.scrollTop=0;
-    if (!matches.length) list.textContent="找不到符合的變數";
-    let start=0;
-    function more() {
-      const end=Math.min(matches.length,start+120);
-      for (;start<end;start++) {
-        const index=Number(matches[start].dataset.variableRow);
-        const label=document.createElement("label"), input=document.createElement("input");
-        input.type=multiple ? "checkbox" : "radio";
-        input.name="axis-choice";
-        input.value=index;
-        input.checked=draft.has(index);
-        input.onchange=()=>{
-          if (!multiple) draft.clear();
-          if (input.checked) draft.add(index);
-          else draft.delete(index);
-          count();
-        };
-        label.append(input,axisLabel(index));
-        list.append(label);
-      }
-      if (start<matches.length) {
-        const button=document.createElement("button");
-        button.className="button subtle";
-        button.textContent="顯示更多（剩餘 "+(matches.length-start)+"）";
-        button.onclick=()=>{button.remove();more();};
-        list.append(button);
-      }
-    }
-    more();
+function selectAxis(x) {
+  editingX=x;
+  syncVariableSelection();
+  if (x) {
+    const wrap=$("workspace-table-wrap");
+    const row=wrap.querySelector(".workspace-check:checked")?.closest("tr");
+    if (row) wrap.scrollTop+=row.getBoundingClientRect().top-wrap.getBoundingClientRect().top-wrap.clientHeight/2;
   }
-  function count() {
-    $("axis-apply").textContent=multiple ? "套用 ("+draft.size+")" : "套用";
-  }
-  count();
-  renderOptions();
-  search.oninput=renderOptions;
-  $("axis-clear").onclick=()=>{draft.clear();count();renderOptions();};
-  $("axis-cancel").onclick=()=>dialog.close();
-  $("axis-apply").onclick=()=>{
-    if (multiple) currentPlot.y=draft;
-    else currentPlot.x=[...draft][0];
-    dialog.close();
-    syncVariableSelection();
-    drawSelectedVariables();
-  };
-  dialog.onclose=()=>{
-    if (dialog.open) return;
-    list.replaceChildren();
-    search.oninput=$("axis-clear").onclick=$("axis-apply").onclick=$("axis-cancel").onclick=null;
-  };
-  dialog.showModal();
-  search.focus();
 }
-$("axis-picker").addEventListener("keydown",event=>event.stopPropagation());
+
 function bindPlotControls(field) {
-  field("plot-x").onclick=()=>openAxisPicker("X");
-  field("plot-y").onclick=()=>openAxisPicker("Y");
+  field("plot-x").onclick=()=>selectAxis(true);
+  field("plot-y").onclick=()=>selectAxis(false);
   field("plot-swap").onclick=()=>{
     const y=[...currentPlot.y][0];
     currentPlot.y=new Set([currentPlot.x]);
@@ -3154,7 +3097,8 @@ function drawPlot(result, times, horizontal) {
 
 function showVariable(index, openPlotting = true) {
   if (!simulationResult) return;
-  if (currentPlot.y.has(index)) currentPlot.y.delete(index);
+  if (editingX) currentPlot.x=index;
+  else if (currentPlot.y.has(index)) currentPlot.y.delete(index);
   else currentPlot.y.add(index);
   syncVariableSelection();
   drawSelectedVariables();
@@ -3162,6 +3106,10 @@ function showVariable(index, openPlotting = true) {
 }
 
 function syncVariableSelection() {
+  $("plot-x").setAttribute("aria-pressed",String(editingX));
+  $("plot-y").setAttribute("aria-pressed",String(!editingX));
+  $("workspace-axis").hidden=false;
+  $("workspace-axis").textContent="Plot"+currentPlot.id+(editingX ? " · X 軸（單選）" : " · Y 軸（可複選）");
   // Related outputs often repeat at the same offset in the palette.
   // Keep explicit color choices and separate automatic colors where possible.
   const used=new Set();
@@ -3178,16 +3126,24 @@ function syncVariableSelection() {
     used.add(color);
   }
   document.querySelectorAll(".workspace-variable").forEach(button => {
-    const selected = currentPlot.y.has(Number(button.dataset.index));
+    const index=Number(button.dataset.index);
+    const selected=editingX ? currentPlot.x===index : currentPlot.y.has(index);
+    const check=button.parentElement.querySelector(".workspace-check");
+    if (editingX && !selected) check.checked=false;
+    check.type=editingX ? "radio" : "checkbox";
+    check.name=editingX ? "plot-x-variable" : "";
+    button.parentElement.querySelector(".workspace-color").hidden=editingX;
     button.parentElement.querySelector(".workspace-color").value=plotColor(Number(button.dataset.index));
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
-    button.title = `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
-    button.parentElement.querySelector(".workspace-check").checked = selected;
+    button.title = editingX ? "設為 X 軸："+simulationResult.names[index] : `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
+    check.setAttribute("aria-label",button.title);
+    check.checked=selected;
   });
   const all = $("select-all-variables");
   const count = simulationResult.names.length, checked = currentPlot.y.size;
-  all.disabled = count === 0;
+  all.hidden=editingX;
+  all.disabled = editingX || count === 0;
   all.checked = count > 0 && checked === count;
   all.indeterminate = checked > 0 && checked < count;
 }
@@ -3375,7 +3331,7 @@ function showResults(raw, saved = null) {
     checkbox.dataset.variableIndex = String(index);
     checkbox.setAttribute("aria-label", `顯示 ${name} 曲線`);
     checkbox.addEventListener("change", () => {
-      if (checkbox.checked !== currentPlot.y.has(index)) showVariable(index, false);
+      if (editingX || checkbox.checked !== currentPlot.y.has(index)) showVariable(index, false);
     });
     const color = document.createElement("input");
     color.type = "color"; color.className = "workspace-color";
@@ -3411,8 +3367,6 @@ function showResults(raw, saved = null) {
     unitCell.title = metadata ? metadata.quantity + "（" + metadata.unit + "）" : "未知單位";
     const descriptionCell = document.createElement("td");
     descriptionCell.textContent = resultDescription(name,metadata);
-    const part = model.components.find(item => item.id === name.replace(/^der\(/,"").split(".")[0]);
-    row.dataset.search = [name, descriptionCell.textContent, source, stop ? "停流" : "", definitions[part?.type]?.name, metadata?.quantity, metadata?.unit].join(" ").toLowerCase();
     row.append(nameCell, valueCell, unitCell, descriptionCell); body.append(row);
   });
   $("workspace-count").textContent = String(result.names.length);

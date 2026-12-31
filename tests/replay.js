@@ -331,7 +331,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.eval("variableSort = null");
   });
 
-  test("System2 lists all variables and keeps search in the axis picker", () => {
+  test("System2 lists all variables and selects axes directly", () => {
     app.loadSystem2();
     const names = ["time","vol.T","fan.P","fan.m_flow","cooCoi.port_b2.p","weaBus.HGloHor",
       "hex.CMin_flow","cooCoi.sta_a1.T","der(senTemSupAir.T)","fan.VMachine_flow","vol.unknown"];
@@ -349,10 +349,11 @@ document.getElementById("app").addEventListener("load", async event => {
     const legend = $("plot-label").firstChild;
     input("replay-progress","3500");
     assert($("plot-label").firstChild === legend, "重播不需重建圖例");
+    $("plot-x").click();
+    assert(!$("axis-picker") && rows[0].querySelector("input").checked && $("select-all-variables").hidden,"X 軸應預設選取時間");
+    rows[3].querySelector("input").click();
+    assert(!rows[0].querySelector("input").checked && $("plot-x").textContent.includes("fan.m_flow"),"X 軸應單選");
     $("plot-y").click();
-    input("axis-search","風機 kg/s");
-    assert($("axis-options").querySelectorAll("input").length===1 && $("axis-options").textContent.includes("fan.m_flow"),"座標選擇器仍可搜尋");
-    $("axis-cancel").click();
     $("select-all-variables").click();
     assert(rows.every(row=>row.querySelector("input").checked) && $("replay-progress").value==="3500","全選應保留時間");
     $("select-all-variables").click();
@@ -522,13 +523,10 @@ document.getElementById("app").addEventListener("load", async event => {
 
   function chooseAxis(axis,...indices) {
     $("plot-"+axis).click();
-    assert($("axis-picker").open,"未開啟變數選擇");
-    if (axis==="y") $("axis-clear").click();
-    for (const index of indices) {
-      input("axis-search",app.eval("simulationResult.names["+index+"]"));
-      $("axis-options").querySelector('input[value="'+index+'"]').click();
+    for (const check of doc.querySelectorAll(".workspace-check")) {
+      const wanted=indices.includes(Number(check.dataset.variableIndex));
+      if (check.checked!==wanted && (axis==="y" || wanted)) check.click();
     }
-    $("axis-apply").click();
   }
 
   test("XY plots preserve simulation order, events, selections and Case state",()=>{
@@ -630,9 +628,9 @@ document.getElementById("app").addEventListener("load", async event => {
     const path=$("plot").querySelector("path").getAttribute("d");
     assert((path.match(/M/g)||[]).length===2 && $("plot-label").textContent==="heat3","X 停流應斷線並保留 Y 即時讀值");
     $("plot-y").click();
-    $("axis-clear").click();
-    $("axis-cancel").click();
-    assert(app.eval("currentPlot.y.has(3)"),"取消後選取應保持不變");
+    $("plot-x").click();
+    $("plot-y").click();
+    assert(app.eval("currentPlot.y.has(3)"),"切換座標軸後選取應保持不變");
     app.loadSystem1();
   });
 
