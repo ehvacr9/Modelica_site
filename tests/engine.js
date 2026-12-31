@@ -300,6 +300,21 @@ test("large event traces preserve both sides without increasing the cell budget"
   assert(rejected,"應在建立欄位前檢查總資料量");
 });
 
+test("FourPipe web pressure law keeps the original controller, settings, wiring and desktop export",async()=>{
+  const data=CircuitEngine.createTutorial("FanCoils.FourPipe");
+  data.components.find(p=>p.id==="fanCoiUni3").dpAir_nominal=145;
+  const native="Buildings.Fluid.ZoneEquipment.FourPipe ";
+  const desktop=await CircuitEngine.executableModel(data);
+  assert(desktop===CircuitEngine.generate(data) && desktop.split(native).length===4,"桌面匯出應保留官方元件");
+  const web=await CircuitEngine.executableModel(data,true);
+  assert(web.includes("basicFlowFunction_m_flow(") && !web.includes("basicFlowFunction_dp(") &&
+    web.includes("AirPath totResAir(") && web.includes("WaterValve valCHW(") && web.includes("WaterValve valHW("),
+    "風阻與水閥必須保留由質量流率求壓差的方向");
+  assert(web.endsWith(CircuitEngine.generate(data,true).replaceAll(native,"StudioFourPipe ")) &&
+    web.includes("dpAir_nominal=145"),"不得改動使用者參數、控制器或接線");
+  delete data.tutorial;
+  assert((await CircuitEngine.executableModel(data,true)).includes("StudioFourPipe fanCoiUni3("),"自建模型也需套用");
+});
 test("FanCoils.FourPipe preserves the three zones, heating types, schedule and independent water circuits",()=>{
   const data=CircuitEngine.createTutorial("FanCoils.FourPipe");
   const part=id=>data.components.find(p=>p.id===id);

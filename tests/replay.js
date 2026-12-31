@@ -522,7 +522,7 @@ document.getElementById("app").addEventListener("load", async event => {
       assert(!$("simulation-dialog").open && !doc.querySelector("main").inert &&
         !doc.querySelector(".topbar").inert && !$("solver").hidden && doc.activeElement === $("simulate") &&
         $("message").textContent === "測試編譯失敗" && $("result-state").textContent === "模擬失敗",
-        "失敗後應解鎖畫布、顯示錯誤且保留求解設定頁");
+        "失敗後應解鎖畫布、顯示錯誤且保留求解頁");
     } finally { engine.simulate = simulate; }
   });
 

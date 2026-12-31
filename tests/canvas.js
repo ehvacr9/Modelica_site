@@ -1748,15 +1748,15 @@ document.getElementById("app").addEventListener("load", async event => {
 
   test("solver tab groups time controls and simulation launch", () => {
     const tabs = [...doc.querySelectorAll('.primary-tabs [role="tab"]')];
-    assert(tabs.map(t=>t.textContent).join("/")==="參數/建模/求解設定/結果","工作區分頁順序錯誤");
+    assert(tabs.map(t=>t.textContent).join("/")==="參數/建模/求解/結果","工作區分頁順序錯誤");
     $("tab-solver").click();
     assert(!$("solver").hidden && $("modeling").hidden && $("tab-solver").getAttribute("aria-selected")==="true" &&
       ["simulation-duration","duration-unit","stop-time","simulate"].every(id=>$("solver").contains($(id)) && $(id).offsetWidth),
-      "求解設定應包含時間與執行按鈕");
+      "求解應包含時間與執行按鈕");
     assert($("tutorial-start").readOnly && $("duration-label").textContent==="3 小時" && $("stop-time").value==="10800",
       "應保留範例時間");
     $("tab-modeling").click();
-    assert($("solver").hidden && !$("simulate").offsetWidth,"離開求解設定應隱藏執行按鈕");
+    assert($("solver").hidden && !$("simulate").offsetWidth,"離開求解應隱藏執行按鈕");
   });
 
   test("module manager requires opt-in and displays download failures without changing the model", async () => {
@@ -1947,7 +1947,7 @@ document.getElementById("app").addEventListener("load", async event => {
       change("stop-time",7200);
       first.click();
       second.click();
-      assert(!$("solver").hidden && $("stop-time").value==="7200","切換 Case 應還原求解設定頁與時間");
+      assert(!$("solver").hidden && $("stop-time").value==="7200","切換 Case 應還原求解頁與時間");
       assert($("time-case").textContent.includes("冷房測試") && $("duration-label").textContent==="2 小時","時間設定應顯示目前 Case 名稱與時長");
       const result={names:["time","vol.T","fan.m_flow"],columns:[[0,3600,7200],[290,291,292],[0,1,0]],timeIndex:0};
       app.showResults(result);

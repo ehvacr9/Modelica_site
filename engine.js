@@ -677,6 +677,8 @@ const CircuitEngine = (() => {
   const closedLoop = "ChillerPlant.Guideline36.ClosedLoop";
   const controllerUrl = typeof document !== "undefined" && document.currentScript ?
     new URL("./guideline36.mo?v=2", document.currentScript.src) : "./guideline36.mo";
+  const fourPipeUrl = typeof document !== "undefined" && document.currentScript ?
+    new URL("./fourpipe.mo?v=1", document.currentScript.src) : "./fourpipe.mo";
   const plantClass = "Buildings.Examples.ChillerPlant.Guideline36.BaseClasses.Guideline36";
   // Include top-level component outputs and plant commands without writing every
   // internal controller signal at each 30-second scheduling event.
@@ -686,7 +688,15 @@ const CircuitEngine = (() => {
     "|chiPla[.]chiPlaCon[.](staSetCon[.]yCapReq|towCon[.]towFanSpe[.]fanSpeRetTem[.]parLoaRat[.]y)";
 
   async function executableModel(data, simulation = false, signal) {
-    const code = generate(data, simulation);
+    let code = generate(data, simulation);
+    // Desktop OMC already evaluates the forward pressure law. Keep exports native.
+    if (simulation && data.components.some(p=>types[p.type]?.fcu)) {
+      const response = await fetch(fourPipeUrl, {signal});
+      if (!response.ok) throw new Error("無法載入 FourPipe 風阻相容模型。");
+      const adapter = await response.text();
+      if (!adapter.trimEnd().endsWith("end StudioFourPipe;")) throw new Error("FourPipe 風阻相容模型不完整。");
+      code = adapter + "\n" + code.replaceAll("Buildings.Fluid.ZoneEquipment.FourPipe ", "StudioFourPipe ");
+    }
     if (data.tutorial !== closedLoop || !code.includes(plantClass)) return code;
     const response = await fetch(controllerUrl, {signal});
     if (!response.ok) throw new Error("無法載入 Guideline 36 相容模型。");
