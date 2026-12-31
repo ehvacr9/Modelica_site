@@ -524,8 +524,8 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(app.eval("currentPlot.x===2 && currentPlot.y.size===2") && $("plot-style").value==="scatter","Case 未還原座標");
     chooseAxis("x",3);
     assert($("plot").querySelector("circle").getAttribute("cx")==="300","固定 X 應置中");
-    $("plot-time").click();
-    assert(app.eval("currentPlot.x===simulationResult.timeIndex") && $("plot-time").disabled,"時間軸還原失敗");
+    chooseAxis("x",app.eval("simulationResult.timeIndex"));
+    assert(app.eval("currentPlot.x===simulationResult.timeIndex") && !doc.querySelector('[data-field="plot-time"]'),"時間軸還原失敗");
     app.loadSystem1();
   });
 
@@ -547,7 +547,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("plot-style").dispatchEvent(new app.Event("change"));
     input("replay-progress","5000");
     tabs()[0].click();
-    assert(color().value===firstColor && $("plot-style").value==="line" && $("plot-time").disabled &&
+    assert(color().value===firstColor && $("plot-style").value==="line" && app.eval("currentPlot.x===simulationResult.timeIndex") &&
       $("plot").querySelectorAll("polyline").length===1 && $("replay-progress").value==="5000","Plot1 設定或重播位置遺失");
     tabs()[1].click();
     assert(color().value==="#123456" && $("plot").querySelectorAll("path").length===2 &&
@@ -570,6 +570,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(app.eval("currentPlot.id===2 && currentPlot.x===1 && currentPlot.y.has(2)") &&
       $("plot-style").value==="scatter","重算後應依名稱找回座標");
     $("add-plot").click();
+    assert(app.eval("currentPlot.x===simulationResult.timeIndex"),"新圖應預設時間，不沿用上張圖的 X 軸");
     $("plot-tabs").querySelector(".selected .plot-close").click();
     assert(tabs().length===2 && app.eval("currentPlot.id===2"),"移除後應顯示相鄰圖表");
     $("add-plot").click();

@@ -2883,7 +2883,6 @@ function syncAxes() {
     $(id).title = label;
   }
   $("plot-style").disabled = !ready;
-  $("plot-time").disabled = !ready || currentPlot.x===simulationResult.timeIndex;
   $("plot-swap").disabled = !ready || y.length!==1 || currentPlot.x===y[0];
   $("plot-swap").title = y.length===1 ? "交換 X 軸與 Y 軸" : "選取一個 Y 軸變數即可交換";
 }
@@ -2966,10 +2965,6 @@ function bindPlotControls(field) {
     currentPlot.y=new Set([currentPlot.x]);
     currentPlot.x=y;
     syncVariableSelection();
-    drawSelectedVariables();
-  };
-  field("plot-time").onclick=()=>{
-    currentPlot.x=simulationResult.timeIndex;
     drawSelectedVariables();
   };
   field("plot-style").onchange=()=>{currentPlot.style=field("plot-style").value;drawSelectedVariables();};
