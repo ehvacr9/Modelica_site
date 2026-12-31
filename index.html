@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-50">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-51">
 </head>
 <body>
   <header class="topbar">
@@ -88,7 +88,10 @@
       </section>
       <section id="plotting" class="plotting-panel" role="tabpanel" aria-labelledby="tab-plotting" hidden>
         <div class="plot-heading">
-          <h2>繪圖區</h2>
+          <div class="plot-nav" role="group" aria-label="繪圖區">
+            <div id="plot-tabs"></div>
+            <button id="add-plot" type="button" title="新增繪圖區" aria-label="新增繪圖區" disabled>＋</button>
+          </div>
           <select id="plot-style" aria-label="圖表類型" disabled><option value="line">折線圖</option><option value="scatter">散點圖</option></select>
           <button id="plot-time" class="button subtle" disabled>回到時間軸</button>
         </div>
@@ -128,14 +131,6 @@
       </section>
       <section class="workspace-panel" aria-label="變數工作區">
         <div class="workspace-title"><div><div class="section-label">模擬資料</div><h2>變數工作區</h2></div><span id="workspace-count" class="pill">0</span></div>
-        <div class="result-actions">
-          <button type="button" class="button subtle" id="check-loads" aria-haspopup="dialog" aria-controls="check-dialog" disabled>負載與備援分析</button>
-          <label><input id="raw-results" type="checkbox" disabled> 顯示原始值</label>
-          <button type="button" class="button subtle" id="compare-csv" disabled title="含補充欄位。預設範例依桌面版欄序，停流時保留原始溫度。">對照 CSV</button>
-          <button type="button" class="button subtle" id="desktop-compare" disabled>比對桌面 CSV</button>
-          <input type="file" id="desktop-file" accept=".csv,text/csv" hidden>
-          <button type="button" class="button subtle" id="raw-csv" disabled>原始 CSV</button>
-        </div>
         <p class="muted" id="result-notes">數值為模擬結束值。</p>
         <details id="solver-diagnostics" hidden>
           <summary>OpenModelica 訊息</summary>
@@ -205,17 +200,6 @@
     <p class="muted">JSON 保存畫布及模擬設定；.mo 僅包含 Modelica 程式碼，無法在此網站匯入。</p>
     <p id="export-error" class="export-error" role="alert" hidden></p>
     <div class="module-actions"><button id="confirm-export" class="button primary">匯出</button><button id="cancel-export" class="button subtle">取消</button></div>
-  </dialog>
-  <dialog id="comparison-dialog" class="modules-dialog" aria-labelledby="comparison-title">
-    <h2 id="comparison-title">與桌面版 CSV 比對</h2>
-    <p id="comparison-summary"></p>
-    <p>請使用同一模型與設定。原始最大絕對差使用共同時間點最後一筆。有效差排除任一側停流的端口溫度，僅在排程事件前後值均相同且唯一配對時，容許 1 ms 以內的時間差。差值沿用各變數原單位。</p>
-    <input id="comparison-filter" type="search" placeholder="搜尋共同變數" aria-label="搜尋共同變數">
-    <div class="comparison-scroll"><table>
-      <thead><tr><th>變數</th><th>原始最大差</th><th>有效最大差</th><th>停流筆數</th><th>停流判定不同</th><th>最大時差 (ms)</th><th>未配對跳變</th></tr></thead>
-      <tbody id="comparison-body"></tbody>
-    </table></div>
-    <form method="dialog" class="module-actions"><button class="button subtle" autofocus>關閉</button></form>
   </dialog>
   <dialog id="tutorial-dialog" class="modules-dialog example-dialog" aria-labelledby="tutorial-heading">
     <h2 id="tutorial-heading"></h2>
@@ -289,7 +273,7 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-48"></script><script src="./engine.js?v=20261231-48"></script>
+  <script src="./studio-parts.js?v=20261231-48"></script><script src="./engine.js?v=20261231-51"></script>
   <script src="./router.js?v=20261231-48"></script>
   <script src="./layout.js?v=20261231-48"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
@@ -298,6 +282,6 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./app.js?v=20261231-50"></script>
+  <script src="./app.js?v=20261231-51"></script>
 </body>
 </html>

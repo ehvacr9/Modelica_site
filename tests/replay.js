@@ -436,29 +436,19 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(view.compare(a,prepare(0.00014,1)).rows[0].max === 4000, "不可配對不同跳變");
     assert(a.columns[1][1] === -4000 && b.columns[0][2] === 1.00014, "不得改寫事件");
   });
-  test("compare local desktop CSV and inspect original diagnostics", async () => {
+  test("result diagnostics remain available without CSV and raw value controls", async () => {
     app.loadSystem2();
     app.showResults({timeIndex:0,names:["time","vol.T","fan.P"],columns:[[0,1],[293,294],[9,8]],
       diagnostics:"Warning: Alias set with conflicting start values"});
     assert(!$("solver-diagnostics").hidden && !$("alias-help").hidden, "缺少初始化警告");
-    const transfer = new app.DataTransfer();
-    transfer.items.add(new app.File(['"time","fan.P","vol.T"\n0,9,293\n1,8,295\n'], "test.csv"));
-    $("desktop-file").files = transfer.files;
-    $("desktop-file").dispatchEvent(new app.Event("change"));
-    for (let i=0;i<100 && !$("comparison-dialog").open;i++) await new Promise(resolve=>setTimeout(resolve,10));
-    try {
-      assert($("comparison-dialog").open && $("comparison-body").rows[0].cells[2].textContent === "1", "比對未依欄位名稱進行 " + $("message").textContent);
-      $("comparison-filter").value = "vol";
-      $("comparison-filter").dispatchEvent(new app.Event("input"));
-      assert($("comparison-body").rows[1].hidden, "變數篩選失敗");
-    } finally { $("comparison-dialog").close(); }
+    assert(!doc.querySelector("#desktop-file,#comparison-dialog,#raw-results,#compare-csv,#desktop-compare,#raw-csv,#check-loads"),"結果頁仍有已移除的工具");
   });
   test("zero flow creates gaps only for the matching circuit and keeps raw data", () => {
     app.loadSystem2();
     const raw = {timeIndex:0, names:["time","cooCoi.sta_a1.T","cooCoi.port_a1.m_flow",
       "cooCoi.sta_b2.T","cooCoi.m2_flow","vol.T"], columns:[
       [0,1,2,3,4],[301,252,302,303,249],[1,1e-8,-1,-2,0],[284,285,286,287,288],[1,1,1,1,1],[293,293,293,293,293]
-    ],rawCsv:new Uint8Array([1,2,3])};
+    ]};
     const snapshot = JSON.stringify(raw);
     app.showResults(raw);
     const row = i => doc.querySelector('[data-variable-row="' + i + '"]');
@@ -479,13 +469,9 @@ document.getElementById("app").addEventListener("load", async event => {
     const path = $("plot").querySelector("path[d]");
     assert(path && (path.getAttribute("d").match(/M/g)||[]).length === 2 &&
       !path.getAttribute("d").includes("NaN"), "停流期間不得連線");
-    assert($("plot-label").textContent.includes("停流") && !$("raw-csv").disabled, "缺少停流標示或 CSV");
-    $("raw-results").click();
-    assert(row(1).cells[1].textContent === "249" && row(1).querySelector("input").checked, "原始值或選取遺失");
-    $("raw-results").click();
-    assert(row(1).cells[1].textContent === "停流" && JSON.stringify(raw) === snapshot, "修改了原始資料");
+    assert($("plot-label").textContent.includes("停流") && JSON.stringify(raw)===snapshot,"停流標記遺失或變更原始資料");
     app.clearResults();
-    assert($("raw-csv").disabled && $("raw-results").disabled, "清空後仍可取得舊資料");
+    assert($("plot-area").hidden && $("add-plot").disabled,"清空後仍可取得舊資料");
   });
 
   test("all stopped or unknown flow preserves unambiguous user readings", () => {
@@ -522,7 +508,7 @@ document.getElementById("app").addEventListener("load", async event => {
     input("replay-progress","5000");
     assert($("plot").querySelector("circle").getAttribute("cx")==="300","重複事件應取最後狀態");
     $("plot-swap").click();
-    assert(app.eval("plotX===1 && selectedVariables.has(2)"),"座標交換失敗");
+    assert(app.eval("currentPlot.x===1 && currentPlot.y.has(2)"),"座標交換失敗");
     $("plot-swap").click();
     chooseAxis("y",1,7);
     const colors=[...$("plot").querySelectorAll("polyline")].map(p=>p.getAttribute("stroke"));
@@ -531,18 +517,52 @@ document.getElementById("app").addEventListener("load", async event => {
     $("plot-style").dispatchEvent(new app.Event("change"));
     const dots=$("plot").querySelector("path").getAttribute("d");
     assert((dots.match(/M/g)||[]).length===3 && !dots.includes("L"),"散點圖不應連線或提前顯示");
-    $("raw-results").click();
-    assert(app.eval("plotX===2 && selectedVariables.size===2"),"原始值切換遺失座標");
     const saved=app.saveSheet();
     app.clearResults();
     assert($("plot-x").disabled && $("plot-y").disabled,"清除結果未重設軸");
     app.restoreSheet(saved);
-    assert(app.eval("plotX===2 && selectedVariables.size===2") && $("plot-style").value==="scatter","Case 未還原座標");
+    assert(app.eval("currentPlot.x===2 && currentPlot.y.size===2") && $("plot-style").value==="scatter","Case 未還原座標");
     chooseAxis("x",3);
     assert($("plot").querySelector("circle").getAttribute("cx")==="300","固定 X 應置中");
     $("plot-time").click();
-    assert(app.eval("plotX===simulationResult.timeIndex") && $("plot-time").disabled,"時間軸還原失敗");
+    assert(app.eval("currentPlot.x===simulationResult.timeIndex") && $("plot-time").disabled,"時間軸還原失敗");
     app.loadSystem1();
+  });
+
+  test("plots keep independent axes, colors, styles and selection across a solve",()=>{
+    app.loadSystem1();
+    const raw={names:["time","vol.T","flow","power"],columns:[[0,1,2],[290,291,292],[0,2,1],[0,30,12]],timeIndex:0};
+    app.showResults(raw);
+    $("tab-plotting").click();
+    const tabs=()=>[...$("plot-tabs").querySelectorAll(".plot-tab")];
+    const color=()=>doc.querySelector('[data-variable-row="1"] .workspace-color');
+    const firstColor=color().value;
+    $("add-plot").click();
+    assert(tabs().map(t=>t.textContent).join()==="Plot1,Plot2" && $("plot-empty").hidden===false,"新增應顯示空白圖表");
+    chooseAxis("x",2);
+    chooseAxis("y",1,3);
+    color().value="#123456";
+    color().dispatchEvent(new app.Event("input"));
+    $("plot-style").value="scatter";
+    $("plot-style").dispatchEvent(new app.Event("change"));
+    input("replay-progress","5000");
+    tabs()[0].click();
+    assert(color().value===firstColor && $("plot-style").value==="line" && $("plot-time").disabled &&
+      $("plot").querySelectorAll("polyline").length===1 && $("replay-progress").value==="5000","Plot1 設定或重播位置遺失");
+    tabs()[1].click();
+    assert(color().value==="#123456" && $("plot").querySelectorAll("path").length===2 &&
+      $("plot-x").textContent.includes("flow"),"Plot2 未恢復");
+    const saved=app.savePlots();
+    app.showResults({...raw,names:["time","flow","vol.T","power"],columns:[raw.columns[0],raw.columns[2],raw.columns[1],raw.columns[3]]},{plots:saved});
+    assert(app.eval("currentPlot.id===2 && currentPlot.x===1 && currentPlot.y.has(2)") &&
+      $("plot-style").value==="scatter","重算後應依名稱找回座標");
+    $("add-plot").click();
+    $("plot-tabs").querySelector(".plot-close").click();
+    assert(tabs().length===2 && app.eval("currentPlot.id===2"),"移除後應顯示相鄰圖表");
+    $("add-plot").click();
+    assert(tabs()[2].textContent==="Plot4","編號不應撞名");
+    app.loadSystem1();
+    assert(tabs().length===1 && $("add-plot").disabled && !$("plot-tabs").querySelector(".plot-close"),"模型修改後不應沿用舊圖");
   });
 
   test("mover axes use the flow, pressure or speed command unit",()=>{
@@ -566,7 +586,7 @@ document.getElementById("app").addEventListener("load", async event => {
     $("plot-y").click();
     $("axis-clear").click();
     $("axis-cancel").click();
-    assert(app.eval("selectedVariables.has(3)"),"取消後選取應保持不變");
+    assert(app.eval("currentPlot.y.has(3)"),"取消後選取應保持不變");
     app.loadSystem1();
   });
 

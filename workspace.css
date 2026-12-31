@@ -469,9 +469,6 @@ h3 { font-size: 14px; margin: 9px 0; }
 .canvas-tools { gap: 5px; }
 #check-model { color: #075a86; }
 #check-dialog { width: 700px; background: white; }
-#check-dialog.load-report { width: 760px; }
-#check-dialog.load-report #check-items { max-height: 56dvh; }
-.load-report .check-row p { white-space: pre-line; margin-bottom: 7px; }
 #check-loads { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #check-dialog h2 { font-size: 18px; margin-bottom: 6px; }
 #check-summary { margin: 0 0 12px; color: #28536e; }
@@ -748,21 +745,12 @@ h3 { font-size: 14px; margin: 9px 0; }
 .port.domain-step, .port.domain-transition { background:#7958af; }
 .wire-domain-step, .wire-domain-transition { --wire-color:#7958af; }
 
-.result-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-top:10px; font-size:13px; }
-.result-actions label { display:flex; align-items:center; gap:5px; }
-.result-actions .button { min-height:30px; font-size:13px; padding:4px 9px; }
 .workspace-table td.stopped, .plot-series .stopped { color:#98620b; }
 .workspace-name .result-source { color:#35678b; font-size:11px; flex:none; }
 
 .result-filter { display:grid; grid-template-columns:minmax(90px, 34%) minmax(0,1fr); gap:6px; }
 #result-filter { width:100%; min-width:0; border:1px solid #c5cbd1; border-radius:5px; color:inherit; background:white; padding:5px; }
 
-#comparison-dialog { width:min(96vw, 1080px); }
-.comparison-scroll { max-height:50vh; overflow:auto; }
-.comparison-scroll table { width:100%; border-spacing:0; font-size:13px; }
-.comparison-scroll th, .comparison-scroll td { padding:6px 9px; text-align:right; white-space:nowrap; border-bottom:1px solid #ccd8e2; }
-.comparison-scroll th { position:sticky; top:0; background:#edf4fa; color:#183854; }
-.comparison-scroll :is(th,td):first-child { text-align:left; }
 .versions summary { cursor:pointer; }
 .versions, #tutorial-description { overflow-wrap:anywhere; line-height:1.65; }
 #solver-diagnostics { font-size:13px; max-height:25vh; overflow:auto; flex:none; }
@@ -822,7 +810,16 @@ h3 { font-size: 14px; margin: 9px 0; }
 /* Result axes and variable picker */
 .plot-heading, .plot-axes, #axis-picker footer { display:flex; gap:8px; align-items:center; }
 .plot-heading { flex-wrap:wrap; }
-.plot-heading h2, #axis-clear { margin:0 auto 0 0; }
+.plot-nav { display:flex; align-items:center; gap:5px; max-width:100%; min-width:0; margin-right:auto; }
+#plot-tabs { position:relative; display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; }
+.plot-tab, .plot-close, #add-plot { border:0; border-radius:5px; padding:8px 12px; color:#485f77; background:#f2f5f8; font-size:13px; cursor:pointer; white-space:nowrap; }
+.plot-tab[aria-pressed="true"], .plot-close { background:#e4f1ff; color:#0067b7; font-weight:600; }
+.plot-tab:has(+ .plot-close) { border-radius:5px 0 0 5px; }
+.plot-close { margin-left:-4px; border-radius:0 5px 5px 0; padding:5px 9px; font-size:17px; }
+#add-plot { padding:5px 9px; font-size:17px; }
+.plot-nav button:enabled:hover { background:#d2e8fc; color:#064d87; }
+.plot-nav button:focus-visible { outline:2px solid #0876c9; outline-offset:-2px; }
+#axis-clear { margin:0 auto 0 0; }
 #plot-style { width:auto; font-size:13px; padding:6px 10px; }
 .plot-axes { margin-top:14px; }
 .plot-axes button[aria-haspopup] { flex:1; min-width:0; display:flex; align-items:center; gap:9px; text-align:left; padding:10px; color:#163b5a; background:#f7fbff; border:1px solid #c6d9e9; border-radius:6px; font-size:13px; cursor:pointer; }

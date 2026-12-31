@@ -2282,7 +2282,6 @@ const CircuitEngine = (() => {
       if (plant && result.columns[result.timeIndex].at(-1) !== Number(data.stopTime))
         throw new Error("ClosedLoop 未執行至指定終點，請查看模擬紀錄。");
       if (diagnostics.length) Object.defineProperty(result, "diagnostics", {value:diagnostics.join("\n")});
-      Object.defineProperty(result, "rawCsv", {value:response});
       report("OpenModelica 模擬完成（使用已下載資源包）", 100);
       complete = true;
       return result;

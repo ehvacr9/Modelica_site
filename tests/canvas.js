@@ -1968,19 +1968,7 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { $("check-dialog").close(); app.loadSystem2(); }
   });
 
-  test("post-simulation report links peak time and clears stale results",()=>{
-    app.loadSystem1();
-    app.showResults({names:["time","preHea.port.Q_flow"],columns:[[0,3600,10800],[-1000,-2500,0]],timeIndex:0});
-    $("tab-plotting").click();
-    $("check-loads").click();
-    assert($("check-dialog").open && !$("check-run") && $("check-items").textContent.includes("2.5 kW"),"未顯示動態熱負載");
-    $("check-items").querySelector(".check-row div button").click();
-    assert(app.eval("replayTime===3600 && selectedVariables.size===1") && !$("check-dialog").open,"未切換至峰值曲線");
-    app.loadSystem2();
-    assert($("check-loads").disabled,"不應沿用前一個模型的結果");
-  });
-
-  test("sheets preserve independent drafts, canvas views, replay and raw output",()=>{
+  test("sheets preserve independent drafts, canvas views, replay and plots",()=>{
     const tabs=()=>[...doc.querySelectorAll('#sheet-tabs [role="tab"]')];
     const first=tabs()[0], confirm=app.confirm, prompt=app.prompt;
     const change=(id,value)=>{
@@ -2019,10 +2007,10 @@ document.getElementById("app").addEventListener("load", async event => {
       const result={names:["time","vol.T","fan.m_flow"],columns:[[0,3600,7200],[290,291,292],[0,1,0]],timeIndex:0};
       app.showResults(result);
       $("tab-plotting").click();
-      $("raw-results").click();
+      $("add-plot").click();
       change("replay-speed",5);
       $("workspace-search").value="fan";
-      app.eval("replayTime=3600;selectedVariables=new Set([2]);filterWorkspace()");
+      app.eval("replayTime=3600;currentPlot.x=1;currentPlot.y=new Set([2]);filterWorkspace()");
       first.click();
       assert($("time-case").textContent.includes("Case 1") && $("duration-label").textContent==="3 小時","切換後時長應跟隨 Case");
       assert(app.eval("model")===original && !$("parameters").hidden &&
@@ -2032,9 +2020,9 @@ document.getElementById("app").addEventListener("load", async event => {
       $("tab-modeling").click();
       assert(app.eval('model.parameters.V==="200[m^3]"'),"參數修改未套用");
       second.click();
-      assert(!$("plotting").hidden && $("raw-results").checked && app.eval("simulationResult.original")===result &&
-        app.eval("model.stopTime===7200 && replayTime===3600 && selectedVariables.has(2)") &&
-        $("replay-speed").value==="5" && $("workspace-search").value==="fan" && !$("check-loads").disabled,
+      assert(!$("plotting").hidden && $("plot-tabs").querySelectorAll(".plot-tab").length===2 && app.eval("simulationResult.original")===result &&
+        app.eval("model.stopTime===7200 && replayTime===3600 && currentPlot.id===2 && currentPlot.x===1 && currentPlot.y.has(2)") &&
+        $("replay-speed").value==="5" && $("workspace-search").value==="fan",
         "模擬結果、時長或曲線狀態遺失");
       app.confirm=()=>false;
       second.nextElementSibling.click();

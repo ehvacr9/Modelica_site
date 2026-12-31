@@ -78,11 +78,8 @@ let simulationResult = null;
 const modelUndo = [], modelRedo = [];
 const exampleLayouts = new WeakMap();
 let layoutAnimations = [], layoutOverlay = null;
-let selectedVariables = new Set();
 let variableSort = null;
 const curvePalette = ["#607bf3", "#e36a4a", "#27977c", "#a05cc5", "#c48a22", "#397da8"];
-const variableColors = new Map();
-let customColors = new Set();
 let replayTime = 0;
 let replayFrame = null;
 let replayLastFrame = null;
@@ -129,23 +126,16 @@ function invalidate(field=null) {
 function clearResults() {
   pauseReplay();
   simulationResult = null;
-  plotX=null;
-  customColors.clear();
+  restorePlots();
   $("plot").onpointermove=null;
-  $("plot-style").value="line";
   if ($("axis-picker").open) $("axis-picker").close();
-  $("check-loads").disabled=true;
-  $("check-loads").onclick=null;
-  $("check-loads").textContent="負載與備援分析";
-  $("raw-results").disabled = $("raw-csv").disabled = $("compare-csv").disabled = $("desktop-compare").disabled = true;
-  $("raw-results").checked = false;
   $("solver-diagnostics").hidden = true;
   $("solver-messages").textContent = "";
   $("result-notes").textContent = "數值為模擬結束值。";
   updateCurveProgress = null;
-  selectedVariables = new Set();
+  currentPlot.y = new Set();
   syncAxes();
-  variableColors.clear();
+  currentPlot.colors.clear();
   $("select-all-variables").checked = false;
   $("select-all-variables").indeterminate = false;
   $("select-all-variables").disabled = true;
@@ -184,6 +174,7 @@ function activateTab(tabId, choices, restoring=false) {
     $(id).tabIndex = active ? 0 : -1;
     $(panel).hidden = !active;
   }
+  if (tabId==="tab-plotting") revealPlot();
   if (choices === primaryTabs) {
     const editing = tabId === "model-parameters";
     $("parameter-component").hidden = !editing;
@@ -2723,7 +2714,106 @@ function variableQuantity(name) {
 }
 
 let updateCurveProgress = null;
-let plotX = null;
+// A Case shares one result table and replay clock across all its plots.
+function newPlot(id, x) {
+  return {id, x, y:new Set(), style:"line", colors:new Map(), custom:new Set()};
+}
+let currentPlot=newPlot(1,null);
+let plots=[currentPlot], nextPlot=2;
+
+function plotColor(index) {
+  return currentPlot.colors.get(index) || curvePalette[index % curvePalette.length];
+}
+
+// Save names rather than column positions. A new solve can reorder the columns.
+function savePlots() {
+  const names=simulationResult.names;
+  return {
+    active:currentPlot.id, nextPlot,
+    items:plots.map(p=>({
+      id:p.id,style:p.style,x:names[p.x],y:[...p.y].map(i=>names[i]),
+      colors:[...p.colors].map(([i,color])=>[names[i],color]), custom:[...p.custom]
+    }))
+  };
+}
+
+function restorePlots(saved) {
+  const time=simulationResult?.timeIndex ?? null;
+  if (saved) {
+    const indices=new Map(simulationResult.names.map((name,i)=>[name,i]));
+    plots=saved.items.map(item=>{
+      const p=newPlot(item.id,indices.get(item.x) ?? time);
+      p.style=item.style;
+      for (const name of item.y) if (indices.has(name)) p.y.add(indices.get(name));
+      for (const [name,color] of item.colors) if (indices.has(name)) p.colors.set(indices.get(name),color);
+      p.custom=new Set(item.custom.filter(name=>indices.has(name)));
+      return p;
+    });
+    nextPlot=saved.nextPlot;
+    currentPlot=plots.find(p=>p.id===saved.active);
+  } else {
+    currentPlot=newPlot(1,time);
+    plots=[currentPlot];
+    nextPlot=2;
+  }
+  renderPlotTabs();
+}
+
+function activatePlot(plot) {
+  currentPlot=plot;
+  renderPlotTabs(true);
+  syncVariableSelection();
+  drawSelectedVariables();
+}
+
+function renderPlotTabs(focus=false) {
+  const tabs=$("plot-tabs");
+  tabs.replaceChildren();
+  $("plot-style").value=currentPlot.style;
+  $("add-plot").disabled=!simulationResult;
+  for (const plot of plots) {
+    const active=plot===currentPlot;
+    const tab=document.createElement("button");
+    tab.type="button";
+    tab.className="plot-tab";
+    tab.textContent="Plot"+plot.id;
+    tab.setAttribute("aria-pressed",String(active));
+    tab.onclick=()=>{ if (!active) activatePlot(plot); };
+    tabs.append(tab);
+    if (active && plots.length>1) {
+      const close=document.createElement("button");
+      close.type="button";
+      close.className="plot-close";
+      close.textContent="×";
+      close.title="移除 "+tab.textContent;
+      close.setAttribute("aria-label",close.title);
+      close.onclick=()=>{
+        if (plot.y.size && !confirm("移除 "+tab.textContent+"？模擬資料和其他圖表會保留。")) return;
+        const i=plots.indexOf(plot);
+        plots.splice(i,1);
+        activatePlot(plots[Math.min(i,plots.length-1)]);
+      };
+      tabs.append(close);
+    }
+    if (active && focus) tab.focus({preventScroll:true});
+  }
+  revealPlot();
+}
+
+function revealPlot() {
+  const tabs=$("plot-tabs");
+  const active=tabs.querySelector('[aria-pressed="true"]');
+  if (!active) return;
+  if (active.offsetLeft < tabs.scrollLeft) tabs.scrollLeft=active.offsetLeft;
+  else if (active.offsetLeft+active.offsetWidth+30>tabs.clientWidth+tabs.scrollLeft)
+    tabs.scrollLeft=active.offsetLeft+active.offsetWidth+30-tabs.clientWidth;
+}
+$("add-plot").onclick=()=>{
+  const plot=newPlot(nextPlot++,simulationResult.timeIndex);
+  plots.push(plot);
+  activatePlot(plot);
+};
+renderPlotTabs();
 function axisLabel(index) {
   const name = simulationResult.names[index];
   if (index === simulationResult.timeIndex) return "時間 (s)";
@@ -2733,16 +2823,19 @@ function axisLabel(index) {
 
 function syncAxes() {
   const ready = !!simulationResult;
-  const y = [...selectedVariables];
+  const empty = $("plot-empty");
+  empty.querySelector("strong").textContent = ready ? "選擇 Y 軸變數" : "尚無繪圖資料";
+  empty.querySelector("p").textContent = ready ? "點選上方的 Y 軸，或在右側變數工作區勾選曲線。" : "模擬完成後，即可自訂 X、Y 軸。";
+  const y = [...currentPlot.y];
   const yLabel = y.length ? axisLabel(y[0])+(y.length>1 ? " 等 "+y.length+" 項" : "") : "選擇變數";
-  for (const [id,label] of [["plot-x",ready ? axisLabel(plotX) : "時間 (s)"],["plot-y",yLabel]]) {
+  for (const [id,label] of [["plot-x",ready ? axisLabel(currentPlot.x) : "時間 (s)"],["plot-y",yLabel]]) {
     $(id).disabled = !ready;
     $(id).querySelector("span").textContent = label;
     $(id).title = label;
   }
   $("plot-style").disabled = !ready;
-  $("plot-time").disabled = !ready || plotX===simulationResult.timeIndex;
-  $("plot-swap").disabled = !ready || y.length!==1 || plotX===y[0];
+  $("plot-time").disabled = !ready || currentPlot.x===simulationResult.timeIndex;
+  $("plot-swap").disabled = !ready || y.length!==1 || currentPlot.x===y[0];
   $("plot-swap").title = y.length===1 ? "交換 X 軸與 Y 軸" : "選取一個 Y 軸變數即可交換";
 }
 
@@ -2750,7 +2843,7 @@ function openAxisPicker(axis) {
   pauseReplay();
   const dialog=$("axis-picker"), list=$("axis-options"), search=$("axis-search");
   const multiple=axis==="Y";
-  const draft=new Set(multiple ? selectedVariables : [plotX]);
+  const draft=new Set(multiple ? currentPlot.y : [currentPlot.x]);
   const rows=[...$("workspace-variables").rows];
   $("axis-heading").textContent="選擇 "+axis+" 軸變數"+(multiple ? "（可複選）" : "");
   $("axis-clear").hidden=!multiple;
@@ -2801,8 +2894,8 @@ function openAxisPicker(axis) {
   $("axis-clear").onclick=()=>{draft.clear();count();renderOptions();};
   $("axis-cancel").onclick=()=>dialog.close();
   $("axis-apply").onclick=()=>{
-    if (multiple) selectedVariables=draft;
-    else plotX=[...draft][0];
+    if (multiple) currentPlot.y=draft;
+    else currentPlot.x=[...draft][0];
     dialog.close();
     syncVariableSelection();
     drawSelectedVariables();
@@ -2819,17 +2912,17 @@ $("axis-picker").addEventListener("keydown",event=>event.stopPropagation());
 $("plot-x").onclick=()=>openAxisPicker("X");
 $("plot-y").onclick=()=>openAxisPicker("Y");
 $("plot-swap").onclick=()=>{
-  const y=[...selectedVariables][0];
-  selectedVariables=new Set([plotX]);
-  plotX=y;
+  const y=[...currentPlot.y][0];
+  currentPlot.y=new Set([currentPlot.x]);
+  currentPlot.x=y;
   syncVariableSelection();
   drawSelectedVariables();
 };
 $("plot-time").onclick=()=>{
-  plotX=simulationResult.timeIndex;
+  currentPlot.x=simulationResult.timeIndex;
   drawSelectedVariables();
 };
-$("plot-style").onchange=drawSelectedVariables;
+$("plot-style").onchange=()=>{currentPlot.style=$("plot-style").value;drawSelectedVariables();};
 
 // Both coordinates use the same output row, including repeated event times.
 // Playback always advances in simulation time, even when X reverses direction.
@@ -2856,8 +2949,8 @@ function axisTicks(values) {
 function drawPlot(result, times, horizontal) {
   const svg = $("plot");
   svg.replaceChildren();
-  const isTime=plotX===simulationResult.timeIndex;
-  const scatter=$("plot-style").value==="scatter";
+  const isTime=currentPlot.x===simulationResult.timeIndex;
+  const scatter=currentPlot.style==="scatter";
   const hover = $("plot-hover");
   hover.hidden = true;
   svg.onpointerleave = () => { hover.hidden = true; };
@@ -3007,8 +3100,8 @@ function drawPlot(result, times, horizontal) {
 
 function showVariable(index, openPlotting = true) {
   if (!simulationResult) return;
-  if (selectedVariables.has(index)) selectedVariables.delete(index);
-  else selectedVariables.add(index);
+  if (currentPlot.y.has(index)) currentPlot.y.delete(index);
+  else currentPlot.y.add(index);
   syncVariableSelection();
   drawSelectedVariables();
   if (openPlotting) activateTab("tab-plotting", primaryTabs);
@@ -3018,21 +3111,21 @@ function syncVariableSelection() {
   // Related outputs often repeat at the same offset in the palette.
   // Keep explicit color choices and separate automatic colors where possible.
   const used=new Set();
-  for (const i of selectedVariables) {
-    if (customColors.has(simulationResult.names[i])) used.add(variableColors.get(i));
+  for (const i of currentPlot.y) {
+    if (currentPlot.custom.has(simulationResult.names[i])) used.add(plotColor(i));
   }
-  for (const i of selectedVariables) {
-    if (customColors.has(simulationResult.names[i])) continue;
-    let color=variableColors.get(i);
+  for (const i of currentPlot.y) {
+    if (currentPlot.custom.has(simulationResult.names[i])) continue;
+    let color=plotColor(i);
     if (used.has(color)) {
       color=curvePalette.find(c=>!used.has(c)) || color;
-      variableColors.set(i,color);
+      currentPlot.colors.set(i,color);
     }
     used.add(color);
   }
   document.querySelectorAll(".workspace-variable").forEach(button => {
-    const selected = selectedVariables.has(Number(button.dataset.index));
-    if (selected) button.parentElement.querySelector(".workspace-color").value=variableColors.get(Number(button.dataset.index));
+    const selected = currentPlot.y.has(Number(button.dataset.index));
+    button.parentElement.querySelector(".workspace-color").value=plotColor(Number(button.dataset.index));
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
     button.title = `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
@@ -3047,7 +3140,7 @@ function visibleIndices() {
 
 function syncVisibleSelection() {
   const all = $("select-all-variables"), visible = visibleIndices(), count = visible.length;
-  const checked = visible.filter(index => selectedVariables.has(index)).length;
+  const checked = visible.filter(index => currentPlot.y.has(index)).length;
   all.disabled = count === 0;
   all.checked = count > 0 && checked === count;
   all.indeterminate = checked > 0 && checked < count;
@@ -3074,8 +3167,8 @@ function filterWorkspace() {
 
 $("select-all-variables").addEventListener("change", event => {
   for (const index of visibleIndices()) {
-    if (event.target.checked) selectedVariables.add(index);
-    else selectedVariables.delete(index);
+    if (event.target.checked) currentPlot.y.add(index);
+    else currentPlot.y.delete(index);
   }
   syncVariableSelection();
   drawSelectedVariables();
@@ -3085,7 +3178,7 @@ function drawSelectedVariables() {
   syncAxes();
   $("plot-hover").hidden=true;
   updateCurveProgress = null;
-  if (!simulationResult || selectedVariables.size === 0) {
+  if (!simulationResult || currentPlot.y.size === 0) {
     $("plot-label").replaceChildren();
     $("plot").replaceChildren();
     $("plot").onpointermove=null;
@@ -3094,13 +3187,13 @@ function drawSelectedVariables() {
     return;
   }
   const {columns,names,timeIndex,steps,stopped}=simulationResult;
-  const xMask=stopped.get(plotX)?.mask;
-  const horizontal={values:columns[plotX],label:axisLabel(plotX),step:steps?.has(names[plotX]),
-    ...sampleStats(columns[plotX],xMask)};
-  const series = [...selectedVariables].map(index => {
+  const xMask=stopped.get(currentPlot.x)?.mask;
+  const horizontal={values:columns[currentPlot.x],label:axisLabel(currentPlot.x),step:steps?.has(names[currentPlot.x]),
+    ...sampleStats(columns[currentPlot.x],xMask)};
+  const series = [...currentPlot.y].map(index => {
     const values=columns[index], yMask=stopped.get(index)?.mask;
     const mask=xMask && yMask ? xMask.map((v,i)=>v || yMask[i]) : xMask || yMask;
-    return {values,mask,variable:axisLabel(index),color:variableColors.get(index),
+    return {values,mask,variable:axisLabel(index),color:plotColor(index),
       step:steps?.has(names[index]),...sampleStats(values,mask)};
   });
   drawPlot(series, columns[timeIndex], horizontal);
@@ -3168,49 +3261,25 @@ $("replay-progress").addEventListener("input", event => {
 });
 $("replay-speed").addEventListener("change", () => { replayLastFrame = null; });
 
-function showResults(raw, switching = false, saved = null) {
-  if (!switching) $("raw-results").checked = saved?.rawMode ?? false;
-  const original = $("raw-results").checked;
-  const selection = switching ? [...selectedVariables].map(i => simulationResult.names[i]) : [];
-  const position = replayTime;
-  const colors = switching ? new Map(simulationResult.names.map((name,i) => [name,variableColors.get(i)])) : saved?.colors ?? new Map();
-  const result = original ? {...raw, original:raw, sources:new Map(), units:new Map(), stopped:new Map()} :
-    ResultView.prepare(raw, model);
-  const xName=switching ? simulationResult.names[plotX] : saved?.plotX;
-  const restoredX=result.names.indexOf(xName);
-  plotX=restoredX>=0 ? restoredX : result.timeIndex;
-  if (!switching) {
-    $("plot-style").value=saved?.plotStyle || "line";
-    customColors=new Set(saved?.customColors);
-  }
+function showResults(raw, saved = null) {
+  const result = ResultView.prepare(raw, model);
   simulationResult = result;
-  if (!switching) {
-    const checks=CircuitEngine.checkModel(model,raw);
-    const alerts=checks.filter(x=>x.level!=="info").length;
-    $("check-loads").disabled=false;
-    $("check-loads").textContent="負載與備援分析"+(alerts?" ("+alerts+")":"");
-    $("check-loads").onclick=()=>showModelCheck(checks,true);
-    $("solver-messages").textContent = raw.diagnostics || "";
-    $("alias-help").hidden = !/alias (?:set|variables)|aliasConflicts/i.test(raw.diagnostics || "");
-    $("solver-diagnostics").open = saved?.diagnostics ?? false;
-    $("solver-diagnostics").hidden = !raw.diagnostics;
-  }
-  $("raw-results").disabled = false;
-  $("raw-csv").disabled = !raw.rawCsv;
-  $("compare-csv").disabled = $("desktop-compare").disabled = false;
-  $("result-notes").textContent = original ? "原始結束值與曲線，包含停流時的端口讀值。" :
-    "顯示結束值。" + (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
+  restorePlots(saved?.plots);
+  $("solver-messages").textContent = raw.diagnostics || "";
+  $("alias-help").hidden = !/alias (?:set|variables)|aliasConflicts/i.test(raw.diagnostics || "");
+  $("solver-diagnostics").open = saved?.diagnostics ?? false;
+  $("solver-diagnostics").hidden = !raw.diagnostics;
+  $("result-notes").textContent = "顯示結束值。" +
+    (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
     (result.sources.size ? "標記可查看欄位來源。" : "");
   if (model.tutorial==="ChillerPlant.Guideline36.ClosedLoop") $("result-notes").textContent += plantDemandNote(raw);
-  if (!switching) $("workspace-search").value = saved?.search ?? "";
+  $("workspace-search").value = saved?.search ?? "";
   $("workspace-search").disabled = false;
   const filter = $("result-filter");
-  const category = switching ? filter.value : saved?.category ?? "";
+  const category = saved?.category ?? "";
   const categories = new Set();
   filter.disabled = false;
   $("workspace-table-wrap").scrollTop = 0;
-  selectedVariables = new Set();
-  variableColors.clear();
   replayTime = result.columns[result.timeIndex].at(-1);
   updateReplayControls();
   const body = $("workspace-variables");
@@ -3229,17 +3298,16 @@ function showResults(raw, switching = false, saved = null) {
     checkbox.dataset.variableIndex = String(index);
     checkbox.setAttribute("aria-label", `顯示 ${name} 曲線`);
     checkbox.addEventListener("change", () => {
-      if (checkbox.checked !== selectedVariables.has(index)) showVariable(index, false);
+      if (checkbox.checked !== currentPlot.y.has(index)) showVariable(index, false);
     });
     const color = document.createElement("input");
     color.type = "color"; color.className = "workspace-color";
-    color.value = colors.get(name) || curvePalette[index % curvePalette.length];
-    variableColors.set(index, color.value);
+    color.value = plotColor(index);
     color.setAttribute("aria-label", `設定 ${name} 線條顏色`);
     color.title = `設定 ${name} 線條顏色`;
     const updateColor = () => {
-      customColors.add(name);
-      variableColors.set(index, color.value);
+      currentPlot.custom.add(name);
+      currentPlot.colors.set(index, color.value);
       drawSelectedVariables();
     };
     color.addEventListener("input", updateColor);
@@ -3288,16 +3356,15 @@ function showResults(raw, switching = false, saved = null) {
     if (result.order.length !== rows.length) {
       const included = new Set(result.order);
       body.append(...rows.filter((_,i) => !included.has(i)));
-      $("result-notes").textContent += "網頁獨有欄位列於最後，對照 CSV 不含此欄。";
+      $("result-notes").textContent += "網頁獨有欄位列於最後。";
     }
   }
   filter.replaceChildren(new Option("全部變數",""), ...[...categories].sort().map(label => new Option(label,label)));
   if (categories.has(category)) filter.value = category;
   sortWorkspace();
-  if (switching || saved) {
+  if (saved) {
     filterWorkspace();
-    replayTime = saved?.time ?? position;
-    selectedVariables = new Set((saved?.selection ?? selection).map(name => result.names.indexOf(name)).filter(i => i >= 0));
+    replayTime = saved.time ?? replayTime;
     syncVariableSelection();
     drawSelectedVariables();
     updateReplayControls();
@@ -3312,55 +3379,6 @@ function showResults(raw, switching = false, saved = null) {
   else { syncVariableSelection(); drawSelectedVariables(); }
   $("result-state").textContent = "模擬完成";
 }
-
-$("raw-results").addEventListener("change", () => {
-  if (!simulationResult) return;
-  pauseReplay();
-  showResults(simulationResult.original, true);
-});
-$("compare-csv").addEventListener("click", () => {
-  if (!simulationResult) return;
-  const result = simulationResult.order ? simulationResult : ResultView.prepare(simulationResult.original, model);
-  downloadFile(ResultView.comparisonCsv(result), "text/csv;charset=utf-8", "OpenModelica_comparison.csv");
-});
-$("desktop-file").addEventListener("change", async event => {
-  const file = event.target.files[0], current = simulationResult;
-  event.target.value = "";
-  if (!file || !current) return;
-  try {
-    const raw = CircuitEngine.parseCsv(new Uint8Array(await file.arrayBuffer()));
-    if (current !== simulationResult) return;
-    const report = ResultView.compare(ResultView.prepare(current.original,model), ResultView.prepare(raw,model));
-    $("comparison-summary").textContent = report.points + " 個共同時間點，" + report.rows.length +
-      " 個共同變數。只見於網頁版 " + report.webOnly + " 個，只見於匯入檔 " + report.desktopOnly + " 個。";
-    const body = document.createDocumentFragment();
-    const format = value => value == null ? "無有效值" : String(+value.toPrecision(6));
-    for (const item of report.rows) {
-      const tr = document.createElement("tr");
-      for (const value of [item.name,format(item.rawMax),format(item.max),item.skipped,item.flowMismatch,
-        format(item.offset*1000),item.unmatched]) {
-        const td = document.createElement("td");
-        td.textContent = value;
-        tr.append(td);
-      }
-      body.append(tr);
-    }
-    $("comparison-filter").value = "";
-    $("comparison-body").replaceChildren(body);
-    $("comparison-dialog").showModal();
-  } catch (error) { notify("無法比對 CSV，" + error.message, true); }
-});
-$("comparison-filter").addEventListener("input", event => {
-  const query = event.target.value.trim().toLowerCase();
-  for (const row of $("comparison-body").rows)
-    row.hidden = !row.cells[0].textContent.toLowerCase().includes(query);
-});
-$("desktop-compare").addEventListener("click", () => $("desktop-file").click());
-
-$("raw-csv").addEventListener("click", () => {
-  const bytes = simulationResult?.original.rawCsv;
-  if (bytes) downloadFile(bytes, "text/csv;charset=utf-8", "OpenModelica_res.csv");
-});
 
 function sortWorkspace() {
   const body = $("workspace-variables");
@@ -4373,21 +4391,16 @@ function locateIssue(issue) {
   if (label) target.focus({preventScroll:true});
 }
 
-function showModelCheck(issues,dynamic=false) {
-  const levels={error:"需修正",warning:"請確認",info:dynamic?"分析":"設計參考"};
-  $("check-title").textContent=dynamic?"負載與備援分析":"智慧建模檢查";
-  $("check-dialog").classList.toggle("load-report",dynamic);
-  $("close-check").textContent=dynamic?"返回結果":"關閉";
-  $("check-note").textContent=dynamic?
-    "N−1 假設最大一台停機。時長依輸出點線性估算，實際出力可能受限於設備及控制。備援切換仍需另行驗證。曲線保留原始單位與正負號。":
-    "本機檢查參數、端口、流體迴路與設備容量。模擬後可在結果頁查看負載與備援分析。";
+function showModelCheck(issues) {
+  const levels={error:"需修正",warning:"請確認",info:"設計參考"};
+  $("close-check").textContent="關閉";
+  $("check-note").textContent="本機檢查參數、端口、流體迴路與設備容量。";
   const list=$("check-items");
   list.replaceChildren();
   const errors=issues.filter(i=>i.level==="error").length;
   const warnings=issues.filter(i=>i.level==="warning").length;
   const count=`${model.components.length} 個元件 · ${model.wires.length} 條連線`;
-  $("check-summary").textContent=dynamic?
-    `${issues.filter(i=>i.metrics).length} 項全期分析 · ${errors+warnings} 項需確認`:count+"　"+(errors || warnings ?
+  $("check-summary").textContent=count+"　"+(errors || warnings ?
     `${errors} 項需修正 · ${warnings} 項請確認` : "未發現阻擋模擬的問題");
   const sections=new Map();
   for (const [level,text] of Object.entries(levels)) for (const issue of issues) {
@@ -4397,7 +4410,7 @@ function showModelCheck(issues,dynamic=false) {
     const tag=document.createElement("span"),title=document.createElement("strong"),detail=document.createElement("p");
     tag.className="check-tag "+level; tag.textContent=text;
     title.textContent=issue.title;
-    detail.textContent=issue.metrics ? issue.detail.replace(/。(?=占|N−1|請)/g,"。\n") : issue.detail;
+    detail.textContent=issue.detail;
     content.append(tag,title,detail); row.append(content);
     if (issue.paths) {
       const details=document.createElement("details"), summary=document.createElement("summary");
@@ -4410,24 +4423,6 @@ function showModelCheck(issues,dynamic=false) {
       }
       content.append(details);
     }
-    if (issue.metrics) {
-      const peak=document.createElement("button");
-      peak.className="button subtle";
-      peak.textContent="查看峰值曲線";
-      peak.onclick=()=>{
-        $("check-dialog").close();
-        pauseReplay();
-        const {names,columns,timeIndex}=simulationResult;
-        plotX=timeIndex;
-        $("plot-style").value="line";
-        selectedVariables=new Set(issue.metrics.fields.map(f=>names.indexOf(f)).filter(i=>i>=0));
-        replayTime=columns[timeIndex][0]+issue.metrics.at;
-        syncVariableSelection();
-        drawSelectedVariables();
-        updateReplayControls();
-      };
-      content.append(peak);
-    }
     if (issue.id) {
       const button=document.createElement("button");
       button.className="button subtle";
@@ -4436,22 +4431,19 @@ function showModelCheck(issues,dynamic=false) {
       button.onclick=()=>locateIssue(issue);
       row.append(button);
     }
-    if (dynamic) list.append(row);
-    else {
-      const name=issue.paths && level==="info" ? "流體迴路分析" : text;
-      if (!sections.has(name)) {
-        const group=document.createElement("details");
-        group.className="check-group";
-        group.open=level!=="info";
-        group.append(document.createElement("summary"));
-        list.append(group);
-        sections.set(name,group);
-      }
-      const group=sections.get(name);
-      group.append(row);
-      group.firstChild.textContent=name+"（"+(group.childElementCount-1)+"）";
-      tag.hidden=true;
+    const name=issue.paths && level==="info" ? "流體迴路分析" : text;
+    if (!sections.has(name)) {
+      const group=document.createElement("details");
+      group.className="check-group";
+      group.open=level!=="info";
+      group.append(document.createElement("summary"));
+      list.append(group);
+      sections.set(name,group);
     }
+    const group=sections.get(name);
+    group.append(row);
+    group.firstChild.textContent=name+"（"+(group.childElementCount-1)+"）";
+    tag.hidden=true;
   }
   $("check-dialog").showModal();
   list.scrollTop=0;
@@ -4474,6 +4466,7 @@ async function startSimulation() {
   const button = $("simulate"), current = revision;
   const controller = new AbortController();
   simulationController = controller;
+  const previousPlots=simulationResult && savePlots();
   clearResults();
   document.querySelector("main").inert = true;
   document.querySelector(".topbar").inert = true;
@@ -4493,7 +4486,7 @@ async function startSimulation() {
     const result = await post("/api/simulate", structuredClone(model), {signal: controller.signal});
     controller.signal.throwIfAborted();
     if (current === revision) {
-      showResults(result);
+      showResults(result,previousPlots ? {plots:previousPlots} : null);
       activateTab("tab-plotting", primaryTabs);
       notify("OpenModelica 模擬完成，可在變數工作區選擇曲線。");
     }
@@ -4730,10 +4723,7 @@ function saveSheet() {
     state:$("result-state").textContent,status:$("compiler-status").textContent,
     failed:$("compiler-status").classList.contains("error"),
     result:simulationResult && {
-      raw:simulationResult.original,rawMode:$("raw-results").checked,
-      plotX:simulationResult.names[plotX],plotStyle:$("plot-style").value,customColors:[...customColors],
-      selection:[...selectedVariables].map(i=>simulationResult.names[i]),
-      colors:new Map(simulationResult.names.map((name,i)=>[name,variableColors.get(i)])),
+      raw:simulationResult.original,plots:savePlots(),
       time:replayTime,speed:$("replay-speed").value,sort:variableSort,
       search:$("workspace-search").value,category:$("result-filter").value,
       scroll:$("workspace-table-wrap").scrollTop,diagnostics:$("solver-diagnostics").open
@@ -4791,7 +4781,7 @@ function restoreSheet(saved) {
   variableSort=result?.sort ?? null;
   $("replay-speed").value=result?.speed ?? "1";
   if (result) {
-    showResults(result.raw,false,result);
+    showResults(result.raw,result);
     $("workspace-table-wrap").scrollTop=result.scroll;
   } else sortWorkspace();
   $("result-state").textContent=saved?.state ?? "尚未執行";
