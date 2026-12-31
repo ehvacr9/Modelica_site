@@ -331,7 +331,7 @@ document.getElementById("app").addEventListener("load", async event => {
     app.eval("variableSort = null");
   });
 
-  test("System2 filters by unit and component, preserving hidden selections and replay", () => {
+  test("System2 lists all variables and keeps search in the axis picker", () => {
     app.loadSystem2();
     const names = ["time","vol.T","fan.P","fan.m_flow","cooCoi.port_b2.p","weaBus.HGloHor",
       "hex.CMin_flow","cooCoi.sta_a1.T","der(senTemSupAir.T)","fan.VMachine_flow","vol.unknown"];
@@ -345,22 +345,18 @@ document.getElementById("app").addEventListener("load", async event => {
     const width=desc.getBoundingClientRect().width;
     app.resizeWorkspaceColumns(2,4);
     assert(desc.getBoundingClientRect().width<width,"說明欄寬未調整");
-    input("workspace-search","模擬時間");
-    assert(!rows[0].hidden && rows[1].hidden,"說明搜尋錯誤");
+    assert(!doc.querySelector("#workspace-search,#result-filter") && rows.every(row=>!row.hidden),"工作區應直接顯示所有變數");
     const legend = $("plot-label").firstChild;
     input("replay-progress","3500");
     assert($("plot-label").firstChild === legend, "重播不需重建圖例");
-    input("workspace-search","風機 kg/s");
-    assert(rows.filter(row=>!row.hidden).length === 1 && !rows[3].hidden, "應支援元件及單位複合搜尋");
+    $("plot-y").click();
+    input("axis-search","風機 kg/s");
+    assert($("axis-options").querySelectorAll("input").length===1 && $("axis-options").textContent.includes("fan.m_flow"),"座標選擇器仍可搜尋");
+    $("axis-cancel").click();
     $("select-all-variables").click();
-    assert(rows[1].querySelector("input").checked && rows[3].querySelector("input").checked &&
-      $("replay-progress").value === "3500", "搜尋全選不得更改隱藏曲線及時間");
+    assert(rows.every(row=>row.querySelector("input").checked) && $("replay-progress").value==="3500","全選應保留時間");
     $("select-all-variables").click();
-    input("workspace-search","missing");
-    assert(!$("workspace-empty").hidden && $("select-all-variables").disabled, "查無結果應停用全選");
-    input("workspace-search","");
-    assert($("workspace-count").textContent === String(names.length) &&
-      rows[1].querySelector("input").checked && !rows[3].querySelector("input").checked, "清除搜尋應保留勾選");
+    assert(rows.every(row=>!row.querySelector("input").checked) && $("workspace-count").textContent===String(names.length),"取消全選仍顯示全部變數");
     app.loadSystem1();
   });
 
@@ -496,9 +492,6 @@ document.getElementById("app").addEventListener("load", async event => {
     app.restoreSheet(sheet);
     assert(row(1).cells[1].textContent==="302.5","Case 切換未還原進度讀值");
     input("replay-progress","10000");
-    $("result-filter").value = "含停流區段";
-    $("result-filter").dispatchEvent(new app.Event("change"));
-    assert(!row(1).hidden && row(3).hidden, "停流篩選未套用");
     const view = app.eval("ResultView");
     const engine = app.eval("CircuitEngine");
     const parsed = engine.parseCsv(new TextEncoder().encode(view.comparisonCsv(app.eval("simulationResult"))));

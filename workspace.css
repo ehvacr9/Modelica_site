@@ -88,8 +88,6 @@
   #sheet-tabs [role="tab"] { min-width: 60px; padding-inline: 6px; }
 }
 .workspace-panel { border-top: 1px solid #edf0f5; margin-top: 24px; padding-top: 18px; min-height: 220px; }
-#workspace-search { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid #c5cbd1; border-radius: 5px; font: inherit; color: inherit; }
-#workspace-search:focus { outline: 2px solid #0078d4; outline-offset: 1px; }
 .workspace-title { display: flex; align-items: center; justify-content: space-between; }
 .workspace-table-wrap { max-height: 300px; overflow: auto; margin-top: 12px; border: 1px solid #edf0f5; border-radius: 7px; }
 .workspace-table td:nth-child(4) { overflow-wrap:anywhere; line-height:1.45; }
@@ -750,8 +748,6 @@ h3 { font-size: 14px; margin: 9px 0; }
 .workspace-table td.stopped, .plot-series .stopped { color:#98620b; }
 .workspace-name .result-source { color:#35678b; font-size:11px; flex:none; }
 
-.result-filter { display:grid; grid-template-columns:minmax(90px, 34%) minmax(0,1fr); gap:6px; }
-#result-filter { width:100%; min-width:0; border:1px solid #c5cbd1; border-radius:5px; color:inherit; background:white; padding:5px; }
 
 .versions summary { cursor:pointer; }
 .versions, #tutorial-description { overflow-wrap:anywhere; line-height:1.65; }

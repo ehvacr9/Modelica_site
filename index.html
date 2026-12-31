@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-59">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-60">
 </head>
 <body>
   <header class="topbar">
@@ -138,10 +138,8 @@
           <p id="alias-help" hidden>相連變數代表同一物理量時，初始猜值（start）或求解尺度（nominal）可能不同。編譯器會選用其中一組。請核對下方原文及模型初始條件。</p>
           <pre id="solver-messages"></pre>
         </details>
-        <div class="result-filter"><select id="result-filter" aria-label="結果分類" disabled><option value="">全部變數</option></select>
-        <input id="workspace-search" type="search" placeholder="搜尋變數、元件、單位或說明" aria-label="搜尋變數、元件、單位或說明" disabled></div>
         <div id="workspace-table-wrap" class="workspace-table-wrap"><table id="workspace-table" class="workspace-table"><colgroup><col id="workspace-name-column" style="width:36%"><col id="workspace-value-column" style="width:22%"><col id="workspace-unit-column" style="width:15%"><col id="workspace-description-column" style="width:27%"></colgroup>
-          <thead><tr><th scope="col"><div class="workspace-header"><input id="select-all-variables" type="checkbox" aria-label="全選／取消全選顯示中的變數" disabled><button type="button" class="workspace-sort" data-sort="name" disabled>名稱 <span aria-hidden="true">↕</span></button></div><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整名稱與數值欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="65" tabindex="0" data-column-boundary="0"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="value" disabled>數值 <span aria-hidden="true">↕</span></button><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整數值與單位欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="58" tabindex="0" data-column-boundary="1"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="unit" disabled>單位 <span aria-hidden="true">↕</span></button><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整單位與說明欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="36" tabindex="0" data-column-boundary="2"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="description" disabled>說明 <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="workspace-variables"></tbody></table><p id="workspace-empty" class="workspace-empty">模擬完成後顯示變數</p></div>
+          <thead><tr><th scope="col"><div class="workspace-header"><input id="select-all-variables" type="checkbox" aria-label="全選／取消全選變數" disabled><button type="button" class="workspace-sort" data-sort="name" disabled>名稱 <span aria-hidden="true">↕</span></button></div><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整名稱與數值欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="65" tabindex="0" data-column-boundary="0"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="value" disabled>數值 <span aria-hidden="true">↕</span></button><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整數值與單位欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="58" tabindex="0" data-column-boundary="1"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="unit" disabled>單位 <span aria-hidden="true">↕</span></button><span class="workspace-column-resizer" role="separator" aria-orientation="vertical" aria-label="調整單位與說明欄寬" aria-valuemin="0" aria-valuemax="100" aria-valuenow="36" tabindex="0" data-column-boundary="2"></span></th><th scope="col"><button type="button" class="workspace-sort" data-sort="description" disabled>說明 <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="workspace-variables"></tbody></table><p id="workspace-empty" class="workspace-empty">模擬完成後顯示變數</p></div>
         <div id="workspace-height-resizer" class="workspace-height-resizer" role="separator" aria-orientation="horizontal" aria-label="調整變數工作區高度" aria-controls="workspace-table-wrap" aria-valuemin="120" aria-valuemax="1200" aria-valuenow="240" tabindex="0" title="拖曳或使用上下方向鍵調整變數清單高度"></div>
       </section>
       </div>
@@ -283,6 +281,6 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./app.js?v=20261231-59"></script>
+  <script src="./app.js?v=20261231-60"></script>
 </body>
 </html>

@@ -150,11 +150,6 @@ function clearResults() {
   $("workspace-variables").replaceChildren();
   $("workspace-empty").hidden = false;
   $("workspace-count").textContent = "0";
-  $("workspace-search").value = "";
-  $("workspace-search").disabled = true;
-  $("result-filter").disabled = true;
-  $("result-filter").replaceChildren(new Option("全部變數",""));
-  $("workspace-empty").textContent = "模擬完成後顯示變數";
 }
 
 function activateTab(tabId, choices, restoring=false) {
@@ -3190,42 +3185,16 @@ function syncVariableSelection() {
     button.title = `${selected ? "隱藏" : "顯示"} ${simulationResult.names[Number(button.dataset.index)]} 曲線`;
     button.parentElement.querySelector(".workspace-check").checked = selected;
   });
-  syncVisibleSelection();
-}
-
-function visibleIndices() {
-  return [...$("workspace-variables").rows].filter(row => !row.hidden).map(row => Number(row.dataset.variableRow));
-}
-
-function syncVisibleSelection() {
-  const all = $("select-all-variables"), visible = visibleIndices(), count = visible.length;
-  const checked = visible.filter(index => currentPlot.y.has(index)).length;
+  const all = $("select-all-variables");
+  const count = simulationResult.names.length, checked = currentPlot.y.size;
   all.disabled = count === 0;
   all.checked = count > 0 && checked === count;
   all.indeterminate = checked > 0 && checked < count;
 }
 
-$("workspace-search").addEventListener("input", filterWorkspace);
-$("result-filter").addEventListener("change", filterWorkspace);
-function filterWorkspace() {
-  const category = $("result-filter").value;
-  const query = $("workspace-search").value.trim().toLowerCase().split(/\s+/);
-  const rows = $("workspace-variables").rows;
-  let count = 0;
-  for (const row of rows) {
-    row.hidden = (category && !row.dataset.categories.split("|").includes(category)) ||
-      !query.every(term => row.dataset.search.includes(term));
-    if (!row.hidden) count++;
-  }
-  $("workspace-count").textContent = count === rows.length ? String(count) : count + " / " + rows.length;
-  $("workspace-empty").textContent = "找不到符合的變數";
-  $("workspace-empty").hidden = count > 0;
-  $("workspace-table-wrap").scrollTop = 0;
-  syncVisibleSelection();
-}
-
 $("select-all-variables").addEventListener("change", event => {
-  for (const index of visibleIndices()) {
+  for (const row of $("workspace-variables").rows) {
+    const index = Number(row.dataset.variableRow);
     if (event.target.checked) currentPlot.y.add(index);
     else currentPlot.y.delete(index);
   }
@@ -3386,12 +3355,6 @@ function showResults(raw, saved = null) {
     (result.stopped.size ? "端口流率絕對值 ≤ 10⁻⁸ kg/s 時標為停流，曲線留空。" : "") +
     (result.sources.size ? "標記可查看欄位來源。" : "");
   if (model.tutorial==="ChillerPlant.Guideline36.ClosedLoop") $("result-notes").textContent += plantDemandNote(raw);
-  $("workspace-search").value = saved?.search ?? "";
-  $("workspace-search").disabled = false;
-  const filter = $("result-filter");
-  const category = saved?.category ?? "";
-  const categories = new Set();
-  filter.disabled = false;
   $("workspace-table-wrap").scrollTop = 0;
   workspaceValues = [];
   replayTime = saved?.time ?? result.columns[result.timeIndex].at(-1);
@@ -3449,11 +3412,6 @@ function showResults(raw, saved = null) {
     const descriptionCell = document.createElement("td");
     descriptionCell.textContent = resultDescription(name,metadata);
     const part = model.components.find(item => item.id === name.replace(/^der\(/,"").split(".")[0]);
-    const labels = [metadata?.quantity || "未分類"];
-    if (stop) labels.push("含停流區段");
-    if (source) labels.push(index >= raw.names.length ? "補充欄位" : "來源說明");
-    row.dataset.categories = labels.join("|");
-    labels.forEach(label => categories.add(label));
     row.dataset.search = [name, descriptionCell.textContent, source, stop ? "停流" : "", definitions[part?.type]?.name, metadata?.quantity, metadata?.unit].join(" ").toLowerCase();
     row.append(nameCell, valueCell, unitCell, descriptionCell); body.append(row);
   });
@@ -3469,12 +3427,9 @@ function showResults(raw, saved = null) {
       $("result-notes").textContent += "網頁獨有欄位列於最後。";
     }
   }
-  filter.replaceChildren(new Option("全部變數",""), ...[...categories].sort().map(label => new Option(label,label)));
-  if (categories.has(category)) filter.value = category;
   updateWorkspaceValues();
   sortWorkspace();
   if (saved) {
-    filterWorkspace();
     const selected=currentPlot;
     for (const plot of plots) {
       if (plot===selected) continue;
@@ -4844,7 +4799,6 @@ function saveSheet() {
     result:simulationResult && {
       raw:simulationResult.original,plots:savePlots(),
       time:replayTime,speed:$("replay-speed").value,sort:variableSort,
-      search:$("workspace-search").value,category:$("result-filter").value,
       scroll:$("workspace-table-wrap").scrollTop,diagnostics:$("solver-diagnostics").open
     }
   };

@@ -2009,8 +2009,7 @@ document.getElementById("app").addEventListener("load", async event => {
       $("tab-plotting").click();
       $("add-plot").click();
       change("replay-speed",5);
-      $("workspace-search").value="fan";
-      app.eval("replayTime=3600;currentPlot.x=1;currentPlot.y=new Set([2]);filterWorkspace()");
+      app.eval("replayTime=3600;currentPlot.x=1;currentPlot.y=new Set([2]);redrawReplay()");
       first.click();
       assert($("time-case").textContent.includes("Case 1") && $("duration-label").textContent==="3 小時","切換後時長應跟隨 Case");
       assert(app.eval("model")===original && !$("parameters").hidden &&
@@ -2022,7 +2021,7 @@ document.getElementById("app").addEventListener("load", async event => {
       second.click();
       assert(!$("plotting").hidden && $("plot-tabs").querySelectorAll(".plot-tab").length===2 && app.eval("simulationResult.original")===result &&
         app.eval("model.stopTime===7200 && replayTime===3600 && currentPlot.id===2 && currentPlot.x===1 && currentPlot.y.has(2)") &&
-        $("replay-speed").value==="5" && $("workspace-search").value==="fan",
+        $("replay-speed").value==="5",
         "模擬結果、時長或曲線狀態遺失");
       app.confirm=()=>false;
       second.nextElementSibling.click();
