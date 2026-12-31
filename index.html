@@ -59,15 +59,15 @@
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
         <section id="plant-view" role="tabpanel" aria-labelledby="tab-plant-view" hidden>
           <div id="plant-controls" hidden>
-            <strong>Movers.PumpsParallel</strong>
+            <strong id="plant-title"></strong>
             <label><input type="checkbox" id="plant-labels" checked> 元件名稱</label>
             <button class="button subtle" id="plant-out" aria-label="縮小立體模型">−</button>
             <button class="button subtle" id="plant-in" aria-label="放大立體模型">＋</button>
             <button class="button subtle" id="plant-reset">重設視角</button>
           </div>
-          <canvas id="plant-canvas" aria-label="並聯泵浦與回水管路立體示意圖" hidden></canvas>
-          <div id="plant-caption" hidden>拖曳旋轉 · 滾輪縮放<span>水路配置示意 · 非施工尺寸</span></div>
-          <p id="plant-empty">目前僅支援 Movers.PumpsParallel 的原始元件與連線配置。請從元件庫載入此範例。</p>
+          <canvas id="plant-canvas" aria-label="建模畫布立體示意圖" hidden></canvas>
+          <div id="plant-caption" hidden>拖曳旋轉 · 滾輪縮放<span>依畫布配置 · 非施工尺寸</span></div>
+          <p id="plant-empty">請先在模型視圖新增元件，即可檢視立體配置。</p>
         </section>
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
@@ -290,7 +290,7 @@
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
   <script src="./component-library.js?v=20261231-49"></script>
-  <script src="./pump-preview.js?v=1"></script>
-  <script src="./app.js?v=20261231-69"></script>
+  <script src="./pump-preview.js?v=2"></script>
+  <script src="./app.js?v=20261231-70"></script>
 </body>
 </html>

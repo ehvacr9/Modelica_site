@@ -198,7 +198,7 @@ function activateTab(tabId, choices, restoring=false) {
   if (choices === viewTabs) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
     if (tabId === "tab-code-view") updateCode();
-    if (tabId === "tab-plant-view") PumpPreview(model);
+    if (tabId === "tab-plant-view") drawWires();
   }
   if ((tabId === "tab-modeling" || tabId === "tab-model-view") && !$("model-view").hidden) {
     if (fitOnShow) fitView();
@@ -691,6 +691,7 @@ function drawWires() {
   }
   const pathData = (...args) => wirePathData(geometry, ...args);
   const hitGroups = [];
+  const previewPaths=$("plant-view").hidden ? null : [];
   const wireDomain = wire => {
     const part = model.components.find(item => item.id === wire.from.id);
     return CircuitEngine.connectorDomain(part.type, wire.from.port);
@@ -707,6 +708,13 @@ function drawWires() {
     const end = branchEnd || b;
     const middle = WireRouter.snap((a.x + end.x) / 2);
     const route = points || [a, {x: middle, y: a.y}, {x: middle, y: end.y}, end];
+    if (previewPaths) {
+      const bridges=route.slice(1).map((point,i)=>{
+        const crossings=geometry.bridges.get(index+":"+i);
+        return crossings && [...new Set(crossings)].sort((a,b)=>(a-b)*Math.sign(point.x-route[i].x));
+      });
+      previewPaths.push({route,domain:wireDomain(wire),bridges});
+    }
     path.setAttribute("d", pathData(route, index));
     path.setAttribute("class", `wire wire-domain-${wireDomain(wire)}${points ? "" : " wire-unrouted"}`);
     const title = document.createElementNS(ns, "title");
@@ -885,6 +893,7 @@ function drawWires() {
       }
     }
   }
+  if (previewPaths) PumpPreview(model,previewPaths);
   svg.append(...hitGroups);
   for (const point of geometry.junctions) {
     const dot = document.createElementNS(ns, "circle");
@@ -2372,7 +2381,6 @@ function render(refreshProperties = true) {
   drawWires();
   if (refreshProperties) renderProperties();
   updateCode();
-  if (!$("plant-view").hidden) PumpPreview(model);
 }
 
 function appendComponent(candidate,type,x,y) {

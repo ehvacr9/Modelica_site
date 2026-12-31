@@ -34,7 +34,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert(["100", "500", "1000"].every(value =>
       [...$("replay-speed").options].some(option => option.value === value)), "缺少高速播放選項");
   });
-  test("parallel pump preview renders the connected model and rejects a broken circuit",()=>{
+  test("parallel pump preview tracks additions, moves, disconnection and reconnection",()=>{
     app.installModel(app.eval("CircuitEngine.createTutorial('Movers.PumpsParallel')"));
     $("tab-plant-view").click();
     const canvas=$("plant-canvas");
@@ -46,11 +46,51 @@ document.getElementById("app").addEventListener("load", async event => {
     $("plant-reset").click();frame(2);
     assert(initial===canvas.toDataURL(),"重設視角不一致");
     const saved=app.saveSheet();
-    app.eval("model.wires.pop();render()");
-    assert(canvas.hidden && !$("plant-empty").hidden,"拆線後仍顯示完整水路");
     assert(saved.mode==="tab-plant-view","Case 未記錄視圖");
-    $("tab-model-view").click();
+    const modelView=()=>$("tab-model-view").click();
+    const preview=(parts,wires)=>{
+      $("tab-plant-view").click();
+      frame(0);
+      assert(!canvas.hidden && $("plant-title").textContent.includes(parts+" 個元件 · "+wires+" 條連線"),"預覽與畫布數量不同 "+$("plant-title").textContent);
+      return canvas.toDataURL();
+    };
+    modelView();
+    app.addComponent("waterLoss",336,0);
+    const added=preview(12,11);
+    assert(added!==initial,"新增元件未顯示");
+    modelView();
+    const node=doc.querySelector('.node[data-component-id="floMac2"]');
+    node.setPointerCapture=()=>{};
+    const start=app.eval("model.components.find(p=>p.id==='floMac2').x");
+    for(const type of ["pointerdown","pointermove","pointerup"])
+      node.dispatchEvent(new app.PointerEvent(type,{pointerId:7,button:0,bubbles:true,clientX:type==="pointerdown"?0:72*app.eval("view.scale")}));
+    const moved=preview(12,11);
+    assert(start!==app.eval("model.components.find(p=>p.id==='floMac2').x") && moved!==added,"搬移泵浦後畫面未變更");
+    modelView();
+    const wire=app.eval("model.wires.find(w=>w.from.id==='dpIn1' && w.to.id==='floMac1')");
+    app.selectWire(wire);
+    app.deleteWire();
+    const disconnected=preview(12,10);
+    assert(disconnected!==moved,"拆線後仍繪製原管路");
+    modelView();
+    for(const end of [wire.from,wire.to])
+      doc.querySelector('.node[data-component-id="'+end.id+'"] .port.'+end.port).click();
+    const reconnected=preview(12,11);
+    assert(reconnected===moved,"接回原接點後應恢復相同畫面");
+    modelView();
+    app.restoreSheet(null);
+    $("tab-plant-view").click();
+    assert(canvas.hidden && !$("plant-empty").hidden,"空白 Case 不應顯示舊模型");
+    modelView();
+    app.addComponent("fixedTemperature",120,120);
+    app.addComponent("thermalConductor",360,120);
+    const bare=preview(2,0);
+    modelView();
+    app.connect({id:"fixedTemperature1",port:"p"});
+    app.connect({id:"thermalConductor1",port:"p"});
+    assert(preview(2,1)!==bare,"自行建模的熱傳連線未更新");
     app.loadSystem1();
+    modelView();
   });
 
   test("tabs hide settings and initial controls are disabled", () => {
