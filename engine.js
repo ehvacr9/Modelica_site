@@ -782,6 +782,10 @@ const CircuitEngine = (() => {
     VIn:"2000*0.0004719474432[m^3/s]",TIn:"(80-32)*5/9+273.15[K]",TWet:"(67-32)*5/9+273.15[K]",
     TLeave:"(58-32)*5/9+273.15[K]",phiLeave:0.8,TDrain:"(60-32)*5/9+273.15[K]",mDesign:"VIn*1.2[kg/m^3]"
   },0,60,1e-8);
+  equipmentExample("McQuiston.Example3_6","例題 3-6　濕空氣的加熱與加濕",{
+    VIn:"1600*0.0004719474432[m^3/s]",TIn:"(60-32)*5/9+273.15[K]",phiIn:0.2,
+    TLeave:"(115-32)*5/9+273.15[K]",phiLeave:0.3,TSteam:"(212-32)*5/9+273.15[K]",mDesign:"VIn*1.2[kg/m^3]"
+  },0,60,1e-8);
   equipmentExample("HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl","板式熱交換器出口溫度控制",{
     T_a1_nominal:"333.15[K]",T_b1_nominal:"323.15[K]",T_a2_nominal:"293.15[K]",T_b2_nominal:"313.15[K]",
     m1_flow_nominal:"0.01[kg/s]",m2_flow_nominal:"m1_flow_nominal*(T_a1_nominal-T_b1_nominal)/(T_b2_nominal-T_a2_nominal)"
@@ -1090,7 +1094,7 @@ const CircuitEngine = (() => {
         continue;
       }
       if (!Object.hasOwn(aliasModifiers, type)) continue;
-      if (type==="humidityProbe" && !data.components.some(p=>p?.type==="dryingCooler" &&
+      if (type==="humidityProbe" && !data.components.some(p=>["dryingCooler","steamHumidifier"].includes(p?.type) &&
           bindings.get(p.id)?.mediumId===bindings.get(part.id)?.mediumId)) continue;
       // Limit this guess to the tested FixedInitial configuration. Keep the
       // library's state-dependent guess for other media or custom starts.
@@ -1887,6 +1891,10 @@ const CircuitEngine = (() => {
         for (const key of ["C", "R", "timeScale", "Ti","samplePeriod","EMax","V_nominal","V","A","f","conversionFactor"]) {
           if (settings.has(key) && read(key) <= 0) throw new Error(part.id + " 的 " + key + " 必須大於零。");
         }
+        if (part.type==="satSteamEnthalpy" && (read("TSteam")<273.16 || read("TSteam")>=647.096))
+          throw Error(part.id+" 的飽和蒸氣溫度須介於水的三相點與臨界點之間。");
+        if (part.type==="steamHumidifier" && (read("TLeave")<273.15 || read("TLeave")>=373.15))
+          throw Error(part.id+" 的出口乾球溫度須在 0 至 100 °C 之間（不含 100 °C）。");
         if (part.type==="wetBulbSupply" && (read("VIn")<=0 || read("TWet")<273.15 || read("TWet")>read("TIn") || read("TIn")>=373.15))
           throw Error(part.id+" 的風量須大於零，且須符合 273.15 K ≤ 濕球溫度 ≤ 乾球溫度 < 373.15 K。");
         if (part.type==="dryingCooler" && ["TLeave","TDrain"].some(k=>read(k)<273.15 || read(k)>=373.15))

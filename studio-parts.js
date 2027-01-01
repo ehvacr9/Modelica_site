@@ -456,6 +456,52 @@ const StudioParts = (() => {
     Q_flow=QAir_flow-QDrain_flow;
     assert(port_a.m_flow>=-1e-9 and mCond_flow>=-1e-9 and Q_flow>=-1e-6,
       "Cooling requires forward flow and a lower outlet enthalpy and humidity ratio");`});
+  add("satSteamEnthalpy","飽和蒸氣比焓",logic,"StudioSatSteamEnthalpy","o:hSteam",
+    {TSteam:373.15},{description:"由飽和溫度以水蒸氣表 IF97 求乾飽和蒸氣比焓。輸出為比焓訊號，不含鍋爐耗能。",body:`
+    parameter Modelica.Units.SI.Temperature TSteam;
+    Modelica.Blocks.Interfaces.RealOutput hSteam(unit="J/kg");
+  equation
+    hSteam=Modelica.Media.Water.StandardWater.dewEnthalpy(
+      Modelica.Media.Water.StandardWater.setSat_T(TSteam));`});
+  // Relative to the incoming moist-air flow, r is the steam mass added.
+  // Solve the adiabatic mixing balance backwards for the heater setpoint,
+  // then calculate the actual outlet enthalpy from the incoming stream.
+  add("steamHumidifier","絕熱蒸氣加濕器",equipment,"StudioSteamHumidifier","a:port_a a:port_b o:TPre i:hSteam",
+    {TLeave:300,phiLeave:0.6},{...air,description:"單向、無壓降的理想蒸氣加濕器。hSteam 接蒸氣比焓訊號，TPre 回傳上游加熱器的溫度設定值。mSteam_flow 為蒸氣需求量，QSteam_flow 為蒸氣帶入的焓流率。",body:`
+    replaceable package Medium=Buildings.Media.Air;
+    parameter Modelica.Units.SI.Temperature TLeave;
+    parameter Real phiLeave(min=0,max=1);
+    Modelica.Fluid.Interfaces.FluidPort_a port_a(redeclare package Medium=Medium, h_outflow(nominal=Medium.h_default));
+    Modelica.Fluid.Interfaces.FluidPort_b port_b(redeclare package Medium=Medium, h_outflow(nominal=Medium.h_default), Xi_outflow(each nominal=0.01));
+    Modelica.Blocks.Interfaces.RealInput hSteam(unit="J/kg");
+    Modelica.Blocks.Interfaces.RealOutput TPre(unit="K");
+    output Real WIn(unit="kg/kg"), WOut(unit="kg/kg");
+    output Modelica.Units.SI.MassFlowRate mDry_flow, mSteam_flow;
+    output Modelica.Units.SI.HeatFlowRate QSteam_flow;
+    Real XIn, XOut, r;
+    Modelica.Units.SI.SpecificEnthalpy hTarget, hPre;
+  equation
+    port_a.p=port_b.p;
+    XIn=inStream(port_a.Xi_outflow[1]);
+    XOut=Buildings.Utilities.Psychrometrics.Functions.X_pTphi(port_b.p,TLeave,phiLeave);
+    WIn=XIn/(1-XIn);
+    WOut=XOut/(1-XOut);
+    r=(XOut-XIn)/(1-XOut);
+    mDry_flow=port_a.m_flow*(1-XIn);
+    mSteam_flow=port_a.m_flow*r;
+    QSteam_flow=mSteam_flow*hSteam;
+    hTarget=Medium.specificEnthalpy(Medium.setState_pTX(port_b.p,TLeave,{XOut,1-XOut}));
+    hPre=hTarget+r*(hTarget-hSteam);
+    TPre=Medium.temperature(Medium.setState_phX(port_a.p,hPre,{XIn,1-XIn}));
+    port_b.m_flow=-port_a.m_flow-mSteam_flow;
+    port_b.Xi_outflow={XOut};
+    port_b.h_outflow=(inStream(port_a.h_outflow)+r*hSteam)/(1+r);
+    port_a.Xi_outflow=inStream(port_b.Xi_outflow);
+    port_a.h_outflow=inStream(port_b.h_outflow);
+    port_a.C_outflow=inStream(port_b.C_outflow);
+    port_b.C_outflow=inStream(port_a.C_outflow)/(1+r);
+    assert(port_a.m_flow>=-1e-9 and r>=-1e-9 and XOut<1,
+      "Steam humidification requires forward flow and nondecreasing humidity ratio");`});
   add("supplyAirHeater","送風溫度控制加熱器",equipment,fluid+"HeatExchangers.Heater_T",
     "a:port_a a:port_b i:TSet",{m_flow_nominal:1,dp_nominal:0},
     {...air,fixed:["energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState","show_T=true"]});
@@ -735,6 +781,19 @@ const StudioParts = (() => {
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
     const family=spec.key.split(".")[0];
+    if (spec.key==="McQuiston.Example3_6") {
+      put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("inlet","moistAirSupply",0,1,{VIn:"VIn",TIn:"TIn",phiIn:"phiIn"},90);
+      put("heater","supplyAirHeater",1,1,flow("mDesign"));
+      put("humidifier","steamHumidifier",2,1,{TLeave:"TLeave",phiLeave:"phiLeave"});
+      put("steam","satSteamEnthalpy",2,2,{TSteam:"TSteam"},0);
+      put("outletT","testProbe",3,1,flow("mDesign"));
+      put("outletRH","humidityProbe",4,1,flow("mDesign"));
+      put("outlet","airSink",5,1);
+      return assembleCircuit(spec,components,[["inlet.ports[1]","heater.port_a"],["heater.port_b","humidifier.port_a"],
+        ["humidifier.TPre","heater.TSet"],["steam.hSteam","humidifier.hSteam"],["humidifier.port_b","outletT.port_a"],
+        ["outletT.port_b","outletRH.port_a"],["outletRH.port_b","outlet.ports[1]"]]);
+    }
     if (spec.key==="McQuiston.Example3_5") {
       put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
       put("inlet","wetBulbSupply",0,1,{VIn:"VIn",TIn:"TIn",TWet:"TWet"},90);
@@ -1393,7 +1452,7 @@ const StudioParts = (() => {
     phiAirEnt_nominal:"額定進風相對濕度",TLiqEnt_nominal:"設計進水溫度（K）",TLiqLvg_nominal:"設計出水溫度（K）",
     dpTer_nominal:"末端額定壓降（Pa）",startHour:"啟用時刻（h）",endHour:"停用時刻（h）",r:"控制誤差尺度",y_reset:"重設輸出值",
     Q_flow:"熱負載（W）",mA_flow_nominal:"額定空氣質量流率（kg/s）",
-    TWet:"入口濕球溫度（K）",TLeave:"出口乾球溫度（K）",phiLeave:"出口相對濕度 0 至 1",TDrain:"凝結水排出溫度（K）",
+    TSteam:"乾飽和蒸氣溫度（K）",TWet:"入口濕球溫度（K）",TLeave:"出口乾球溫度（K）",phiLeave:"出口相對濕度 0 至 1",TDrain:"凝結水排出溫度（K）",
     VIn:"入口體積流率（m³/s）",TIn:"入口乾球溫度（K）",phiIn:"入口相對濕度 0 至 1",
     T_a1_nominal:"設計冰水入口溫度（K）",T_b1_nominal:"設計冰水出口溫度（K）",
     T_a2_nominal:"設計空氣入口溫度（K）",T_b2_nominal:"設計空氣出口溫度（K）",

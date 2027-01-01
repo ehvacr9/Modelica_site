@@ -2642,6 +2642,8 @@ const resultFields = [
   ["溫差","K","setAdj TRan TAppAct"], ["溫度","K","TLvg TEvaLvg TConLvg TRoo TSet TOut"],
   ["部分負載率","1","PLR1 PLR2"], ["性能係數","1","COP"], ["轉速比","1","speRat"],
   ["空氣側冷卻量","W","QAir_flow"], ["凝結水帶走的熱量","W","QDrain_flow"],
+  ["蒸氣質量流率","kg/s","mSteam_flow"], ["蒸氣焓流率","W","QSteam_flow"], ["蒸氣比焓","J/kg","hSteam"],
+  ["加熱器出口設定溫度","K","TPre"], ["濕空氣比焓","J/kg","hPre hTarget"],
   ["凝結水流率","kg/s","mCond_flow"], ["乾空氣質量流率","kg/s","mDry_flow"], ["含濕比","kg/kg","WIn WOut"],
   ["熱傳率","W","QEva_flow QCon_flow"], ["時間","s","tNexOcc warUpTim cooDowTim"],
   ["風機轉速比","1","yFan_actual yFan uFan"], ["盤管控制訊號","1","yCooCoi yHeaCoi uCoo uHea"],

@@ -1,6 +1,6 @@
 const TutorialView = (() => {
   const labels = {
-    TWet:"入口濕球溫度（°F 換算為 K）",TLeave:"出口乾球溫度（°F 換算為 K）",phiLeave:"出口相對濕度（0 至 1）",TDrain:"凝結水排出溫度（°F 換算為 K）",
+    TSteam:"飽和蒸氣溫度（°F 換算為 K）",TWet:"入口濕球溫度（°F 換算為 K）",TLeave:"出口乾球溫度（°F 換算為 K）",phiLeave:"出口相對濕度（0 至 1）",TDrain:"凝結水排出溫度（°F 換算為 K）",
     VIn:"入口風量（1 cfm = 0.0004719474432 m³/s）",TIn:"入口乾球溫度（°F 換算為 K）",TSetAir:"出口乾球設定溫度（°F 換算為 K）",
     tankVolume:"水槽容積（m³）",tankHeight:"水槽高度（m）",insulation:"保溫厚度（m）",
     openingArea:"開口面積（m²）",columnHeight:"空氣柱高度（m）",roomVolume:"室內容積（m³）",indoorStart:"室內初溫（K）",outdoorStart:"室外初溫（K）",
@@ -181,6 +181,7 @@ const TutorialView = (() => {
     };
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "McQuiston.Example3_6":"標準大氣壓下，將 1,600 cfm、60 °F、相對濕度 20% 的空氣先加熱，再注入 212 °F 乾飽和蒸氣，達到 115 °F、相對濕度 30%。由絕熱加濕的能量平衡反推加熱器出口溫度 humidifier.TPre。書中加熱量 90,500 Btu/h 對應 heater.Q_flow，蒸氣用量 125 lb/h 對應 humidifier.mSteam_flow。蒸氣帶入的熱量另計。預設模型算得約 92,120 Btu/h、124.85 lb/h。依式 3-20a 與 3-36 回算中間比焓為 29.39 Btu/lb 乾空氣，略高於書中線圖讀值 29.2。",
       "McQuiston.Example3_5":"標準大氣壓下，2,000 cfm 的空氣由乾球 80 °F、濕球 67 °F 冷卻至乾球 58 °F、相對濕度 80%，凝結水以 60 °F 排出。書中 74,356 Btu/h（約 6.2 RT）忽略凝結水焓，請對照 cooler.QAir_flow。cooler.mCond_flow 為凝結水流率，cooler.Q_flow 為扣除凝結水帶走的能量後的淨冷卻量。冷卻量皆以正值表示。書中比體積有 13.85、13.88 兩種數值，凝結水焓也分列 28.08 和 28.8，本例由乾濕球狀態與液態水焓獨立計算。",
       "McQuiston.Example3_4":"標準大氣壓下，將 1,500 cfm、60 °F、相對濕度 90% 的空氣加熱到 110 °F，不增減水分。由入口狀態計算濕空氣質量流率，觀察 heater.Q_flow、outletT.T 和 outletRH.phi。書中焓差法為 83,050 Btu/h，定比熱法為 82,374 Btu/h。以穩態加熱器模擬 60 秒，取感測器穩定後的讀值。預設工況約 24.24 kW（82,724 Btu/h），與兩種解法的差異均小於 0.5%。",
       "VAVCO2.VAVSystemCTControl":"以 MIT 多房間變風量系統示範 CO₂ 需求控制通風。各室依 CO₂ 濃度調節送風，送風機與回風機依壓差信號調速。範例把混合箱風門指令固定為 50%，每天 6 時至 18 時啟用風機。",

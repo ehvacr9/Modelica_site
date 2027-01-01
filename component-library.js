@@ -15,6 +15,7 @@ const componentCatalog = {
   ],
   "盤管與熱交換器": [
     ["冷卻與除濕", "dryingCooler", "濕空氣 凝結水 dehumidifier"],
+    ["蒸氣加濕", "steamHumidifier satSteamEnthalpy", "絕熱加濕 飽和水蒸氣 IF97 humidifier"],
     ["空氣加熱器", "supplyAirHeater", "Heater_T 加熱盤管"],
     ["水盤管", "coolingCoil ratedWetCoil flowWetCoil plateNTU dryCoil", "coil 冰水盤管"],
     ["直膨盤管", "dxSingleSpeed dxMultiStage dxVariableSpeed", "DX coil 直接膨脹"],

@@ -515,6 +515,11 @@ const tutorialIcons = (() => {
     face("white","M46 26 L67 39 L46 52 Z"),ink("M39 58 L83 14 H69 M83 14 V28")];
   const setpoint=(hot,curve)=>[control,axis,face(hot?"flow":"pipe",curve)];
   Object.assign(icons,{
+    satSteamEnthalpy:[control,axis,face("flow","M40 54 Q47 31 56 23 Q66 13 75 28 L84 54"),
+      face("pipe","M40 44 H81"),face("terminal","M75 44 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0")],
+    steamHumidifier:[metal("M32 6 H88 V65 H32 Z"),wire("M60 0 V12 M60 61 V72"),
+      air("M24 36 H96 M86 30 L94 36 L86 42"),water("M39 56 H81 M60 56 V64"),
+      ...[43,60,77].map(x=>path("flow",`M${x} 52 q-8 -8 0 -16 t0 -16 l-2 -5 m-4 6 l4 -6 l6 3`))],
     wetBulbSupply:[path("fan",disk),white("M36 36 L66 14 V58 Z"),face("probe","M73 43 V18 A4 4 0 0 1 81 18 V43 A8 8 0 1 1 73 43 Z"),
       face("flow","M77 26 V48"),face("pipe-body","M77 43 A6 6 0 1 0 77 55 A6 6 0 1 0 77 43 Z")],
     dryingCooler:[vents,fins,air("M24 36 H96 M86 31 L93 36 L86 41"),water("M39 9 H81 L39 18 H81 L39 27 H81"),

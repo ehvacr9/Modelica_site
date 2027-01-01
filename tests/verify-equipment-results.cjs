@@ -16,6 +16,9 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 // Control events are also compared independently at their actual timestamps.
 const dual = "DualFanDualDuct.ClosedLoop";
 const checks = {
+  "McQuiston.Example3_6": {"heater.Q_flow":0.001,"humidifier.mSteam_flow":1e-9,"humidifier.mDry_flow":1e-8,
+    "humidifier.TPre":1e-5,"steam.hSteam":0.01,"humidifier.QSteam_flow":0.001,
+    "humidifier.WIn":1e-9,"humidifier.WOut":1e-9,"outletT.T":1e-5,"outletRH.phi":1e-7},
   "McQuiston.Example3_5": {"cooler.QAir_flow":0.001,"cooler.QDrain_flow":0.001,"cooler.Q_flow":0.001,
     "cooler.mCond_flow":1e-9,"cooler.mDry_flow":1e-8,"cooler.WIn":1e-9,"cooler.WOut":1e-9,
     "outletT.T":1e-5,"outletRH.phi":1e-7},
@@ -124,6 +127,30 @@ function verify(key) {
     }));
     assert(dt<=limit,name+" 事件時間差 "+dt);
     events[name]={count:x.length,dt};
+  }
+  if (key==="McQuiston.Example3_6") {
+    // Independently recompute the chart solution using textbook equations 3-20a and 3-36.
+    const h=(t,w)=>0.240*t+w*(1061.2+0.444*t);
+    const bookPower=7296*(h(115,0.0193)-h(60,0.0022)-(0.0193-0.0022)*1150.4);
+    for (const data of [a,b]) {
+      const series=name=>data.columns[data.index.get(name)];
+      for (const i of data.grid) {
+        const value=name=>series(name)[i];
+        const dry=value("humidifier.mDry_flow"), steam=value("humidifier.mSteam_flow");
+        const w1=value("humidifier.WIn"),w2=value("humidifier.WOut");
+        const q=value("heater.Q_flow"), btuH=q*3600/1055.05585262;
+        assert(Math.abs(btuH/bookPower-1)<0.005 && Math.abs(btuH/90500-1)<0.02,"加熱量不符書中公式或線圖");
+        assert(Math.abs(steam*3600/0.45359237/125-1)<0.005,"蒸氣流率偏差超過 0.5%");
+        assert(Math.abs(w1-0.0022)<0.00005 && Math.abs(w2-0.0193)<0.00005,"含濕比不符線圖精度");
+        assert(Math.abs(steam-dry*(w2-w1))<1e-9,"加濕器水分不守恆");
+        const energyIn=dry*(1+w1)*value("inlet.ports[1].h_outflow")+q+steam*value("steam.hSteam");
+        const energyOut=-value("humidifier.port_b.m_flow")*value("humidifier.port_b.h_outflow");
+        assert(Math.abs(energyOut-energyIn)<1e-5,"加熱加濕能量不守恆");
+        assert(Math.abs(value("heater.sta_b.T")-value("humidifier.TPre"))<1e-5,"加熱器未達預熱溫度");
+      }
+      assert(Math.abs(series("outletT.T").at(-1)-(273.15+83*5/9))<1e-5,"出口未達 115 °F");
+      assert(Math.abs(series("outletRH.phi").at(-1)-0.30)<1e-6,"出口未達 30% RH");
+    }
   }
   if (key==="McQuiston.Example3_5") {
     for (const data of [a,b]) {
