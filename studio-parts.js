@@ -736,20 +736,34 @@ const StudioParts = (() => {
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
     const family=spec.key.split(".")[0];
+    // Wet/dry bulb inputs share the same three rows in cooling and mixing.
+    function airInlet(suffix,y,dry,wet,rate) {
+      // Preserve each example's original Modelica declaration order.
+      const inputs=[["dryBulb",y+1,dry],["wetBulb",y,wet]];
+      if (suffix) inputs.reverse();
+      for (const [id,row,k] of inputs) source(id+suffix,0,row,k);
+      source("pressure"+suffix,0,y+2,101325);
+      put("solveRH"+suffix,"inverse",1,y);
+      put("psychrometer"+suffix,"wetTemperature",1,y+1);
+      put("composition"+suffix,"airFractions",2,y);
+      put("density"+suffix,"airDensity",2,y+2);
+      put("massFlow"+suffix,"gain",3,y+2,{k:rate});
+      put("inlet"+suffix,"airFlowTX",4,y+1,{T:dry});
+    }
     if (spec.key==="McQuiston.Example3_8") {
-      put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
-      put("supply","moistAirSupply",0,2,{VIn:"VIn",TIn:"TIn",phiIn:"phiIn"},90);
+      put("MediumA","medium",0,1,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("supply","moistAirSupply",1,2,{VIn:"VIn",TIn:"TIn",phiIn:"phiIn"},90);
       put("room","moistVolume",2,2,flow("mDesign"));
       put("roomT","testProbe",3,2,{...flow("mDesign"),tau:0});
       put("roomRH","humidityProbe",4,2,{...flow("mDesign"),tau:0});
       put("outlet","airSink",5,2);
-      source("targetT",0,3,"TRoom");
-      put("setRoomT","temperatureInput",1,3);
-      put("total","heatMeter",2,3,{},180);
-      put("sensible","gain",3,4,{k:"SHF"});
-      put("latent","weightedSum",4,3);
-      put("vapor","vaporProperty",4,0,{TRoom:"TRoom"},90);
-      put("moisture","division",3,1,{},90);
+      put("targetT","constant",5,3,{k:"TRoom"});
+      put("setRoomT","temperatureInput",4,3,{},90);
+      put("total","heatMeter",3,3,{},90);
+      put("sensible","gain",3,4.5,{k:"SHF"});
+      put("latent","weightedSum",5,4.5);
+      put("vapor","vaporProperty",6,1,{TRoom:"TRoom"});
+      put("moisture","division",5,1,{},90);
       return assembleCircuit(spec,components,[
         ["supply.ports[1]","room.ports[1]"],["room.ports[2]","roomT.port_a"],
         ["roomT.port_b","roomRH.port_a"],["roomRH.port_b","outlet.ports[1]"],
@@ -759,19 +773,10 @@ const StudioParts = (() => {
       ]);
     }
     if (spec.key==="McQuiston.Example3_7") {
-      put("MediumA","medium",4,4,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("MediumA","medium",0,3,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
       links=[];
       for(const i of [1,2]) {
-        const y=i===1?0:5;
-        source("wetBulb"+i,0,y,"TWet"+i);
-        source("dryBulb"+i,0,y+1,"TDry"+i);
-        source("pressure"+i,0,y+3,101325);
-        put("solveRH"+i,"inverse",1,y);
-        put("psychrometer"+i,"wetTemperature",1,y+2);
-        put("composition"+i,"airFractions",2,y+1);
-        put("density"+i,"airDensity",2,y+3);
-        put("massFlow"+i,"gain",3,y+3,{k:"VIn"+i});
-        put("inlet"+i,"airFlowTX",4,y+2,{T:"TDry"+i});
+        airInlet(i,i===1?0:4,"TDry"+i,"TWet"+i,"VIn"+i);
         links.push(...[
           ["wetBulb.y","solveRH.u1"],["psychrometer.TWetBul","solveRH.u2"],["solveRH.y2","psychrometer.phi"],
           ["solveRH.y1","composition.phi"],["dryBulb.y","psychrometer.TDryBul"],["pressure.y","psychrometer.p"],
@@ -780,13 +785,13 @@ const StudioParts = (() => {
         ].map(pair=>pair.map(pin=>pin.replace(".",i+"."))));
         links.push(["inlet"+i+".ports[1]","mix.ports["+i+"]"]);
       }
-      put("mix","mixAirVolume",5,4,flow("mDesign"));
-      put("outletT","testProbe",6,4,{...flow("mDesign"),tau:0});
-      put("outletRH","humidityProbe",7,4,{...flow("mDesign"),tau:0});
-      put("water","waterFractionProbe",8,4,{...flow("mDesign"),tau:0});
-      put("outlet","airSink",9,4);
-      put("mixedWet","wetTemperature",7,2);
-      put("ratio","dryAirRatio",9,3);
+      put("mix","mixAirVolume",5,3,flow("mDesign"));
+      put("outletT","testProbe",6,3,{...flow("mDesign"),tau:0});
+      put("outletRH","humidityProbe",7,3,{...flow("mDesign"),tau:0});
+      put("water","waterFractionProbe",8,3,{...flow("mDesign"),tau:0});
+      put("outlet","airSink",9,3);
+      put("mixedWet","wetTemperature",6.5,2,{},0);
+      put("ratio","dryAirRatio",9,2);
       links.push(["mix.ports[3]","outletT.port_a"],["outletT.port_b","outletRH.port_a"],
         ["outletRH.port_b","water.port_a"],["water.port_b","outlet.ports[1]"],["water.X","ratio.XiTotalAir"],
         ["outletT.T","mixedWet.TDryBul"],["outletRH.phi","mixedWet.phi"],["pressure1.y","mixedWet.p"]);
@@ -794,33 +799,25 @@ const StudioParts = (() => {
     }
     if (["McQuiston.Example3_5","McQuiston.Example3_6"].includes(spec.key)) {
       const cool=spec.key.endsWith("_5"), x=cool?5:3;
-      put("MediumA","medium",cool?4:0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
       put("volume","moistVolume",x,3,flow("mDesign"));
       put("outletT","testProbe",x+1,3,flow("mDesign"));
       put("outletRH","humidityProbe",x+2,3,flow("mDesign"));
       put("outlet","airSink",x+3,3);
-      source("targetT",x-2,0,"TLeave");
-      source("targetRH",x-2,1,"phiLeave");
-      put("targetX","airFractions",x-1,1);
-      put("waterBalance","inverse",x,1);
+      source("targetT",cool?x-2:60/column,1,"TLeave");
+      source("targetRH",x-2,0,"phiLeave");
+      put("targetX","airFractions",x-1,0.5);
+      put("waterBalance","inverse",x,0.5);
       links=[["volume.ports[2]","outletT.port_a"],["outletT.port_b","outletRH.port_a"],["outletRH.port_b","outlet.ports[1]"],
         ["targetT.y","targetX.T"],["targetRH.y","targetX.phi"],["targetX.X[1]","waterBalance.u1"],
         ["volume.X_w","waterBalance.u2"],["waterBalance.y2","volume.mWat_flow"]];
       if (cool) {
-        source("dryBulb",0,2,"TIn");
-        source("wetBulb",0,1,"TWet");
-        source("pressure",0,4,101325);
-        put("solveRH","inverse",1,1);
-        put("psychrometer","wetTemperature",1,3);
-        put("composition","airFractions",2,2);
-        put("density","airDensity",2,4);
-        put("massFlow","gain",3,4,{k:"VIn"});
-        put("inlet","airFlowTX",4,3,{T:"TIn"});
-        put("condensate","gain",x+1,1,{k:-1});
-        put("drain","waterProperty",x+1,0, {TDrain:"TDrain"},90);
+        airInlet("",2,"TIn","TWet","VIn");
+        put("condensate","gain",x+1,0.5,{k:-1});
+        put("drain","waterProperty",x+1,1.5, {TDrain:"TDrain"},90);
         put("drainHeat","product",x+2,1);
         put("airHeat","heatMeter",x,4,{},0);
-        put("coldSide","temperatureInput",x,5,{},0);
+        put("coldSide","temperatureInput",x-1,4);
         put("netCooling","weightedSum",x+3,4);
         links.push(["wetBulb.y","solveRH.u1"],["psychrometer.TWetBul","solveRH.u2"],["solveRH.y2","psychrometer.phi"],
           ["solveRH.y1","composition.phi"],["dryBulb.y","psychrometer.TDryBul"],["pressure.y","psychrometer.p"],
@@ -830,13 +827,14 @@ const StudioParts = (() => {
           ["drain.y","drainHeat.u2"],["volume.heatPort","airHeat.port_a"],["airHeat.port_b","coldSide.port"],
           ["targetT.y","coldSide.T"],["airHeat.Q_flow","netCooling.u1"],["drainHeat.y","netCooling.u2"]);
       } else {
+        const steamColumn=x+2-48/column;
         put("inlet","moistAirSupply",0,3,{VIn:"VIn",TIn:"TIn",phiIn:"phiIn"},90);
         put("heater","airHeaterU",1,3,flow("mDesign"));
         put("tempBalance","inverse",1,2);
         put("airTemp","heatProbe",2,4,{},90);
-        put("steam","steamProperty",x+2,1,{TSteam:"TSteam"});
-        put("steamHeat","product",x+1,2);
-        put("injection","heatInput",x,4,{},0);
+        put("steam","steamProperty",steamColumn-1,1.5,{TSteam:"TSteam"},90);
+        put("steamHeat","product",steamColumn,1);
+        put("injection","heatInput",steamColumn,4,{},90);
         links.push(["inlet.ports[1]","heater.port_a"],["heater.port_b","volume.ports[1]"],
           ["targetT.y","tempBalance.u1"],["volume.heatPort","airTemp.port"],["airTemp.T","tempBalance.u2"],
           ["tempBalance.y2","heater.u"],["waterBalance.y1","steamHeat.u1"],["steam.y","steamHeat.u2"],

@@ -618,7 +618,25 @@ const CircuitLayout = (() => {
   function tutorial(sample) {
     if (CircuitEngine.isAhu(sample.tutorial) || CircuitEngine.equipmentExamples.has(sample.tutorial)) {
       const router=WireRouter.create(sample.components,sample.wires,{separate:true});
-      return {...sample,wires:sample.wires.map((w,i)=>({...w,route:router.route(i)}))};
+      const wires=sample.wires.map((w,i)=>({...w,route:router.route(i)}));
+      if (/^McQuiston\.Example3_[57]$/.test(sample.tutorial)) {
+        // Share the pressure line to each inlet's psychrometer and density block.
+        // The mixed-air sensor taps that line below the upper inlet bank.
+        const shared=wires.map((w,i)=>{
+          if (!/^pressure[12]?$/.test(w.from.id) || !w.route) return w;
+          const a=w.route[0], b=w.route.at(-1);
+          let route;
+          if (w.to.id.startsWith("density") && a.y===b.y) route=[a,b];
+          if (w.to.id==="mixedWet") {
+            const tap=a.x+17*WireRouter.gridSize, lane=a.y+7*WireRouter.gridSize;
+            const rise=b.x-2*WireRouter.gridSize;
+            route=[a,{x:tap,y:a.y},{x:tap,y:lane},{x:rise,y:lane},{x:rise,y:b.y},b];
+          }
+          return route && router.validManual(i,route) ? {...w,route} : w;
+        });
+        if (!WireRouter.crossings(shared,shared.map(w=>w.route)).ambiguous) return {...sample,wires:shared};
+      }
+      return {...sample,wires};
     }
     if (sample.tutorial==="FanCoils.FourPipe") {
       return {...sample,wires:sample.wires.map((w,i)=>({...w,route:fanCoilRoutes[i].flatMap((x,j,row)=>
