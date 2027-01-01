@@ -26,7 +26,7 @@ const StudioParts = (() => {
   add("thermalResistor","熱阻",thermal,heat+"Components.ThermalResistor","h:port_a h:port_b",{R:1});
   add("heatCapacitor","熱容量",thermal,heat+"Components.HeatCapacitor","h:port",{C:1000,fixedT:false});
   add("heatInput","指定熱流","熱源與溫度邊界",heat+"Sources.PrescribedHeatFlow","i:Q_flow h:port");
-  add("temperatureInput","室外指定溫度","熱源與溫度邊界","Buildings.HeatTransfer.Sources.PrescribedTemperature","i:T h?:port");
+  add("temperatureInput","指定溫度邊界","熱源與溫度邊界","Buildings.HeatTransfer.Sources.PrescribedTemperature","i:T h?:port");
   add("heatProbe","熱端口溫度計","感測器",heat+"Sensors.TemperatureSensor","h:port o:T");
   add("waterProbe","水溫感測器","感測器",fluid+"Sensors.TemperatureTwoPort","w:port_a w:port_b o:T",{m_flow_nominal:0.1},water);
   add("waterPump","流量控制泵浦",equipment,fluid+"Movers.FlowControlled_m_flow","w:port_a w:port_b i:m_flow_in",
@@ -411,6 +411,11 @@ const StudioParts = (() => {
   // Only library classes. Each port is a connector of the named MSL / Buildings block.
   const psy="Buildings.Utilities.Psychrometrics.";
   add("inverse","反算約束",logic,"Modelica.Blocks.Math.InverseBlockConstraints","i:u1 i:u2 o:y1 o:y2");
+  add("division","除法器",logic,"Modelica.Blocks.Math.Division","i:u1 i:u2 o:y",{},
+    {description:"輸出 y = u1 / u2，分母不可為零。例題 3-8 將潛熱負荷（W）除以水蒸氣比焓（J/kg），得到室內水蒸氣產生率（kg/s）。"});
+  add("vaporProperty","常數（空氣中水蒸氣比焓）",logic,src+"Constant","o:y",{TRoom:298.15},{
+    custom:([t])=>["k=Buildings.Media.Air.enthalpyOfCondensingGas("+t+")"],
+    description:"採用 Modelica 常數訊號，將 k 設為 Buildings.Media.Air.enthalpyOfCondensingGas(TRoom)。輸入溫度為 K，輸出為濕空氣模型中水蒸氣的比焓（J/kg），與室內能量平衡使用相同焓基準。"});
   add("product","乘法器",logic,"Modelica.Blocks.Math.Product","i:u1 i:u2 o:y");
   add("wetTemperature","濕球溫度",logic,psy+"TWetBul_TDryBulPhi","i:TDryBul i:phi i:p o:TWetBul",{},
     {fixed:["redeclare package Medium=Buildings.Media.Air","approximateWetBulb=false"]});
@@ -731,6 +736,28 @@ const StudioParts = (() => {
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
     const family=spec.key.split(".")[0];
+    if (spec.key==="McQuiston.Example3_8") {
+      put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("supply","moistAirSupply",0,2,{VIn:"VIn",TIn:"TIn",phiIn:"phiIn"},90);
+      put("room","moistVolume",2,2,flow("mDesign"));
+      put("roomT","testProbe",3,2,{...flow("mDesign"),tau:0});
+      put("roomRH","humidityProbe",4,2,{...flow("mDesign"),tau:0});
+      put("outlet","airSink",5,2);
+      source("targetT",0,3,"TRoom");
+      put("setRoomT","temperatureInput",1,3);
+      put("total","heatMeter",2,3,{},180);
+      put("sensible","gain",3,4,{k:"SHF"});
+      put("latent","weightedSum",4,3);
+      put("vapor","vaporProperty",4,0,{TRoom:"TRoom"},90);
+      put("moisture","division",3,1,{},90);
+      return assembleCircuit(spec,components,[
+        ["supply.ports[1]","room.ports[1]"],["room.ports[2]","roomT.port_a"],
+        ["roomT.port_b","roomRH.port_a"],["roomRH.port_b","outlet.ports[1]"],
+        ["targetT.y","setRoomT.T"],["setRoomT.port","total.port_a"],["total.port_b","room.heatPort"],
+        ["total.Q_flow","sensible.u"],["total.Q_flow","latent.u1"],["sensible.y","latent.u2"],
+        ["latent.y","moisture.u1"],["vapor.y","moisture.u2"],["moisture.y","room.mWat_flow"]
+      ]);
+    }
     if (spec.key==="McQuiston.Example3_7") {
       put("MediumA","medium",4,4,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
       links=[];
@@ -1476,7 +1503,7 @@ const StudioParts = (() => {
     Q_flow:"熱負載（W）",mA_flow_nominal:"額定空氣質量流率（kg/s）",
     VIn1:"氣流 1 體積流率（m³/s）",VIn2:"氣流 2 體積流率（m³/s）",TDry1:"氣流 1 乾球溫度（K）",TDry2:"氣流 2 乾球溫度（K）",
     TWet1:"氣流 1 濕球溫度（K）",TWet2:"氣流 2 濕球溫度（K）",
-    TSteam:"乾飽和蒸氣溫度（K）",TWet:"入口濕球溫度（K）",TLeave:"出口乾球溫度（K）",phiLeave:"出口相對濕度 0 至 1",TDrain:"凝結水排出溫度（K）",
+    TRoom:"室內乾球溫度（K）",TSteam:"乾飽和蒸氣溫度（K）",TWet:"入口濕球溫度（K）",TLeave:"出口乾球溫度（K）",phiLeave:"出口相對濕度 0 至 1",TDrain:"凝結水排出溫度（K）",
     VIn:"入口體積流率（m³/s）",TIn:"入口乾球溫度（K）",phiIn:"入口相對濕度 0 至 1",
     T_a1_nominal:"設計冰水入口溫度（K）",T_b1_nominal:"設計冰水出口溫度（K）",
     T_a2_nominal:"設計空氣入口溫度（K）",T_b2_nominal:"設計空氣出口溫度（K）",

@@ -175,7 +175,7 @@ document.getElementById("app").addEventListener("load",event=>{
   const samples=[["SpaceCooling.System1",app.system1Model()],["SpaceCooling.System2",app.system2Model()],
     ...Array.from(engine.tutorials.keys(),key=>[key,engine.createTutorial(key)])];
   try {
-    assert(samples.length===48,"範例數量不符");
+    assert(samples.length===49,"範例數量不符");
     for (const [key,sample] of samples) {
       try { const stats=run(sample); out.textContent+="PASS "+key+" "+stats.join("/")+"\n"; }
       catch (e) { failures++; out.textContent+="FAIL "+key+" "+e.message+"\n"; }

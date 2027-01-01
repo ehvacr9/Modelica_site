@@ -2726,6 +2726,10 @@ function resultDescription(name, metadata) {
 }
 
 const psychrometricSignals = new Map([
+  ["total.Q_flow",{quantity:"總冷房負荷",unit:"W"}],
+  ["sensible.y",{quantity:"顯熱冷房負荷",unit:"W"}],
+  ["latent.y",{quantity:"潛熱冷房負荷",unit:"W"}],
+  ["moisture.y",{quantity:"水蒸氣產生率",unit:"kg/s"}],
   ["condensate.y",{quantity:"凝結水流率",unit:"kg/s"}],
   ["netCooling.y",{quantity:"淨冷卻量",unit:"W"}],
   ["drainHeat.y",{quantity:"凝結水帶走的熱量",unit:"W"}],
@@ -2753,7 +2757,7 @@ function variableQuantity(name) {
     FlowControlled_dp:resultMetadata.get("dp"),
     FlowControlled_m_flow:resultMetadata.get("m_flow")
   })[mover];
-  const signal = /^McQuiston\.Example3_[56]$/.test(model.tutorial) && psychrometricSignals.get(parts.join("."));
+  const signal = /^McQuiston\.Example3_[568]$/.test(model.tutorial) && psychrometricSignals.get(parts.join("."));
   const localField = parts.length===2 && ["V","h","A","T"].includes(field) &&
     CircuitEngine.editableParameters[component.type]?.find(setting=>setting.field===field);
   const localLabel = localField && localField.label.match(/^(.+?)[（(]([^）)]+)[）)]$/);

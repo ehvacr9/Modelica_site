@@ -16,6 +16,8 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 // Control events are also compared independently at their actual timestamps.
 const dual = "DualFanDualDuct.ClosedLoop";
 const checks = {
+  "McQuiston.Example3_8": {"total.Q_flow":1e-5,"sensible.y":1e-5,"latent.y":1e-5,"moisture.y":1e-9,
+    "roomRH.phi":1e-7,"roomT.T":1e-6,"room.X_w":1e-9},
   "McQuiston.Example3_7": {"outletT.T":1e-6,"mixedWet.TWetBul":1e-6,"ratio.XiDry":1e-9,
     "massFlow1.y":1e-8,"massFlow2.y":1e-8,"outletRH.phi":1e-7},
   "McQuiston.Example3_6": {"heater.Q_flow":0.001,"volume.mWat_flow":1e-9,"volume.ports[2].m_flow":1e-8,
@@ -129,6 +131,31 @@ function verify(key) {
     }));
     assert(dt<=limit,name+" 事件時間差 "+dt);
     events[name]={count:x.length,dt};
+  }
+  if (key==="McQuiston.Example3_8") {
+    // Use only textbook inlet values for the independent 3-20a / 3-31 / 3-47 check.
+    const chartW=(21.6-0.240*54)/(1061.2+0.444*54);
+    const analytic=6865*(0.240+0.444*chartW)*(75-54)/0.8;
+    for (const data of [a,b]) {
+      for (const i of data.time.keys()) {
+        const v=name=>data.columns[data.index.get(name)][i];
+        const total=v("total.Q_flow"), sensible=v("sensible.y"), latent=v("latent.y");
+        const moist=v("moisture.y"), out=-v("room.ports[2].m_flow");
+        const dry=out*(1-v("room.X_w")), supply=out-moist;
+        assert(Math.abs(dry*3600/0.45359237/6865-1)<0.001,"乾空氣流率不符線圖");
+        // Recover inlet water fraction independently from Buildings.Media.Air enthalpy.
+        const deltaT=(54-32)*5/9;
+        const x=(v("supply.ports[1].h_outflow")-1006*deltaT)/(2501014.5+(1860-1006)*deltaT);
+        assert(Math.abs(x/(1-x)-chartW)<1e-5,"送風含濕比不符教材入口狀態");
+        assert(Math.abs(supply*x+moist-out*v("room.X_w"))<1e-9 && Math.abs(v("room.mWat_flow")-moist)<1e-10,"室內水分不守恆");
+        assert(Math.abs(v("roomT.T")-(273.15+43*5/9))<1e-6 && v("roomRH.phi")>0 && v("roomRH.phi")<1,"室內狀態不符");
+        assert(Math.abs(out*v("room.ports[2].h_outflow")-supply*v("supply.ports[1].h_outflow")-total)<1e-5,"室內能量不守恆");
+        assert(Math.abs(sensible/total-0.8)<1e-9 && Math.abs(total-sensible-latent)<1e-6,"顯熱比或負荷分配不符");
+        assert(Math.abs(total*3600/1055.05585262/analytic-1)<0.001,"總負荷與比熱公式偏差超過 0.1%");
+        for (const [q,chart] of [[total,42600],[sensible,34100],[latent,8500]])
+          assert(Math.abs(q*3600/1055.05585262/chart-1)<0.035,"與教材線圖負荷偏差超過 3.5%");
+      }
+    }
   }
   if (key==="McQuiston.Example3_7") {
     for (const data of [a,b]) {

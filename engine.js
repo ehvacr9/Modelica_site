@@ -791,6 +791,10 @@ const CircuitEngine = (() => {
     VIn2:"2000*0.0004719474432[m^3/s]",TDry2:"(100-32)*5/9+273.15[K]",TWet2:"(75-32)*5/9+273.15[K]",
     mDesign:"(VIn1+VIn2)*1.2[kg/m^3]"
   },0,60,1e-8);
+  equipmentExample("McQuiston.Example3_8","例題 3-8　室內顯熱與潛熱冷房負荷",{
+    VIn:"1500*0.0004719474432[m^3/s]",TIn:"(54-32)*5/9+273.15[K]",phiIn:0.9,
+    TRoom:"(75-32)*5/9+273.15[K]",SHF:0.8,mDesign:"VIn*1.2[kg/m^3]"
+  },0,60,1e-8);
   equipmentExample("HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl","板式熱交換器出口溫度控制",{
     T_a1_nominal:"333.15[K]",T_b1_nominal:"323.15[K]",T_a2_nominal:"293.15[K]",T_b2_nominal:"313.15[K]",
     m1_flow_nominal:"0.01[kg/s]",m2_flow_nominal:"m1_flow_nominal*(T_a1_nominal-T_b1_nominal)/(T_b2_nominal-T_a2_nominal)"

@@ -516,6 +516,8 @@ const tutorialIcons = (() => {
   const setpoint=(hot,curve)=>[control,axis,face(hot?"flow":"pipe",curve)];
   Object.assign(icons,{
     inverse:[control,ink("M32 25 H88 L79 16 M88 25 L79 34 M88 47 H32 L41 38 M32 47 L41 56")],
+    division:[control,ink("M41 36 H79 M57 21 H63 V25 H57 Z M57 47 H63 V51 H57 Z")],
+    vaporProperty:[control,axis,ink("M45 48 Q56 40 50 30 T55 14 M65 48 Q76 40 70 30 T75 14")],
     product:[control,ink("M44 20 L76 52 M44 52 L76 20")],
     mixAirVolume:[path("dark",disk),air("M24 18 H40 L60 36 H96 M24 54 H40 L60 36"),red("M60 0 V10")],
     dryAirRatio:controller("M38 20 L48 48 L60 26 L72 48 L82 20"),

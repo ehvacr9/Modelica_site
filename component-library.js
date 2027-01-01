@@ -64,8 +64,8 @@ const componentCatalog = {
   ],
   "運算與邏輯": [
     ["濕空氣性質", "wetTemperature dryAirRatio airDensity airFractions", "乾濕球 濕度"],
-    ["物性常數", "steamProperty waterProperty", "Constant 飽和蒸氣 液態水 比焓"],
-    ["數值運算", "gain subtract weightedSum inverse product integralSignal kMinusU plantFeedback ahuFeedback line valveMax temperaturePass humidityX", "math"],
+    ["物性常數", "steamProperty waterProperty vaporProperty", "Constant 飽和蒸氣 液態水 比焓"],
+    ["數值運算", "gain subtract weightedSum inverse product division integralSignal kMinusU plantFeedback ahuFeedback line valveMax temperaturePass humidityX", "math"],
     ["布林邏輯與轉換", "andGate orGate mslOr cdlNot mslNot cdlBooleanToReal mslBooleanToReal", "boolean 邏輯"],
     ["比較與切換", "greater less mslGreater requestThreshold cdlHysteresis mslHysteresis realSelect integerSwitch modeEnabled", "switch"],
     ["時間與速率", "trueDelay fcuTimer rateLimiter", "delay"],
