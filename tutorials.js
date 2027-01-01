@@ -1,5 +1,6 @@
 const TutorialView = (() => {
   const labels = {
+    VIn:"入口風量（1 cfm = 0.0004719474432 m³/s）",TIn:"入口乾球溫度（°F 換算為 K）",TSetAir:"出口乾球設定溫度（°F 換算為 K）",
     tankVolume:"水槽容積（m³）",tankHeight:"水槽高度（m）",insulation:"保溫厚度（m）",
     openingArea:"開口面積（m²）",columnHeight:"空氣柱高度（m）",roomVolume:"室內容積（m³）",indoorStart:"室內初溫（K）",outdoorStart:"室外初溫（K）",
     VRooCor:"核心區容積（m³）",VRooNor:"北區容積（m³）",VRooSou:"南區容積（m³）",VRooEas:"東區容積（m³）",VRooWes:"西區容積（m³）",
@@ -151,6 +152,7 @@ const TutorialView = (() => {
     for (const [family, title] of Object.entries({
       SpaceCooling:"房間冷卻", SimpleHouse:"住宅熱傳與空調",
       Boiler:"鍋爐供暖", CDL:"控制描述語言",
+      McQuiston:"空調工程分析與設計（第 6 版）",
       Storage:"蓄熱水槽", DualFanDualDuct:"雙風機雙風管", Multizone:"多區氣流與通風",
       HeatExchangers:"熱交換器與盤管", DXSystems:"直膨式空調",
       FanCoils:"風機盤管", "SingleZone.VAV":"單區變風量空調",
@@ -178,6 +180,7 @@ const TutorialView = (() => {
     };
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "McQuiston.Example3_4":"標準大氣壓下，將 1,500 cfm、60 °F、相對濕度 90% 的空氣加熱到 110 °F，不增減水分。由入口狀態計算濕空氣質量流率，觀察 heater.Q_flow、outletT.T 和 outletRH.phi。書中焓差法為 83,050 Btu/h，定比熱法為 82,374 Btu/h。以穩態加熱器模擬 60 秒，取感測器穩定後的讀值。預設工況約 24.24 kW（82,724 Btu/h），與兩種解法的差異均小於 0.5%。",
       "VAVCO2.VAVSystemCTControl":"以 MIT 多房間變風量系統示範 CO₂ 需求控制通風。各室依 CO₂ 濃度調節送風，送風機與回風機依壓差信號調速。範例把混合箱風門指令固定為 50%，每天 6 時至 18 時啟用風機。",
       "HydronicConfigurations.InjectionTwoWayVariable":"一次側透過二通閥向二次側注入冰水，以二次側供水溫度調節注入量。兩個末端採用不同負載排程，二次泵浦依遠端壓差調速。可觀察部分負載時的閥門開度、旁通流量及供回水溫差。",
       "HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl":"一次側二通閥依二次側出口溫度調節，觀察設定值階躍變化時的閥位、溫度與熱交換量。",
@@ -228,7 +231,9 @@ const TutorialView = (() => {
       button.className = "button example-item";
       bilingual(button, shortTitles[spec.key] || spec.title, name);
       button.dataset.tutorial = spec.key;
-      button.title = spec.title + "\n" + path(spec.key);
+      const book = group==="McQuiston";
+      const reference = book ? "McQuiston、Parker、Spitler，《空調工程分析與設計》第 6 版（2005），例題 3-4" : path(spec.key);
+      button.title = spec.title + "\n" + reference;
       button.setAttribute("aria-haspopup","dialog");
       button.setAttribute("aria-controls",dialog.id);
       button.onclick = () => {
@@ -237,8 +242,12 @@ const TutorialView = (() => {
         $("tutorial-summary").textContent = spec.title + " · " + spec.startTime + " – " + spec.stopTime + " 秒";
         if (spec.key==="ChillerPlant.Guideline36.ClosedLoop")
           $("tutorial-summary").textContent += " · 執行及匯出時使用事件迴路相容模型。三天模擬較耗時，網頁版僅輸出主要訊號。";
-        $("tutorial-link").textContent = path(spec.key) + " ↗";
-        $("tutorial-link").href = "https://build.openmodelica.org/Documentation/" + path(spec.key) + ".html";
+        const link = $("tutorial-link");
+        $("tutorial-source").textContent = book ? reference : "譯自 Buildings 14.0.0 官方文件的 Information 模型簡介。";
+        link.hidden = book;
+        link.textContent = book ? "" : reference + " ↗";
+        if (book) link.removeAttribute("href");
+        else link.href = "https://build.openmodelica.org/Documentation/" + reference + ".html";
         $("tutorial-preview").replaceChildren(draw(spec.key));
         $("load-tutorial").onclick = () => loadExample(dialog.id, () => load(spec));
         dialog.showModal();

@@ -41,6 +41,7 @@ const WireRouter = (() => {
     dd_splSupNorHot:[[0,0],[3,0],[2,0]],dd_splSupNorCol:[[0,0],[3,0],[2,0]],
     dd_splRetRoo1:[[2,0],[3,0],[0,0]],dd_splRetNor:[[2,0],[3,0],[0,0]],
     dd_splRetSou:[[2,0],[0,0],[3,0]],dd_splRetEas:[[2,0],[0,0],[3,0]],
+    supplyAirHeater:topSignal,
     plateValve:topSignal,hotPID:[[0,0],[3,0],[2,0]],
     plateNTU:[[0,12],[2,-12],[2,12],[0,-12]],
     flowWetCoil:[[0,12],[2,-12],[2,12],[0,-12]],

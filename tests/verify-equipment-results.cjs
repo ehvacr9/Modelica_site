@@ -16,6 +16,8 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 // Control events are also compared independently at their actual timestamps.
 const dual = "DualFanDualDuct.ClosedLoop";
 const checks = {
+  "McQuiston.Example3_4": {"heater.Q_flow":0.001,"heater.sta_a.X[1]":1e-9,"heater.sta_b.X[1]":1e-9,
+    "outletT.T":0.0001,"outletRH.phi":1e-6},
   "HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl": {"temSen.T":0.001,"hex.Q2_flow":0.01},
   "Storage.Stratified": {"dH.y":0.001,"tanSim.m_flow":1e-6,"tanEnh.m_flow":1e-6},
   "HeatExchangers.WetCoilCounterFlowMassFlow": {"hex.Q2_flow":0.1,"hex.mWat_flow":1e-7,"hex.m2_flow":1e-5},
@@ -119,6 +121,21 @@ function verify(key) {
     }));
     assert(dt<=limit,name+" 事件時間差 "+dt);
     events[name]={count:x.length,dt};
+  }
+  if (key==="McQuiston.Example3_4") {
+    for (const data of [a,b]) {
+      const series=name=>data.columns[data.index.get(name)];
+      const q=series("heater.Q_flow"), xin=series("heater.sta_a.X[1]"), xout=series("heater.sta_b.X[1]");
+      // Independent textbook checks. Use the IT Btu and keep sensor lag out of the steady-state target.
+      for (const i of data.grid) {
+        const btuH=q[i]*3600/1055.05585262;
+        for (const reference of [83050,82374])
+          assert(Math.abs(btuH/reference-1)<0.005,"例題 3-4 加熱量超過書中解答的 0.5% 差異");
+        assert(xin[i]>0 && Math.abs(xin[i]-xout[i])<1e-10,"等濕加熱不應改變含濕比");
+      }
+      assert(Math.abs(series("outletT.T").at(-1)-(273.15+78*5/9))<1e-5,"送風溫度未達 110 °F");
+      assert(series("outletRH.phi").at(-1)>0 && series("outletRH.phi").at(-1)<0.9,"加熱後相對濕度應下降");
+    }
   }
   if (key===dual) {
     checkEvents("occSch.occupied",0.001);

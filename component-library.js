@@ -14,6 +14,7 @@ const componentCatalog = {
     ["末端與散熱設備", "branchLoad radiator heater", "末端"]
   ],
   "盤管與熱交換器": [
+    ["空氣加熱器", "supplyAirHeater", "Heater_T 加熱盤管"],
     ["水盤管", "coolingCoil ratedWetCoil flowWetCoil plateNTU dryCoil", "coil 冰水盤管"],
     ["直膨盤管", "dxSingleSpeed dxMultiStage dxVariableSpeed", "DX coil 直接膨脹"],
     ["熱回收與自然冷卻", "heatRecovery dxRecovery economizer", "HX heat exchanger 熱交換器"]
@@ -41,7 +42,7 @@ const componentCatalog = {
     ["熱源與溫度邊界", "fixedTemperature prescribedTemperature temperatureInput fixedHeatFlow heatInput testHeat", "熱源"]
   ],
   "流體邊界": [
-    ["外氣與空氣流量源", "outside dxOutside outdoorFlow returnFlow inletAir variableAirSink", "air"],
+    ["外氣與空氣流量源", "outside dxOutside outdoorFlow returnFlow inletAir variableAirSink moistAirSupply", "air"],
     ["空氣壓力邊界", "airBoundary airSink testAir outsidePressure ahuAir2 ahuAir3 airSix", "air"],
     ["水流量源", "waterSource eirSource variableWaterSink", "water"],
     ["水壓與水溫邊界", "waterSink testWater inletWater tankSupply tankReturn returnWater waterRef ahuWater fcuWater1 fcuWater3", "water"]

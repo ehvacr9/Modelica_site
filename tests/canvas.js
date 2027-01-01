@@ -20,13 +20,13 @@ document.getElementById("app").addEventListener("load", async event => {
     const category = doc.querySelector('[data-category="房間與熱傳"]');
     const examples = $("example-library"), spaceCooling = examples.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 33 && groups.every(group => !group.open),
+    assert(groups.length === 34 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
     const families = [...examples.querySelectorAll(":scope > details")];
     assert(families.map(group=>group.querySelector("summary small")?.textContent).join(",")===
-      "SpaceCooling,SimpleHouse,Boiler,CDL,Storage,DualFanDualDuct,Multizone,HeatExchangers,DXSystems,FanCoils,SingleZone.VAV,VAVReheat,VAVCO2,Movers,HydronicConfigurations,Chillers,CoolingTowers,ChillerPlant","範例分類順序錯誤");
+      "SpaceCooling,SimpleHouse,Boiler,CDL,McQuiston,Storage,DualFanDualDuct,Multizone,HeatExchangers,DXSystems,FanCoils,SingleZone.VAV,VAVReheat,VAVCO2,Movers,HydronicConfigurations,Chillers,CoolingTowers,ChillerPlant","範例分類順序錯誤");
     const entries = [...examples.querySelectorAll("button")];
-    assert(entries.length===44 && [...families.map(group=>group.firstElementChild),...entries].every(el=>
+    assert(entries.length===45 && [...families.map(group=>group.firstElementChild),...entries].every(el=>
       /[一-鿿]/.test(el.textContent) && el.querySelector("small")?.textContent),"每個分類和範例都應有中英文名稱");
     const plant = families.at(-1);
     assert(!plant.querySelector("details, p, a") &&
@@ -334,13 +334,14 @@ document.getElementById("app").addEventListener("load", async event => {
     try {
       const engine = app.eval("CircuitEngine");
       const buttons = [...doc.querySelectorAll("#example-library [data-tutorial]")];
-      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 42, "缺少教學範例");
+      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 43, "缺少教學範例");
       $("tab-modeling").click();
       $("tab-model-view").click();
       for (const button of buttons) {
         const key = button.dataset.tutorial;
         button.click();
-        assert($("tutorial-description").textContent.trim().length > 8 && $("tutorial-link").href.endsWith((engine.equipmentExamples.has(key) && !/^(VAVCO2|DualFanDualDuct)\./.test(key) ? "Examples."+key.split(".").at(-1) : key) + ".html"),key + " 缺少官方說明");
+        if (key==="McQuiston.Example3_4") assert($("tutorial-link").hidden && $("tutorial-source").textContent.includes("例題 3-4") && $("tutorial-description").textContent.includes("83,050"),"教材出處與解答遺失");
+        else assert($("tutorial-description").textContent.trim().length > 8 && $("tutorial-link").href.endsWith((engine.equipmentExamples.has(key) && !/^(VAVCO2|DualFanDualDuct)\./.test(key) ? "Examples."+key.split(".").at(-1) : key) + ".html"),key + " 缺少官方說明");
         assert($("tutorial-dialog").open && $("tutorial-heading").textContent === key &&
           $("tutorial-preview").querySelector(".tutorial-diagram > path"), key + " 預覽失敗");
         const zoom = $("tutorial-preview").querySelector(".diagram-zoom");
@@ -362,6 +363,7 @@ document.getElementById("app").addEventListener("load", async event => {
         $("load-tutorial").click();
         checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");
+        if (key==="McQuiston.Example3_4") assert(app.variableQuantity("heater.Q_flow")?.unit==="W" && app.variableQuantity("outletRH.phi")?.unit==="1","教材結果單位錯誤");
         if (key==="DXSystems.SpaceCooling") {
           assert(app.variableQuantity("sinSpePow.y")?.unit==="J" && app.variableQuantity("rooMulSpe.TRoo")?.unit==="K","直膨空調結果單位不符");
         }
@@ -684,11 +686,11 @@ document.getElementById("app").addEventListener("load", async event => {
       p.getAttribute("d") === wires[i].getAttribute("d")), "縮圖配線應符合建模畫布");
   }
 
-  test("all 44 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
+  test("all 45 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
     const engine = app.eval("CircuitEngine"), routing = app.eval("WireRouter");
     const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
       key => () => app.installModel(engine.createTutorial(key)))];
-    assert(loaders.length === 44, "應檢查全部範例");
+    assert(loaders.length === 45, "應檢查全部範例");
     function inspect(show) {
       $("toggle-port-names").checked = show;
       $("toggle-port-names").dispatchEvent(new app.Event("change"));

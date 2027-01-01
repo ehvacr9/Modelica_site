@@ -302,6 +302,7 @@ test("large event traces preserve both sides without increasing the cell budget"
 
 test("HVAC equipment examples retain the official periods, connections and editable operating points",()=>{
   const cases=[
+    ["McQuiston.Example3_4",0,60,7,5,"phiIn",0.6,"connect(inlet.ports[1], heater.port_a)"],
     ["HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl",0,3600,10,9,"T_a1_nominal","335[K]","connect(P.y, val.y)"],
     ["Storage.Stratified",0,10800,18,21,"tankVolume","4[m^3]","connect(tanEnh.port_b, HOut_flow1.port_a)"],
     ["HeatExchangers.WetCoilCounterFlowMassFlow",0,3600,15,13,"phiIn",0.7,"connect(hex.port_b2, senRelHum.port_a)"],

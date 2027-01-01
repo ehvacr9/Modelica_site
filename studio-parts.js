@@ -401,6 +401,16 @@ const StudioParts = (() => {
     {k:0.1,Ti:60,r:10000,y_reset:0,reverseActing:true});
   add("valveMax","最大閥門開度",logic,cdl+"Reals.Max","i:u1 o:y i:u2");
   add("temperaturePass","水溫設定值傳遞",logic,"Modelica.Blocks.Routing.RealPassThrough","i:u o:y");
+  // Convert actual inlet volume to wet-air mass at standard atmospheric pressure.
+  // Buildings.Media.Air uses a simplified density, so use the gas mixture here.
+  add("moistAirSupply","濕空氣體積流量源（標準大氣壓）","流體邊界",fluid+"Sources.MassFlowSource_T","a:ports[1]",
+    {VIn:1,TIn:293.15,phiIn:0.5},{...air,fixed:["nPorts=1"],custom:([v,t,phi])=>{
+      const x="Buildings.Utilities.Psychrometrics.Functions.X_pTphi(101325,"+t+","+phi+")";
+      return ["T="+t,"X={"+x+",1-"+x+"}","m_flow=("+v+")*101325/((287.05+(461.52-287.05)*"+x+")*("+t+"))"];
+    }});
+  add("supplyAirHeater","送風溫度控制加熱器",equipment,fluid+"HeatExchangers.Heater_T",
+    "a:port_a a:port_b i:TSet",{m_flow_nominal:1,dp_nominal:0},
+    {...air,fixed:["energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState","show_T=true"]});
   add("plateNTU","逆流板式熱交換器",equipment,fluid+"HeatExchangers.PlateHeatExchangerEffectivenessNTU",
     "w:port_a1 w:port_b1 w:port_a2 w:port_b2",{m1_flow_nominal:0.01,m2_flow_nominal:0.005,eps_nominal:0.5,dp1_nominal:0,dp2_nominal:3000},
     {sides:["water","water"],fixed:["show_T=true","use_Q_flow_nominal=false","configuration=Buildings.Fluid.Types.HeatExchangerConfiguration.CounterFlow"]});
@@ -677,6 +687,17 @@ const StudioParts = (() => {
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
     const family=spec.key.split(".")[0];
+    if (family==="McQuiston") {
+      put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("inlet","moistAirSupply",0,1,{VIn:"VIn",TIn:"TIn",phiIn:"phiIn"},90);
+      put("heater","supplyAirHeater",1,1,flow("mDesign"));
+      put("setPoint","constant",1,0,{k:"TSetAir"},180);
+      put("outletT","testProbe",2,1,flow("mDesign"));
+      put("outletRH","humidityProbe",3,1,flow("mDesign"));
+      put("outlet","airSink",4,1);
+      return assembleCircuit(spec,components,[["inlet.ports[1]","heater.port_a"],["setPoint.y","heater.TSet"],
+        ["heater.port_b","outletT.port_a"],["outletT.port_b","outletRH.port_a"],["outletRH.port_b","outlet.ports[1]"]]);
+    }
     if (!["DXSystems","VAVCO2","Multizone","DualFanDualDuct"].includes(family) && spec.key!=="Movers.StaticReset") put("MediumW","waterMedium",0,0,{},0);
     if (["DXSystems","HeatExchangers","VAVCO2","Multizone"].includes(family) && !spec.key.includes("PlateHeat") || spec.key==="Movers.StaticReset") put("MediumA","medium",family==="VAVCO2"?7:1,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
     if(family==="DualFanDualDuct") {
@@ -1314,6 +1335,7 @@ const StudioParts = (() => {
     phiAirEnt_nominal:"額定進風相對濕度",TLiqEnt_nominal:"設計進水溫度（K）",TLiqLvg_nominal:"設計出水溫度（K）",
     dpTer_nominal:"末端額定壓降（Pa）",startHour:"啟用時刻（h）",endHour:"停用時刻（h）",r:"控制誤差尺度",y_reset:"重設輸出值",
     Q_flow:"熱負載（W）",mA_flow_nominal:"額定空氣質量流率（kg/s）",
+    VIn:"入口體積流率（m³/s）",TIn:"入口乾球溫度（K）",phiIn:"入口相對濕度 0 至 1",
     T_a1_nominal:"設計冰水入口溫度（K）",T_b1_nominal:"設計冰水出口溫度（K）",
     T_a2_nominal:"設計空氣入口溫度（K）",T_b2_nominal:"設計空氣出口溫度（K）",
     VMax:"零揚程體積流率（m³/s）",dpMax:"截止壓差（Pa）",height:"變化量",offset:"初始值",
@@ -1371,7 +1393,7 @@ const StudioParts = (() => {
           field==="dp_nominal" && !["pressurePump","condenserPump"].includes(type) ? "額定壓降 (Pa)" :
           field==="Q_flow_nominal" && type.startsWith("dx") ? "額定冷卻能力（W，負值）" :
           field==="Q_flow_nominal" ? (type==="testTower" || type==="towerData" || type==="radiator" ? "額定散熱能力 (W)" : "額定供熱能力 (W)") : labels[field] || field,
-        default:value,type:typeof value==="boolean"?"boolean":"real",min:-1e12,max:1e12
+        default:value,type:typeof value==="boolean"?"boolean":"real",min:type==="moistAirSupply"?0:-1e12,max:field==="phiIn"?1:1e12
       }));
     }
   }

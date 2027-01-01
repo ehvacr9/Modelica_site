@@ -2743,7 +2743,8 @@ function variableQuantity(name) {
     FlowControlled_dp:resultMetadata.get("dp"),
     FlowControlled_m_flow:resultMetadata.get("m_flow")
   })[mover];
-  const metadata = moverSignal || (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
+  const metadata = moverSignal || (component.type==="humidityProbe" && field==="phi" && {quantity:"相對濕度",unit:"1"}) ||
+    (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
     (component.type==="g36Plant" && plantReadings.get(field)) ||
     resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
   if (!metadata) return null;
