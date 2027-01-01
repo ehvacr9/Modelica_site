@@ -68,37 +68,57 @@ const TutorialView = (() => {
     if (text) el.textContent = text;
     return el;
   }
-  // Each group references the original components. No second simulation model.
-  const inletIds="wetBulb dryBulb pressure solveRH psychrometer composition density massFlow inlet";
-  const inletNote="由乾球、濕球與氣壓反求相對濕度，再求組成和密度。入口體積流率乘以密度，得到濕空氣質量流率（kg/s）。";
-  const readings=["出口量測","outletT outletRH outlet","讀取乾球溫度（K）和相對濕度（0～1）。壓力邊界維持標準大氣壓。"];
-  const groups={
-    "McQuiston.Example3_4":[
-      ["入口空氣","inlet","用入口風量、乾球溫度和相對濕度決定濕空氣質量流率與含濕比。"],
-      ["等濕加熱","heater setPoint","將空氣加熱至指定溫度。水蒸氣質量不變，供熱量見 heater.Q_flow（W）。"],readings],
+  // Display-only hierarchy. All editing and code generation use the original graph.
+  const inlet="wetBulb dryBulb pressure solveRH psychrometer composition density massFlow";
+  const supplyNote="乾球與濕球溫度（K）及標準大氣壓決定相對濕度。由水蒸氣質量分率與密度，將實際風量（m³/s）換成濕空氣質量流率（kg/s），送入空氣源。";
+  const targets="targetT targetRH targetX waterBalance ";
+  const blocks={
+    "McQuiston.Example3_4":[["heater","等濕加熱","setPoint","設定溫度 TSet（K）送入加熱器。供熱量 heater.Q_flow（W）由進出口比焓差與流率決定。"]],
     "McQuiston.Example3_5":[
-      ["入口空氣",inletIds,inletNote],
-      ["冷卻與除濕","volume targetT targetRH targetX waterBalance airHeat coldSide","指定出口溫度與相對濕度，反求除水量。airHeat.Q_flow（W）為空氣側冷卻量。"],
-      ["凝結水熱平衡","condensate drain drainHeat netCooling","凝結水流率乘以液態水比焓即為排水帶走的熱量。自空氣側冷卻量扣除後得到 netCooling.y（W）。"],readings],
-    "McQuiston.Example3_6":[
-      ["入口與預熱","inlet heater tempBalance targetT airTemp","利用最終出口溫度反求等濕預熱所需的加熱量 heater.Q_flow（W）。"],
-      ["蒸氣加濕","volume targetRH targetX waterBalance steam steamHeat injection","由目標含濕量反求蒸氣流率 volume.mWat_flow（kg/s）。以飽和蒸氣比焓計算加濕帶入的熱量。"],readings],
-    "McQuiston.Example3_7":[
-      ...[1,2].map(i=>["入口氣流 "+i,inletIds.split(" ").map(id=>id+i).join(" "),inletNote]),
-      ["絕熱混合","mix","兩股氣流在標準大氣壓下混合，沒有外部熱交換。依乾空氣質量流率加權求混合含濕比。"],
-      ["混合空氣量測","outletT outletRH water outlet ratio mixedWet","由乾球和相對濕度求濕球溫度。將水蒸氣質量分率 X 換算為乾基含濕比 X / (1 − X)。"]]
+      ["inlet","乾濕球空氣源",inlet,supplyNote],
+      ["volume","冷卻與除濕",targets+"condensate drain drainHeat netCooling airHeat coldSide",
+        "指定出口乾球溫度與相對濕度，反求除濕量。空氣側冷卻量 airHeat.Q_flow 扣除凝結水帶走的熱量 drainHeat.y，即為淨冷卻量 netCooling.y（W）。"]],
+    "McQuiston.Example3_6":[["volume","蒸氣加濕控制",targets+"tempBalance airTemp steam steamHeat injection",
+      "以出口溫度反求加熱器控制訊號 tempBalance.y2。由目標含濕量反求蒸氣流率 volume.mWat_flow（kg/s），乘上飽和蒸氣比焓得到熱量 steamHeat.y（W）。",
+      {"tempBalance.pin3":"pin2"}]],
+    "McQuiston.Example3_7":[1,2].map(i=>["inlet"+i,"乾濕球空氣源 "+i,inlet.split(" ").map(id=>id+i).join(" "),supplyNote,
+      i===1?{"pressure1.pin0":"pin1"}:{}])
   };
-  function subsystemGroups(data) {
-    const entries=groups[data.tutorial];
-    if (!entries) return;
-    const ids=new Set(data.components.map(p=>p.id));
-    const sections=entries.map(([title,list,note])=>({title,ids:list.split(" "),note}));
-    if (!ids.delete("MediumA") || !sections.every(section=>section.ids.every(id=>ids.delete(id))) || ids.size) return;
-    return sections;
+  function hierarchy(data) {
+    const specs=blocks[data.tutorial];
+    if (!specs) return;
+    const parts=new Map(data.components.map(p=>[p.id,p]));
+    const owners=new Map(), groups=new Map();
+    for (const [id,title,list,note,ports={}] of specs) {
+      const ids=[id,...list.split(" ")];
+      if (!ids.every(key=>parts.has(key))) return;
+      const group={id,title,ids,note,ports};
+      groups.set(id,group);
+      for (const key of ids) owners.set(key,group);
+    }
+    const visible=p=>!owners.has(p.id)||groups.has(p.id);
+    const components=data.components.filter(visible);
+    const wires=[], indices=[], exposed=new Set(), proxies=new Map();
+    function project(end) {
+      const group=owners.get(end.id);
+      if (!group) return end;
+      const port=visible(end)?end.port:group.ports[end.id+"."+end.port];
+      if (!port) return;
+      const key=group.id+"."+port;
+      exposed.add(key);
+      if (!visible(end)) proxies.set(key,end);
+      return {id:group.id,port};
+    }
+    for (const [index,w] of data.wires.entries()) {
+      if (owners.has(w.from.id) && owners.get(w.from.id)===owners.get(w.to.id)) continue;
+      const from=project(w.from),to=project(w.to);
+      if (!from || !to) return;
+      indices.push(index);
+      wires.push(from.id===w.from.id && to.id===w.to.id && !w.branch ? w : {from,to});
+    }
+    return {groups,components,wires,indices,exposed,proxies,visible};
   }
-  function subsystemView(data,index) {
-    const sections=subsystemGroups(data);
-    if (!sections) return;
+  function inspect(data,group) {
     const panel=$("subsystem-view");
     panel.replaceChildren();
     function add(parent,tag,text,action) {
@@ -109,50 +129,39 @@ const TutorialView = (() => {
       return el;
     }
     const head=add(panel,"header","");
-    const section=sections[index];
-    if (section) add(head,"button","← 子系統總覽",()=>subsystemView(data));
-    add(head,"strong",section?.title || CircuitEngine.tutorials.get(data.tutorial).title);
-    add(head,"button","完整畫布",()=>$("tab-model-view").click());
-    const parts=new Map(data.components.map(p=>[p.id,p]));
-    const open=id=>{selectNode(parts.get(id)); showComponentPreview(parts.get(id).type,true);};
-    if (!section) {
-      const grid=add(panel,"div","");
-      grid.className="subsystem-grid";
-      grid.dataset.example=data.tutorial.slice(-1);
-      // Drain heat branches off the cooler. Both inlet streams feed the mixer.
-      const adjacent=({"5":[1,3,1],"7":[2,2,3]})[grid.dataset.example] || [1,2];
-      for (const [i,s] of sections.entries()) {
-        const button=add(grid,"button","",()=>subsystemView(data,i));
-        const representative=s.ids.find(id=>id.startsWith("inlet")) || s.ids[0];
-        const part=parts.get(representative);
-        const icon=symbol(part.type,part.rotation);
-        icon.setAttribute("viewBox","20 -4 80 80");
-        button.append(icon);
-        const next=sections[adjacent[i]];
-        if (next && data.wires.some(({from,to})=>
-          (s.ids.includes(from.id) && next.ids.includes(to.id)) || (s.ids.includes(to.id) && next.ids.includes(from.id))))
-          button.classList.add("linked");
-        add(button,"strong",s.title);
-        add(button,"small",s.ids.length+" 個元件　查看 ›");
-      }
-      add(panel,"button","共用介質 · MediumA",()=>open("MediumA"));
-      return;
-    }
-    add(panel,"p",section.note);
-    const inside=id=>section.ids.includes(id);
+    add(head,"strong",group.title+" · "+group.id);
+    add(head,"button","返回畫布",()=>panel.close());
+    add(panel,"p",group.note);
+    const inside=id=>group.ids.includes(id);
     const components=data.components.filter(p=>inside(p.id));
     const wires=data.wires.filter(w=>inside(w.from.id)&&inside(w.to.id)).map(({from,to})=>({from,to}));
     const figure=add(panel,"div","");
     figure.className="subsystem-diagram";
-    figure.append(draw(section.title,{components,wires}));
+    figure.append(draw(group.title,{components,wires}));
     const chips=add(panel,"div","");
     chips.className="subsystem-parts";
-    for (const p of components) add(chips,"button",p.id+" · "+definitions[p.type].name,()=>open(p.id));
+    for (const p of components) add(chips,"button",p.id+" · "+definitions[p.type].name,()=>showComponentPreview(p.type,true));
     const boundary=add(panel,"details","");
     const external=data.wires.filter(w=>inside(w.from.id)!==inside(w.to.id));
-    add(boundary,"summary","跨子系統連線（"+external.length+"）");
-    const pin=e=>e.id+"."+StudioParts.parts[parts.get(e.id).type].connectors[e.port];
+    add(boundary,"summary","對外接線（"+external.length+"）");
+    const parts=new Map(data.components.map(p=>[p.id,p]));
+    const pin=e=>e.id+"."+CircuitEngine.connectorName(parts.get(e.id).type,e.port,parts.get(e.id));
     for (const w of external) add(boundary,"div",pin(w.from)+" ↔ "+pin(w.to));
+    const code=add(panel,"details","");
+    add(code,"summary","Modelica 程式碼（元件宣告與接線）");
+    try {
+      const lines=CircuitEngine.generate(data).split("\n");
+      const names=new Set(group.ids);
+      add(code,"pre",lines.filter(line=>{
+        const match=line.match(/^\s*[\w.]+\s+(\w+)[(;]/);
+        if (match && names.has(match[1])) return true;
+        return /^\s*connect\(/.test(line) && [...line.matchAll(/[(,]\s*(\w+)\./g)].some(m=>names.has(m[1]));
+      }).join("\n"));
+    } catch(e) { add(code,"p",e.message); }
+    add(panel,"button","展開全部並編輯",()=>{panel.close(); $("toggle-subsystems").click();});
+    panel.setAttribute("aria-label",group.title);
+    panel.showModal();
+    panel.scrollTop=0;
   }
   function draw(key,subset) {
     const sample = subset || (key === "SpaceCooling.System1" ? system1Model() :
@@ -222,7 +231,7 @@ const TutorialView = (() => {
     const parameterDescriptions = {};
     for (const k of Object.keys(spec.parameters)) parameterDescriptions[k] = labels[k] || exampleDescriptions[k] || k;
     installModel({...CircuitEngine.createTutorial(spec.key),parameterDescriptions});
-    if (model.tutorial===spec.key && subsystemGroups(model)) $("tab-subsystem").click();
+    if (model.tutorial===spec.key && hierarchy(model)) setFolded(true);
   }
   function init() {
     const groups = new Map();
@@ -348,5 +357,5 @@ const TutorialView = (() => {
     $("close-tutorial").onclick = () => dialog.close();
     dialog.onkeydown = event => event.stopPropagation();
   }
-  return {init,draw,subsystemView,subsystemGroups};
+  return {init,draw,hierarchy,inspect};
 })();

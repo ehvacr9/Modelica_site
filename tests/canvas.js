@@ -371,22 +371,21 @@ document.getElementById("app").addEventListener("load", async event => {
         const thumbnailLabels = previewLabels($("tutorial-preview"));
         $("load-tutorial").click();
         if (key.startsWith("McQuiston.")) {
-          const cards=()=>doc.querySelectorAll(".subsystem-grid button");
-          const count=cards().length;
-          assert(!$("subsystem-view").hidden && count>=3,key+" 子系統總覽");
-          let total=1;
-          for(let i=0;i<count;i++) {
-            cards()[i].click();
-            const parts=doc.querySelectorAll(".subsystem-parts button");
-            total+=parts.length;
-            assert(parts.length && doc.querySelector(".subsystem-diagram svg") && doc.querySelector("#subsystem-view details div"),key+" 子系統內容 "+i);
-            parts[0].click();
+          const blocks=doc.querySelectorAll("#canvas-world .enter-subsystem");
+          assert(blocks.length && !$("model-view").hidden,key+" 畫布子系統");
+          const original=app.eval("CircuitEngine.generate(model,true)");
+          for(const block of blocks) {
+            block.click();
+            const panel=$("subsystem-view");
+            assert(panel.open && panel.querySelector(".subsystem-diagram .tutorial-diagram > path") &&
+              panel.querySelector("pre").textContent.includes("connect("),key+" 子系統連線及程式碼");
+            panel.querySelector(".subsystem-parts button").click();
             assert($("component-dialog").open && $("component-description").textContent.length>8,key+" 元件說明");
             $("component-dialog").close();
-            doc.querySelector("#subsystem-view header button").click();
+            panel.close();
           }
-          assert(total===app.eval("model.components.length"),key+" 子系統缺少元件");
-          $("tab-model-view").click();
+          $("toggle-subsystems").click();
+          assert(!doc.querySelector("#canvas-world .node[hidden]") && original===app.eval("CircuitEngine.generate(model,true)"),key+" 展開改變模型");
         }
         checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");

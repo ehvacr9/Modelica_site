@@ -732,7 +732,7 @@ const StudioParts = (() => {
     let links;
     const family=spec.key.split(".")[0];
     if (spec.key==="McQuiston.Example3_7") {
-      put("MediumA","medium",0,4,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("MediumA","medium",4,4,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
       links=[];
       for(const i of [1,2]) {
         const y=i===1?0:5;
@@ -767,7 +767,7 @@ const StudioParts = (() => {
     }
     if (["McQuiston.Example3_5","McQuiston.Example3_6"].includes(spec.key)) {
       const cool=spec.key.endsWith("_5"), x=cool?5:3;
-      put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      put("MediumA","medium",cool?4:0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
       put("volume","moistVolume",x,3,flow("mDesign"));
       put("outletT","testProbe",x+1,3,flow("mDesign"));
       put("outletRH","humidityProbe",x+2,3,flow("mDesign"));

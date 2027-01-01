@@ -42,7 +42,7 @@ const WireRouter = (() => {
     dd_splRetRoo1:[[2,0],[3,0],[0,0]],dd_splRetNor:[[2,0],[3,0],[0,0]],
     dd_splRetSou:[[2,0],[0,0],[3,0]],dd_splRetEas:[[2,0],[0,0],[3,0]],
     supplyAirHeater:topSignal,airHeaterU:topSignal,
-    mixAirVolume:[[0,-18],[0,18],[2,0],[1,0]],waterFractionProbe:topSignal,dryAirRatio:[[0,0],[2,0]],
+    mixAirVolume:[[0,18],[0,-18],[2,0],[1,0]],waterFractionProbe:topSignal,dryAirRatio:[[0,0],[2,0]],
     moistVolume:[[0,0],[2,0],[1,0],[3,0],[1,24]],
     heatMeter:topSignal,airFlowTX:[[2,0],[0,-12],[0,12]],
     inverse:[[0,0],[3,-24],[2,0],[3,0]],product:[[0,12],[0,-12],[2,0]],
