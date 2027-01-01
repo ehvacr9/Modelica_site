@@ -284,7 +284,7 @@ const gradientColors = {
   waterSink: ["#e6e6e6", "#303030"],
   waterSource: ["#aad5ff", "#000000"],
   ...Object.fromEntries(["airSpace","dd_amb","airBoundary","airSix","dxOutside","testAir","outsidePressure","ahuAir2","ahuAir3","airSink"].map(t=>[t,["#777f8e","#171f29"]])),
-  ...Object.fromEntries(["wetBulbSupply","dd_fanSupHot","dd_fanSupCol","dd_fanRet","dd_pumPreHea","dd_sinHea","dd_sinCoo","dd_souHea","dd_souCoo",
+  ...Object.fromEntries(["airFlowTX","dd_fanSupHot","dd_fanSupCol","dd_fanRet","dd_pumPreHea","dd_sinHea","dd_sinCoo","dd_souHea","dd_souCoo",
       "tankSupply","tankReturn","variableAirSink","variableWaterSink","airFan","plantFan","pressureFan","waterPump","presetPump","pressurePump",
       "condenserPump","fcuWater1","fcuWater3","ahuWater","outdoorFlow","returnFlow","speedPump","fixedSpeedPump","primaryPump","curveFan","eulerFan","efficiencyFan",
     "supplyDpFan","returnDpFan","dxFan","inletAir","inletWater","eirSource","testWater","waterRef","returnWater"]
@@ -2641,10 +2641,7 @@ const resultFields = [
   ["溫度","K","TAirSup TSupSet TZonCooSet TZonHeaSet TOccCooSet TOccHeaSet TSup TUnoCooSet TUnoHeaSet TZon"],
   ["溫差","K","setAdj TRan TAppAct"], ["溫度","K","TLvg TEvaLvg TConLvg TRoo TSet TOut"],
   ["部分負載率","1","PLR1 PLR2"], ["性能係數","1","COP"], ["轉速比","1","speRat"],
-  ["空氣側冷卻量","W","QAir_flow"], ["凝結水帶走的熱量","W","QDrain_flow"],
-  ["蒸氣質量流率","kg/s","mSteam_flow"], ["蒸氣焓流率","W","QSteam_flow"], ["蒸氣比焓","J/kg","hSteam"],
-  ["加熱器出口設定溫度","K","TPre"], ["濕空氣比焓","J/kg","hPre hTarget"],
-  ["凝結水流率","kg/s","mCond_flow"], ["乾空氣質量流率","kg/s","mDry_flow"], ["含濕比","kg/kg","WIn WOut"],
+  ["加入水分流率","kg/s","mWat_flow"], ["水蒸氣質量分率","kg/kg","X_w"],
   ["熱傳率","W","QEva_flow QCon_flow"], ["時間","s","tNexOcc warUpTim cooDowTim"],
   ["風機轉速比","1","yFan_actual yFan uFan"], ["盤管控制訊號","1","yCooCoi yHeaCoi uCoo uHea"],
   ["室內熱得密度","W/m²","qGai_flow[1] qGai_flow[2] qGai_flow[3]"],
@@ -2727,6 +2724,14 @@ function resultDescription(name, metadata) {
   return port ? port[1]+" 端口"+quantity : quantity;
 }
 
+const psychrometricSignals = new Map([
+  ["condensate.y",{quantity:"凝結水流率",unit:"kg/s"}],
+  ["netCooling.y",{quantity:"淨冷卻量",unit:"W"}],
+  ["drainHeat.y",{quantity:"凝結水帶走的熱量",unit:"W"}],
+  ["steamHeat.y",{quantity:"蒸氣帶入的熱量",unit:"W"}],
+  ["massFlow.y",{quantity:"濕空氣質量流率",unit:"kg/s"}]
+]);
+
 function variableQuantity(name) {
   if (name === "time") return {quantity: "時間", unit: "s"};
   const derivative = /^der\((.+)\)$/.exec(name);
@@ -2747,7 +2752,8 @@ function variableQuantity(name) {
     FlowControlled_dp:resultMetadata.get("dp"),
     FlowControlled_m_flow:resultMetadata.get("m_flow")
   })[mover];
-  const metadata = moverSignal || (component.type==="humidityProbe" && field==="phi" && {quantity:"相對濕度",unit:"1"}) ||
+  const signal = /^McQuiston\.Example3_[56]$/.test(model.tutorial) && psychrometricSignals.get(parts.join("."));
+  const metadata = signal || moverSignal || (component.type==="humidityProbe" && field==="phi" && {quantity:"相對濕度",unit:"1"}) ||
     (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
     (component.type==="g36Plant" && plantReadings.get(field)) ||
     resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
@@ -3846,10 +3852,7 @@ function showComponentPreview(type) {
   $("component-heading").textContent = def.name;
   $("component-class").textContent = def.modelicaClass;
   $("component-description").textContent = componentInfo[type];
-  const link = $("component-doc-link");
-  link.parentElement.hidden = !!StudioParts.parts[type]?.body;
-  if (link.parentElement.hidden) link.removeAttribute("href");
-  else link.href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
+  $("component-doc-link").href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
   $("component-thumbnail").replaceChildren(componentThumbnail(type));
   $("component-dialog").showModal();
 }

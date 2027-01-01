@@ -14,9 +14,7 @@ const componentCatalog = {
     ["末端與散熱設備", "branchLoad radiator heater", "末端"]
   ],
   "盤管與熱交換器": [
-    ["冷卻與除濕", "dryingCooler", "濕空氣 凝結水 dehumidifier"],
-    ["蒸氣加濕", "steamHumidifier satSteamEnthalpy", "絕熱加濕 飽和水蒸氣 IF97 humidifier"],
-    ["空氣加熱器", "supplyAirHeater", "Heater_T 加熱盤管"],
+    ["空氣加熱器", "supplyAirHeater airHeaterU", "Heater_T 加熱盤管"],
     ["水盤管", "coolingCoil ratedWetCoil flowWetCoil plateNTU dryCoil", "coil 冰水盤管"],
     ["直膨盤管", "dxSingleSpeed dxMultiStage dxVariableSpeed", "DX coil 直接膨脹"],
     ["熱回收與自然冷卻", "heatRecovery dxRecovery economizer", "HX heat exchanger 熱交換器"]
@@ -39,12 +37,12 @@ const componentCatalog = {
     ["管件與水槽", "waterLoss junction expansionVessel towerVolume tankLayers tankEnhanced returnDelay3 returnDelay4", "水路"]
   ],
   "房間與熱傳": [
-    ["熱傳與蓄熱", "thermalConductor thermalResistor heatCapacitor mixingVolume airSpace", "熱傳"],
+    ["熱傳與蓄熱", "thermalConductor thermalResistor heatCapacitor mixingVolume moistVolume airSpace", "熱傳"],
     ["房間與熱區", "szZone fcuZone dxRoom mzFloor co2Suite serverRoom", "room zone 空間"],
-    ["熱源與溫度邊界", "fixedTemperature prescribedTemperature temperatureInput fixedHeatFlow heatInput testHeat", "熱源"]
+    ["熱源與溫度邊界", "fixedTemperature prescribedTemperature temperatureInput fixedHeatFlow heatInput testHeat heatMeter", "熱源"]
   ],
   "流體邊界": [
-    ["外氣與空氣流量源", "outside dxOutside outdoorFlow returnFlow inletAir variableAirSink moistAirSupply wetBulbSupply", "air"],
+    ["外氣與空氣流量源", "outside dxOutside outdoorFlow returnFlow inletAir variableAirSink moistAirSupply airFlowTX", "air"],
     ["空氣壓力邊界", "airBoundary airSink testAir outsidePressure ahuAir2 ahuAir3 airSix", "air"],
     ["水流量源", "waterSource eirSource variableWaterSink", "water"],
     ["水壓與水溫邊界", "waterSink testWater inletWater tankSupply tankReturn returnWater waterRef ahuWater fcuWater1 fcuWater3", "water"]
@@ -65,7 +63,9 @@ const componentCatalog = {
     ["脈波、步階與斜坡", "runPulse tempPulse ambientWave heatStep onPulse speedStep tempRamp damperRamp", "time"]
   ],
   "運算與邏輯": [
-    ["數值運算", "gain subtract weightedSum integralSignal kMinusU plantFeedback ahuFeedback line valveMax temperaturePass humidityX", "math"],
+    ["濕空氣性質", "wetTemperature airDensity airFractions", "乾濕球 濕度"],
+    ["物性常數", "steamProperty waterProperty", "Constant 飽和蒸氣 液態水 比焓"],
+    ["數值運算", "gain subtract weightedSum inverse product integralSignal kMinusU plantFeedback ahuFeedback line valveMax temperaturePass humidityX", "math"],
     ["布林邏輯與轉換", "andGate orGate mslOr cdlNot mslNot cdlBooleanToReal mslBooleanToReal", "boolean 邏輯"],
     ["比較與切換", "greater less mslGreater requestThreshold cdlHysteresis mslHysteresis realSelect integerSwitch modeEnabled", "switch"],
     ["時間與速率", "trueDelay fcuTimer rateLimiter", "delay"],

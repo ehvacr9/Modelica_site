@@ -302,8 +302,8 @@ test("large event traces preserve both sides without increasing the cell budget"
 
 test("HVAC equipment examples retain the official periods, connections and editable operating points",()=>{
   const cases=[
-    ["McQuiston.Example3_6",0,60,8,7,"TSteam","375[K]","connect(humidifier.TPre, heater.TSet)"],
-    ["McQuiston.Example3_5",0,60,6,4,"phiLeave",0.7,"connect(inlet.ports[1], cooler.port_a)"],
+    ["McQuiston.Example3_6",0,60,16,18,"TSteam","375[K]","connect(steamHeat.y, injection.Q_flow)"],
+    ["McQuiston.Example3_5",0,60,24,30,"phiLeave",0.7,"connect(inlet.ports[1], volume.ports[1])"],
     ["McQuiston.Example3_4",0,60,7,5,"phiIn",0.6,"connect(inlet.ports[1], heater.port_a)"],
     ["HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl",0,3600,10,9,"T_a1_nominal","335[K]","connect(P.y, val.y)"],
     ["Storage.Stratified",0,10800,18,21,"tankVolume","4[m^3]","connect(tanEnh.port_b, HOut_flow1.port_a)"],
@@ -321,6 +321,11 @@ test("HVAC equipment examples retain the official periods, connections and edita
   ];
   for (const [key,start,stop,n,m,param,value,connection] of cases) {
     const data=CircuitEngine.createTutorial(key), code=CircuitEngine.generate(data,true);
+    if (key.startsWith("McQuiston.")) {
+      assert(!/\n\s+(model|block|function|class)\s/.test(code),key+" 不可定義本地元件");
+      for(const part of data.components.filter(p=>p.type!=="medium"))
+        assert(/^(Buildings|Modelica)\./.test(StudioParts.parts[part.type].className),part.id+" 不是官方元件");
+    }
     assert(CircuitEngine.tutorials.get(key).startTime===start && data.stopTime===stop,key+" 實驗時程不符");
     assert(data.components.length===n && data.wires.length===m && (code.match(/connect\(/g)||[]).length===m &&
       code.includes(connection),key+" 元件或接線不符");

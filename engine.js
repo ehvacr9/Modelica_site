@@ -1006,7 +1006,6 @@ const CircuitEngine = (() => {
     mixingVolume: ["hOut_internal(nominal=Medium.h_default)"],
     airFan: ["heatPort(T(start=T_start))", "prePow(port(T(start=T_start)))"],
     waterPump: ["a","b"].map(side => "port_" + side + "(h_outflow(start=Medium.h_default))"),
-    humidityProbe: ["Xi_a(each nominal=0.01)"],
     outside: sourceScale,
     waterSource: sourceScale,
     waterSink: sourceScale,
@@ -1081,21 +1080,7 @@ const CircuitEngine = (() => {
     const classes = new Map(), instances = new Map();
     for (const part of data.components) {
       const type = part?.type;
-      const local=StudioParts.parts[type];
-      if (local?.body) {
-        if (!classes.has(type)) {
-          let name=local.className;
-          while (names.has(name)) name+="_";
-          names.add(name);
-          classes.set(type,name);
-          lines.push("  model "+name+local.body,"  end "+name+";");
-        }
-        instances.set(part,classes.get(type));
-        continue;
-      }
       if (!Object.hasOwn(aliasModifiers, type)) continue;
-      if (type==="humidityProbe" && !data.components.some(p=>["dryingCooler","steamHumidifier"].includes(p?.type) &&
-          bindings.get(p.id)?.mediumId===bindings.get(part.id)?.mediumId)) continue;
       // Limit this guess to the tested FixedInitial configuration. Keep the
       // library's state-dependent guess for other media or custom starts.
       if (type === "waterPump") {
@@ -1891,14 +1876,10 @@ const CircuitEngine = (() => {
         for (const key of ["C", "R", "timeScale", "Ti","samplePeriod","EMax","V_nominal","V","A","f","conversionFactor"]) {
           if (settings.has(key) && read(key) <= 0) throw new Error(part.id + " 的 " + key + " 必須大於零。");
         }
-        if (part.type==="satSteamEnthalpy" && (read("TSteam")<273.16 || read("TSteam")>=647.096))
+        if (part.type==="steamProperty" && (read("TSteam")<273.16 || read("TSteam")>=647.096))
           throw Error(part.id+" 的飽和蒸氣溫度須介於水的三相點與臨界點之間。");
-        if (part.type==="steamHumidifier" && (read("TLeave")<273.15 || read("TLeave")>=373.15))
-          throw Error(part.id+" 的出口乾球溫度須在 0 至 100 °C 之間（不含 100 °C）。");
-        if (part.type==="wetBulbSupply" && (read("VIn")<=0 || read("TWet")<273.15 || read("TWet")>read("TIn") || read("TIn")>=373.15))
-          throw Error(part.id+" 的風量須大於零，且須符合 273.15 K ≤ 濕球溫度 ≤ 乾球溫度 < 373.15 K。");
-        if (part.type==="dryingCooler" && ["TLeave","TDrain"].some(k=>read(k)<273.15 || read(k)>=373.15))
-          throw Error(part.id+" 的出口及凝結水溫度須在 0 至 100 °C 之間（不含 100 °C）。");
+        if (part.type==="waterProperty" && (read("TDrain")<273.15 || read("TDrain")>=373.15))
+          throw Error(part.id+" 的凝結水溫度須在 0 至 100 °C 之間（不含 100 °C）。");
         if (definition.record && (read("Q_flow_nominal")>=0 || read("m_flow_nominal")<=0 ||
             read("COP_nominal")<=0 || read("SHR_nominal")<=0 || read("SHR_nominal")>1))
           throw Error(part.id+" 的冷卻能力須為負值，風量與性能係數須為正值，顯熱比須大於 0 且不超過 1。");

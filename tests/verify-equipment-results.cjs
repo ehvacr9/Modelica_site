@@ -16,11 +16,11 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 // Control events are also compared independently at their actual timestamps.
 const dual = "DualFanDualDuct.ClosedLoop";
 const checks = {
-  "McQuiston.Example3_6": {"heater.Q_flow":0.001,"humidifier.mSteam_flow":1e-9,"humidifier.mDry_flow":1e-8,
-    "humidifier.TPre":1e-5,"steam.hSteam":0.01,"humidifier.QSteam_flow":0.001,
-    "humidifier.WIn":1e-9,"humidifier.WOut":1e-9,"outletT.T":1e-5,"outletRH.phi":1e-7},
-  "McQuiston.Example3_5": {"cooler.QAir_flow":0.001,"cooler.QDrain_flow":0.001,"cooler.Q_flow":0.001,
-    "cooler.mCond_flow":1e-9,"cooler.mDry_flow":1e-8,"cooler.WIn":1e-9,"cooler.WOut":1e-9,
+  "McQuiston.Example3_6": {"heater.Q_flow":0.001,"volume.mWat_flow":1e-9,"volume.ports[2].m_flow":1e-8,
+    "heater.sta_b.T":1e-5,"steamHeat.y":0.001,
+    "heater.sta_b.X[1]":1e-9,"volume.X_w":1e-9,"outletT.T":1e-5,"outletRH.phi":1e-7},
+  "McQuiston.Example3_5": {"airHeat.Q_flow":0.001,"drainHeat.y":0.001,"netCooling.y":0.001,
+    "condensate.y":1e-9,"massFlow.y":1e-8,"composition.X[1]":1e-9,"volume.X_w":1e-9,
     "outletT.T":1e-5,"outletRH.phi":1e-7},
   "McQuiston.Example3_4": {"heater.Q_flow":0.001,"heater.sta_a.X[1]":1e-9,"heater.sta_b.X[1]":1e-9,
     "outletT.T":0.0001,"outletRH.phi":1e-6},
@@ -136,17 +136,19 @@ function verify(key) {
       const series=name=>data.columns[data.index.get(name)];
       for (const i of data.grid) {
         const value=name=>series(name)[i];
-        const dry=value("humidifier.mDry_flow"), steam=value("humidifier.mSteam_flow");
-        const w1=value("humidifier.WIn"),w2=value("humidifier.WOut");
+        const x1=value("heater.sta_b.X[1]"), x2=value("volume.X_w");
+        const dry=-value("volume.ports[2].m_flow")*(1-x2), steam=value("volume.mWat_flow");
+        const w1=x1/(1-x1), w2=x2/(1-x2);
+        assert(Math.abs(value("steamHeat.y")/steam/2326-1150.4)<0.2,"飽和蒸氣比焓不符");
         const q=value("heater.Q_flow"), btuH=q*3600/1055.05585262;
         assert(Math.abs(btuH/bookPower-1)<0.005 && Math.abs(btuH/90500-1)<0.02,"加熱量不符書中公式或線圖");
         assert(Math.abs(steam*3600/0.45359237/125-1)<0.005,"蒸氣流率偏差超過 0.5%");
         assert(Math.abs(w1-0.0022)<0.00005 && Math.abs(w2-0.0193)<0.00005,"含濕比不符線圖精度");
         assert(Math.abs(steam-dry*(w2-w1))<1e-9,"加濕器水分不守恆");
-        const energyIn=dry*(1+w1)*value("inlet.ports[1].h_outflow")+q+steam*value("steam.hSteam");
-        const energyOut=-value("humidifier.port_b.m_flow")*value("humidifier.port_b.h_outflow");
+        const energyIn=dry*(1+w1)*value("inlet.ports[1].h_outflow")+q+value("steamHeat.y");
+        const energyOut=-value("volume.ports[2].m_flow")*value("volume.ports[2].h_outflow");
         assert(Math.abs(energyOut-energyIn)<1e-5,"加熱加濕能量不守恆");
-        assert(Math.abs(value("heater.sta_b.T")-value("humidifier.TPre"))<1e-5,"加熱器未達預熱溫度");
+        assert(Math.abs(value("heater.sta_b.T")-317.758)<0.01,"加熱器未達預熱溫度");
       }
       assert(Math.abs(series("outletT.T").at(-1)-(273.15+83*5/9))<1e-5,"出口未達 115 °F");
       assert(Math.abs(series("outletRH.phi").at(-1)-0.30)<1e-6,"出口未達 30% RH");
@@ -156,14 +158,16 @@ function verify(key) {
     for (const data of [a,b]) {
       const series=name=>data.columns[data.index.get(name)];
       for (const i of data.grid) {
-        const value=name=>series("cooler."+name)[i];
-        const gross=value("QAir_flow"), drain=value("QDrain_flow"), net=value("Q_flow");
-        const condensate=value("mCond_flow"), dry=value("mDry_flow");
+        const value=name=>series(name)[i];
+        const gross=value("airHeat.Q_flow"), drain=value("drainHeat.y"), net=value("netCooling.y");
+        const x1=value("composition.X[1]"), x2=value("volume.X_w");
+        const w1=x1/(1-x1), w2=x2/(1-x2);
+        const condensate=value("condensate.y"), dry=value("massFlow.y")*(1-x1);
         // The printed 74,356 Btu/h explicitly excludes liquid enthalpy.
         assert(Math.abs(gross*3600/1055.05585262/74356-1)<0.01,"例題 3-5 空氣側冷卻量偏差超過 1%");
         assert(Math.abs(dry*3600/0.45359237/8646-1)<0.005,"乾空氣流率偏差超過 0.5%");
-        assert(Math.abs(value("WIn")-0.0112)<0.00005 && Math.abs(value("WOut")-0.0082)<0.00005,"含濕比不符線圖精度");
-        assert(condensate>0 && Math.abs(condensate-dry*(value("WIn")-value("WOut")))<1e-9,"凝結水質量不守恆");
+        assert(Math.abs(w1-0.0112)<0.00005 && Math.abs(w2-0.0082)<0.00005,"含濕比不符線圖精度");
+        assert(condensate>0 && Math.abs(condensate-dry*(w1-w2))<1e-9,"凝結水質量不守恆");
         assert(Math.abs(drain/condensate/2326-28.08)<0.2 && Math.abs(gross-drain-net)<1e-6,"凝結水焓或熱平衡不符");
       }
       assert(Math.abs(series("outletT.T").at(-1)-(273.15+26*5/9))<1e-5,"出口未達 58 °F");

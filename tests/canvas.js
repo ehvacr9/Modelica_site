@@ -204,9 +204,7 @@ document.getElementById("app").addEventListener("load", async event => {
           !$("component-thumbnail").querySelector("img,image") &&
           $("component-thumbnail").querySelector(".symbol g").outerHTML.replace(/symbol-gradient-\d+/g,"gradient") ===
           button.querySelector(".symbol g").outerHTML.replace(/symbol-gradient-\d+/g,"gradient") &&
-          (["StudioWetBulbSupply","StudioDryingCooler","StudioSteamHumidifier","StudioSatSteamEnthalpy"].includes(button.title)
-            ? $("component-doc-link").parentElement.hidden && !$("component-doc-link").hasAttribute("href")
-            : !$("component-doc-link").parentElement.hidden && $("component-doc-link").href === `https://build.openmodelica.org/Documentation/${button.title}.html`),
+          !$("component-doc-link").parentElement.hidden && $("component-doc-link").href === `https://build.openmodelica.org/Documentation/${button.title}.html`,
           `元件 ${button.title} 的預覽資訊不正確`);
         $("close-component").click();
       }
@@ -373,7 +371,8 @@ document.getElementById("app").addEventListener("load", async event => {
         $("load-tutorial").click();
         checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");
-        if (key==="McQuiston.Example3_6") assert(app.variableQuantity("humidifier.mSteam_flow")?.unit==="kg/s" && app.variableQuantity("humidifier.TPre")?.unit==="K","加濕器結果單位錯誤");
+        if (key==="McQuiston.Example3_5") assert(app.variableQuantity("netCooling.y")?.unit==="W" && app.variableQuantity("condensate.y")?.unit==="kg/s","除濕結果單位錯誤");
+        if (key==="McQuiston.Example3_6") assert(app.variableQuantity("steamHeat.y")?.unit==="W" && app.variableQuantity("volume.mWat_flow")?.unit==="kg/s" && app.variableQuantity("heater.sta_b.T")?.unit==="K","加濕器結果單位錯誤");
         if (key==="McQuiston.Example3_4") assert(app.variableQuantity("heater.Q_flow")?.unit==="W" && app.variableQuantity("outletRH.phi")?.unit==="1","教材結果單位錯誤");
         if (key==="DXSystems.SpaceCooling") {
           assert(app.variableQuantity("sinSpePow.y")?.unit==="J" && app.variableQuantity("rooMulSpe.TRoo")?.unit==="K","直膨空調結果單位不符");
