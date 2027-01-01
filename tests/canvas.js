@@ -1231,6 +1231,26 @@ document.getElementById("app").addEventListener("load", async event => {
       "相同條件再次優化應保留現有排列");
   });
 
+  test("one-click layout separates conflicting automatic routes without changing the model", () => {
+    const engine=app.eval("CircuitEngine");
+    try {
+      for (const key of ["McQuiston.Example3_5","McQuiston.Example3_7","Boiler.System3"]) {
+        app.installModel(engine.createTutorial(key));
+        app.eval("model.wires.forEach(w=>delete w.route);render();invalidate()");
+        const before=app.eval("CircuitEngine.generate(model,true)");
+        assert(!$("wire-warning").hidden,key+" 未重現線路衝突");
+        $("optimize-layout").click();
+        doc.getAnimations().forEach(a=>a.finish());
+        assert($("wire-warning").hidden && app.eval("model.wires.every(w=>w.route)"),key+" 仍有線路衝突");
+        assert(before===app.eval("CircuitEngine.generate(model,true)"),key+" 改變了模型方程式");
+        $("undo").click();
+        assert(!$("wire-warning").hidden,key+" 未還原原始配線");
+        $("redo").click();
+        assert($("wire-warning").hidden,key+" 重做後配線仍有衝突");
+      }
+    } finally {app.loadSystem1();}
+  });
+
   test("one-click layout keeps both examples valid when repeated", () => {
     const confirm = app.confirm;
     try {

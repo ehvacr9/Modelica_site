@@ -309,14 +309,41 @@ const CircuitLayout = (() => {
       (a.overlap < b.overlap || (a.overlap === b.overlap && a.score < b.score)));
   }
 
+  // Reserve lanes before moving equipment. Keep wire indices stable because
+  // branch.parent refers to the original array, even when routing in reverse.
+  function separateRoutes(parts, originalWires, sizes) {
+    const wires=originalWires.map(({route,...wire})=>wire);
+    const order=wires.map((_,i)=>i);
+    let best=null;
+    for (let pass=0;pass<3;pass++) {
+      const router=WireRouter.create(parts,wires,{separate:true});
+      if (pass===1) order.reverse();
+      if (pass===2) {
+        if (!best) break;
+        const priority=new Set(best.conflicts.flatMap(c=>c.wires));
+        order.sort((a,b)=>Number(priority.has(b))-Number(priority.has(a)) || a-b);
+      }
+      if (!order.every(i=>router.route(i))) continue;
+      const routed=wires.map((wire,i)=>({...wire,route:router.route(i)}));
+      const quality=evaluate(parts,routed,true,sizes);
+      if (!quality) continue;
+      if (better(quality,best)) best={components:parts,wires:routed,...quality};
+      if (!best.ambiguous) return best;
+    }
+    return best && shiftConflicts(parts,best.wires,best,sizes);
+  }
+
+  function betterConflict(a,b) {
+    return a.conflicts.length < b.conflicts.length ||
+      (a.conflicts.length === b.conflicts.length && a.conflictWeight < b.conflictWeight);
+  }
+
   function reduceConflicts(components, wires, sizes = {}) {
     let parts = components, quality = evaluate(parts, wires, false, sizes);
     if (!quality || !quality.ambiguous) return quality && {components: parts, wires, ...quality};
     let seed = 1234567;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const offsets = [-144, -96, -72, -48, 48, 72, 96, 144];
-    const betterConflict = (a, b) => a.conflicts.length < b.conflicts.length ||
-      (a.conflicts.length === b.conflicts.length && a.conflictWeight < b.conflictWeight);
     const attempts = Math.min(1200, Math.max(100, Math.floor(24000 / wires.length)));
     for (let attempt = 0; attempt < attempts && quality.ambiguous; attempt++) {
       const conflict = quality.conflicts[Math.floor(random() * quality.conflicts.length)];
@@ -332,6 +359,10 @@ const CircuitLayout = (() => {
       if (candidate && betterConflict(candidate, quality)) { parts = next; quality = candidate; }
     }
 
+    return shiftConflicts(parts,wires,quality,sizes);
+  }
+
+  function shiftConflicts(parts,wires,quality,sizes) {
     const parents = new Set(wires.filter(wire => wire.branch).map(wire => wire.branch.parent));
     const shifts = [12, -12, 24, -24, 36, -36, 48, -48, 72, -72, 96, -96, 120, -120, 144, -144];
     const adjusted = new Map(), router = WireRouter.create(parts, wires);
@@ -486,6 +517,11 @@ const CircuitLayout = (() => {
       const candidate = reduceConflicts(parts, wires, sizes);
       if (candidate) consider({...candidate, unchanged: false});
       if (best && !best.ambiguous) break;
+    }
+    // As in the baseline evaluation, the UI can relocate labels after routing.
+    if ((!best || best.ambiguous) && originalWires.length) {
+      const repaired=separateRoutes(components,originalWires,adaptive ? {} : sizes);
+      if (repaired) consider({...repaired,unchanged:false});
     }
     return best;
   }

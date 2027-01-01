@@ -381,6 +381,15 @@ const WireRouter = (() => {
     const endpoints = wires.map(wire => [endpoint(wire.from), endpoint(wire.to)]);
     const cache = new Map();
     let grid;
+    // Branch taps add grid coordinates. Preserve the previously occupied lanes
+    // when rebuilding at a tap, including any newly inserted intersections.
+    const reserved = options.separate && wires.some(w=>w.branch) ? [] : null;
+    function reserve({used,xIndex,yIndex,width},a,b) {
+      const x=xIndex.get(a.x), y=yIndex.get(a.y);
+      const u=xIndex.get(b.x), v=yIndex.get(b.y);
+      if (y===v) for (let i=Math.min(x,u);i<=Math.max(x,u);i++) used[y*width+i] |= 1;
+      else for (let i=Math.min(y,v);i<=Math.max(y,v);i++) used[i*width+x] |= 2;
+    }
 
     function buildGrid() {
       const xs = new Set(), ys = new Set();
@@ -390,8 +399,14 @@ const WireRouter = (() => {
       for (const pair of endpoints) for (const end of pair) if (end) {
         xs.add(end.stub.x); ys.add(end.stub.y);
       }
+      if (reserved) for (const [a,b] of reserved) { xs.add(a.x); xs.add(b.x); ys.add(a.y); ys.add(b.y); }
       if (options.separate) {
         for (const axis of [xs,ys]) {
+          // Keep distant groups sparse instead of allocating an unbounded grid.
+          if (Math.max(...axis)-Math.min(...axis)>512*gridSize) {
+            for (const v of [...axis]) { axis.add(v-gridSize); axis.add(v+gridSize); }
+            continue;
+          }
           const last = Math.max(...axis)+gridSize*3;
           for (let v = Math.min(...axis)-gridSize*3; v<=last; v+=gridSize) axis.add(v);
         }
@@ -414,7 +429,9 @@ const WireRouter = (() => {
       if (options.separate) for (const pair of endpoints) for (const end of pair) {
         if (end) used[yIndex.get(end.stub.y)*width + xIndex.get(end.stub.x)] = 3;
       }
-      return {x, y, xIndex, yIndex, width, blocked, horizontal, vertical, used};
+      const result={x, y, xIndex, yIndex, width, blocked, horizontal, vertical, used};
+      if (reserved) for (const [a,b] of reserved) reserve(result,a,b);
+      return result;
     }
 
     function search(start, end, a, b) {
@@ -532,8 +549,8 @@ const WireRouter = (() => {
       const valid = result && validManual(index, result) ? result : null;
       if (valid && options.separate) {
         for (let i=1;i<path.length;i++) {
-          const a=path[i-1], b=path[i], mask=a.y===b.y ? 1 : 2;
-          for (const p of [a,b]) grid.used[grid.yIndex.get(p.y)*grid.width+grid.xIndex.get(p.x)] |= mask;
+          reserve(grid,path[i-1],path[i]);
+          if (reserved) reserved.push([path[i-1],path[i]]);
         }
       }
       cache.set(index, valid); return valid;
