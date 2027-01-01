@@ -253,7 +253,7 @@ const StudioParts = (() => {
   add("realSelect","數值切換器",logic,logical+"Switch","i:u1 o:y i:u3 I:u2");
   add("waterLoss","水管阻力",equipment,pipe,"w:port_a w:port_b",{m_flow_nominal:1,dp_nominal:1000,from_dp:false},water);
   add("airLoss","風管阻力（壓差求流量）",equipment,pipe,"a:port_a a:port_b",{m_flow_nominal:1,dp_nominal:100,from_dp:true},air);
-  add("testProbe","風管溫度感測器","感測器",fluid+"Sensors.TemperatureTwoPort","a:port_a a:port_b o:T",{m_flow_nominal:1},air);
+  add("testProbe","風管溫度感測器","感測器",fluid+"Sensors.TemperatureTwoPort","a:port_a a:port_b o:T",{m_flow_nominal:1,tau:1},air);
   add("testWater","水側壓力與溫度邊界","流體邊界",bound,"w:ports[1]",{p:101325,T:293.15},{...water,fixed:["nPorts=1"]});
   add("inletWater","變溫水壓力邊界","流體邊界",bound,"w:ports[1] i:T_in",{p:312000},{...water,fixed:["nPorts=1","use_T_in=true"]});
   add("returnWater","雙接口定溫水槽","流體邊界",bound,"w:ports[1] w:ports[2]",{T:293.15},{...water,fixed:["nPorts=2"]});
@@ -418,6 +418,15 @@ const StudioParts = (() => {
   add("airFractions","濕空氣質量分率",logic,psy+"X_pTphi","i:T i:phi V:X o:X[1]",{},{fixed:["use_p_in=false"]});
   add("airFlowTX","定溫變流量空氣源（含濕度輸入）","流體邊界",fluid+"Sources.MassFlowSource_T",
     "a:ports[1] i:m_flow_in v:X_in",{T:293.15},{...air,fixed:["nPorts=1","use_m_flow_in=true","use_X_in=true"]});
+  add("mixAirVolume","三接口空氣混合容積",thermal,fluid+"MixingVolumes.MixingVolume",
+    "a:ports[1] a:ports[2] a:ports[3] h?:heatPort",{V:1,m_flow_nominal:1},
+    {...air,fixed:["nPorts=3","energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState"]});
+  add("waterFractionProbe","風管水蒸氣質量分率感測器","感測器",fluid+"Sensors.MassFractionTwoPort",
+    "a:port_a a:port_b o:X",{m_flow_nominal:1,tau:1},air);
+  add("dryAirRatio","乾基含濕比換算",logic,psy+"ToDryAir","i:XiTotalAir o:XiDry");
+  parts.mixAirVolume.description="三接口共用同一混合狀態，流向由各端口質量流率決定。採穩態質量與能量平衡，未接 heatPort 時視為絕熱。出口含濕比依乾空氣流率加權（教材式 3-46）。額定流率用於數值計算，實際流率由外部風路決定。";
+  parts.waterFractionProbe.description="量測流經風管的水蒸氣質量分率 X（kg 水蒸氣/kg 濕空氣）。時間常數設為 0 秒時直接讀取穩態值。若要與濕空氣線圖比對，請將 X 接至乾基含濕比換算元件。";
+  parts.dryAirRatio.description="將水蒸氣質量分率 XiTotalAir 換算為乾基含濕比 XiDry = XiTotalAir / (1 − XiTotalAir)，單位為 kg 水蒸氣/kg 乾空氣。輸入範圍為 0 至小於 1，不能直接輸入相對濕度。";
   add("moistVolume","濕空氣混合容積",thermal,fluid+"MixingVolumes.MixingVolumeMoistAir",
     "a:ports[1] a:ports[2] i:mWat_flow h:heatPort o:X_w",{V:1,m_flow_nominal:1},
     {...air,fixed:["nPorts=2","simplify_mWat_flow=false","prescribedHeatFlowRate=false",
@@ -433,6 +442,18 @@ const StudioParts = (() => {
   add("supplyAirHeater","送風溫度控制加熱器",equipment,fluid+"HeatExchangers.Heater_T",
     "a:port_a a:port_b i:TSet",{m_flow_nominal:1,dp_nominal:0},
     {...air,fixed:["energyDynamics=Modelica.Fluid.Types.Dynamics.SteadyState","show_T=true"]});
+  parts.airFlowTX.description="入口乾球溫度 T（K）固定，m_flow_in 為濕空氣質量流率（kg/s），X_in 為水蒸氣與乾空氣的質量分率向量，兩者相加須為 1。若已知體積流率，先乘以入口濕空氣密度。";
+  parts.airDensity.description="以乾球溫度 T（K）、絕對壓力 p（Pa）和濕基水蒸氣質量分率 X_w 計算濕空氣密度 d（kg/m³），用來將實際風量換算為質量流率。";
+  parts.airFractions.description="由乾球溫度 T（K）和相對濕度 phi（0～1）求標準大氣壓下的質量分率。X[1] 是水蒸氣占濕空氣的比例，完整向量 X 可接到濕空氣源。";
+  parts.testProbe.description="量測風管內通過的空氣乾球溫度 T（K），不產生壓降。時間常數 tau（秒）為額定流率下的感測延遲，設為 0 時直接顯示穩態值。";
+  parts.moistAirSupply.description="以入口實際風量 VIn（m³/s）、乾球溫度 TIn（K）與相對濕度 phiIn（0～1）指定濕空氣源。用 Buildings 的 X_pTphi 求水蒸氣質量分率 X，再用混合氣體常數 R = 287.05(1−X) + 461.52X 換算質量流率 VIn × 101325 / (R × TIn)。僅適用於標準大氣壓，輸出為濕空氣總質量流率（kg/s）。";
+  parts.supplyAirHeater.description="以 TSet（K）指定送風乾球溫度。加熱器由進出口比焓差與質量流率決定 Q_flow（W），不增加水分。等濕加熱時含濕比保持不變，相對濕度會下降。此元件不提供冷卻。";
+  parts.airHeaterU.description="穩態熱交換器以無因次訊號 u 乘上額定熱量 Q_flow_nominal（W）得到供熱量，正值代表加熱。例題 3-6 由加濕後的溫度限制反求 u，蒸氣帶入的熱量另計。";
+  parts.wetTemperature.description="由乾球溫度 TDryBul（K）、相對濕度 phi（0～1）與絕對壓力 p（Pa）求濕球溫度 TWetBul（K）。使用 Buildings 的濕空氣能量平衡。搭配逆向約束可由已知乾濕球反求相對濕度，濕球不可高於乾球。";
+  parts.inverse.description="逆向約束使 u1 = u2、y1 = y2。將目標值接到 u1、模型預測值接到 u2，並用 y2 驅動待求輸入，從 y1 讀取解。兩組等式各自的單位需一致。若目標超出物理範圍，模型可能無解。";
+  parts.moistVolume.description="穩態濕空氣控制體。mWat_flow（kg/s）正值表示加濕、負值表示除濕，X_w 為水蒸氣占濕空氣的質量分率。水分與熱量須分開計算，heatPort 用來指定熱交換或蒸氣帶入的熱量。";
+  parts.steamProperty.description="由乾飽和蒸氣溫度 TSteam（K），透過 StandardWater.setSat_T 與 dewEnthalpy 求比焓 y（J/kg）。乘以蒸氣流率即為帶入的熱量（W）。不適用於過熱蒸氣或含液滴的濕蒸氣。";
+  parts.waterProperty.description="以凝結水排出溫度 TDrain（K）代入 Buildings.Media.Air.enthalpyOfLiquid，輸出液態水比焓 y（J/kg）。乘以凝結水流率後，自空氣側冷卻量扣除可得淨冷卻量。";
   add("plateNTU","逆流板式熱交換器",equipment,fluid+"HeatExchangers.PlateHeatExchangerEffectivenessNTU",
     "w:port_a1 w:port_b1 w:port_a2 w:port_b2",{m1_flow_nominal:0.01,m2_flow_nominal:0.005,eps_nominal:0.5,dp1_nominal:0,dp2_nominal:3000},
     {sides:["water","water"],fixed:["show_T=true","use_Q_flow_nominal=false","configuration=Buildings.Fluid.Types.HeatExchangerConfiguration.CounterFlow"]});
@@ -455,7 +476,8 @@ const StudioParts = (() => {
     ["coilFlowWater","盤管水量排程","0,1;0.1,1;0.2,0.01;0.3,0.01",3600],
     ["coilFlowAir","盤管風量反轉排程","0,1;0.5,1;0.6,-1;0.7,0;1,0",3600]
   ]) add(id,name,logic,src+"TimeTable","o:y",{timeScale},{fixed:["table=["+table+"]"]});
-  add("humidityProbe","風管相對濕度感測器","感測器",fluid+"Sensors.RelativeHumidityTwoPort","a:port_a a:port_b o:phi",{m_flow_nominal:0.14},air);
+  add("humidityProbe","風管相對濕度感測器","感測器",fluid+"Sensors.RelativeHumidityTwoPort","a:port_a a:port_b o:phi",{m_flow_nominal:0.14,tau:1},air);
+  parts.humidityProbe.description="以流經風管的空氣狀態求相對濕度 phi（0～1），例如 0.8 表示 80% RH。時間常數 tau（秒）設為 0 可消除感測延遲，適合穩流例題。";
   for(const [id,name,code,medium] of [["variableAirSink","變流量空氣邊界","a",air],["variableWaterSink","變流量水側邊界","w",water]])
     add(id,name,"流體邊界",fluid+"Sources.MassFlowSource_T",code+":ports[1] i:m_flow_in",{T:293.15},{...medium,fixed:["use_m_flow_in=true","nPorts=1"]});
   add("flowOpening","通風開口",equipment,"Buildings.Airflow.Multizone.Orifice","a:port_a a:port_b",{A:0.1,m:0.5,dp_turbulent:0.1},air);
@@ -709,6 +731,40 @@ const StudioParts = (() => {
     const flow=m_flow_nominal=>({m_flow_nominal});
     let links;
     const family=spec.key.split(".")[0];
+    if (spec.key==="McQuiston.Example3_7") {
+      put("MediumA","medium",0,4,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
+      links=[];
+      for(const i of [1,2]) {
+        const y=i===1?0:5;
+        source("wetBulb"+i,0,y,"TWet"+i);
+        source("dryBulb"+i,0,y+1,"TDry"+i);
+        source("pressure"+i,0,y+3,101325);
+        put("solveRH"+i,"inverse",1,y);
+        put("psychrometer"+i,"wetTemperature",1,y+2);
+        put("composition"+i,"airFractions",2,y+1);
+        put("density"+i,"airDensity",2,y+3);
+        put("massFlow"+i,"gain",3,y+3,{k:"VIn"+i});
+        put("inlet"+i,"airFlowTX",4,y+2,{T:"TDry"+i});
+        links.push(...[
+          ["wetBulb.y","solveRH.u1"],["psychrometer.TWetBul","solveRH.u2"],["solveRH.y2","psychrometer.phi"],
+          ["solveRH.y1","composition.phi"],["dryBulb.y","psychrometer.TDryBul"],["pressure.y","psychrometer.p"],
+          ["dryBulb.y","composition.T"],["composition.X[1]","density.X_w"],["pressure.y","density.p"],["dryBulb.y","density.T"],
+          ["density.d","massFlow.u"],["massFlow.y","inlet.m_flow_in"],["composition.X","inlet.X_in"]
+        ].map(pair=>pair.map(pin=>pin.replace(".",i+"."))));
+        links.push(["inlet"+i+".ports[1]","mix.ports["+i+"]"]);
+      }
+      put("mix","mixAirVolume",5,4,flow("mDesign"));
+      put("outletT","testProbe",6,4,{...flow("mDesign"),tau:0});
+      put("outletRH","humidityProbe",7,4,{...flow("mDesign"),tau:0});
+      put("water","waterFractionProbe",8,4,{...flow("mDesign"),tau:0});
+      put("outlet","airSink",9,4);
+      put("mixedWet","wetTemperature",7,2);
+      put("ratio","dryAirRatio",9,3);
+      links.push(["mix.ports[3]","outletT.port_a"],["outletT.port_b","outletRH.port_a"],
+        ["outletRH.port_b","water.port_a"],["water.port_b","outlet.ports[1]"],["water.X","ratio.XiTotalAir"],
+        ["outletT.T","mixedWet.TDryBul"],["outletRH.phi","mixedWet.phi"],["pressure1.y","mixedWet.p"]);
+      return assembleCircuit(spec,components,links);
+    }
     if (["McQuiston.Example3_5","McQuiston.Example3_6"].includes(spec.key)) {
       const cool=spec.key.endsWith("_5"), x=cool?5:3;
       put("MediumA","medium",0,0,{pDefault:101325,tDefault:293.15,xWater:0.01},0);
@@ -1409,6 +1465,8 @@ const StudioParts = (() => {
     phiAirEnt_nominal:"額定進風相對濕度",TLiqEnt_nominal:"設計進水溫度（K）",TLiqLvg_nominal:"設計出水溫度（K）",
     dpTer_nominal:"末端額定壓降（Pa）",startHour:"啟用時刻（h）",endHour:"停用時刻（h）",r:"控制誤差尺度",y_reset:"重設輸出值",
     Q_flow:"熱負載（W）",mA_flow_nominal:"額定空氣質量流率（kg/s）",
+    VIn1:"氣流 1 體積流率（m³/s）",VIn2:"氣流 2 體積流率（m³/s）",TDry1:"氣流 1 乾球溫度（K）",TDry2:"氣流 2 乾球溫度（K）",
+    TWet1:"氣流 1 濕球溫度（K）",TWet2:"氣流 2 濕球溫度（K）",
     TSteam:"乾飽和蒸氣溫度（K）",TWet:"入口濕球溫度（K）",TLeave:"出口乾球溫度（K）",phiLeave:"出口相對濕度 0 至 1",TDrain:"凝結水排出溫度（K）",
     VIn:"入口體積流率（m³/s）",TIn:"入口乾球溫度（K）",phiIn:"入口相對濕度 0 至 1",
     T_a1_nominal:"設計冰水入口溫度（K）",T_b1_nominal:"設計冰水出口溫度（K）",
@@ -1468,7 +1526,7 @@ const StudioParts = (() => {
           field==="dp_nominal" && !["pressurePump","condenserPump"].includes(type) ? "額定壓降 (Pa)" :
           field==="Q_flow_nominal" && type.startsWith("dx") ? "額定冷卻能力（W，負值）" :
           field==="Q_flow_nominal" ? (type==="testTower" || type==="towerData" || type==="radiator" ? "額定散熱能力 (W)" : "額定供熱能力 (W)") : labels[field] || field,
-        default:value,type:typeof value==="boolean"?"boolean":"real",min:type==="moistAirSupply"?0:-1e12,max:["phiIn","phiLeave"].includes(field)?1:1e12
+        default:value,type:typeof value==="boolean"?"boolean":"real",min:field==="tau" || type==="moistAirSupply"?0:-1e12,max:["phiIn","phiLeave"].includes(field)?1:1e12
       }));
     }
   }

@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.ico" sizes="32x32" type="image/x-icon">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./workspace.css?v=20261231-72">
+  <link rel="stylesheet" href="./workspace.css?v=20261231-73">
 </head>
 <body>
   <header class="topbar">
@@ -60,8 +60,10 @@
           <div class="canvas-tools"><button id="check-model" class="button subtle" aria-haspopup="dialog" aria-controls="check-dialog">檢查 <span id="issue-count" hidden></span></button><button id="delete" class="icon-button" title="刪除選取的元件或連線">⌫</button><button id="clear" class="button subtle">清空畫布</button></div>
         </div>
         <div id="model-view" role="tabpanel" aria-labelledby="tab-model-view"><div class="canvas-container"><div class="canvas-header"><span><i></i> 模型畫布</span><div class="canvas-header-tools"><label class="port-name-toggle"><input id="toggle-component-names" type="checkbox" checked>顯示元件名稱</label><label class="port-name-toggle"><input id="toggle-port-names" type="checkbox">顯示接點名稱</label><label class="port-name-toggle"><input id="toggle-medium-links" type="checkbox">顯示介質關聯</label><span id="count">0 個元件</span></div></div><div id="canvas" class="canvas" aria-label="Modelica 建模畫布"><div id="canvas-world"><svg id="wires" aria-label="連線"></svg></div><div id="empty" class="empty">從左側新增元件，開始建立模型</div></div><div class="canvas-footer">        <span>Ctrl 多選 · Shift 拖曳框選 · 右鍵操作</span><span id="wire-hint">就緒</span></div><p id="wire-warning" class="wire-warning" role="status" hidden></p></div></div>
+        <section id="subsystem-view" role="tabpanel" aria-labelledby="tab-subsystem" hidden></section>
         <div id="code-view" class="code-view" role="tabpanel" aria-labelledby="tab-code-view" hidden><div class="code-header"><div><div class="eyebrow">產生的程式碼</div><h2>Modelica 程式碼 <span class="readonly">唯讀</span></h2></div><button id="copy" class="button subtle">複製</button></div><pre id="code">正在產生程式碼…</pre></div>
         <div class="view-tabs" role="tablist" aria-label="建模視圖">
+          <button id="tab-subsystem" class="view-tab" role="tab" aria-selected="false" hidden disabled>子系統</button>
           <button id="tab-model-view" class="view-tab active" role="tab" aria-selected="true" aria-controls="model-view">模型視圖</button>
           <button id="tab-code-view" class="view-tab" role="tab" aria-selected="false" aria-controls="code-view" tabindex="-1">程式碼視圖</button>
         </div>
@@ -272,15 +274,15 @@
     <div class="module-actions"><button id="weather-tap-confirm" class="button primary">確認</button><button id="weather-tap-cancel" class="button subtle">取消</button></div>
   </dialog>
   <div id="message" class="message" role="status" hidden></div>
-  <script src="./studio-parts.js?v=20261231-55"></script><script src="./engine.js?v=20261231-57"></script>
-  <script src="./router.js?v=20261231-53"></script>
+  <script src="./studio-parts.js?v=20261231-56"></script><script src="./engine.js?v=20261231-58"></script>
+  <script src="./router.js?v=20261231-54"></script>
   <script src="./layout.js?v=20261231-48"></script>
   <script src="./tutorial-diagrams.js?v=20261231-12"></script>
-  <script src="./tutorial-icons.js?v=20261231-55"></script>
-  <script src="./tutorials.js?v=20261231-54"></script>
+  <script src="./tutorial-icons.js?v=20261231-56"></script>
+  <script src="./tutorials.js?v=20261231-55"></script>
   <script src="./result-units.js?v=1"></script>
   <script src="./result-view.js?v=20261231-48"></script>
-  <script src="./component-library.js?v=20261231-54"></script>
-  <script src="./app.js?v=20261231-81"></script>
+  <script src="./component-library.js?v=20261231-55"></script>
+  <script src="./app.js?v=20261231-82"></script>
 </body>
 </html>

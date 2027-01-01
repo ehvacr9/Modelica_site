@@ -517,9 +517,12 @@ const tutorialIcons = (() => {
   Object.assign(icons,{
     inverse:[control,ink("M32 25 H88 L79 16 M88 25 L79 34 M88 47 H32 L41 38 M32 47 L41 56")],
     product:[control,ink("M44 20 L76 52 M44 52 L76 20")],
+    mixAirVolume:[path("dark",disk),air("M24 18 H40 L60 36 H96 M24 54 H40 L60 36"),red("M60 0 V10")],
+    dryAirRatio:controller("M38 20 L48 48 L60 26 L72 48 L82 20"),
+    waterFractionProbe:[path("probe",disk),air("M24 36 H96"),face("pipe-body",drop)],
     wetTemperature:[control,face("pipe-body",drop),ink("M72 18 H86 M79 18 V37")],
     airDensity:[control,ink("M43 60 V31 C43 8 78 8 78 31 C78 55 43 54 43 31")],
-    airFractions:icons.humidityX,airFlowTX:icons.inletAir,
+    airFractions:icons.humidityX,airFlowTX:[path("fan",disk),white("M83 36 L51 15 V57 Z"),face("pipe-body","M42 20 Q27 42 42 44 Q57 42 42 20 Z")],
     moistVolume:[path("dark",disk),air("M24 36 H96"),wire("M60 0 V14"),red("M60 57 V72"),
       face("pipe-body",drop),shine("M49 43 Q49 51 56 54")],
     airHeaterU:[vents,fins,air("M24 36 H96"),wire("M60 0 V12"),red("M42 19 H78 L42 29 H78 M42 44 H78 L42 54 H78")],

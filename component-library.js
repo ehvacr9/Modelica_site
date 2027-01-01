@@ -37,7 +37,7 @@ const componentCatalog = {
     ["管件與水槽", "waterLoss junction expansionVessel towerVolume tankLayers tankEnhanced returnDelay3 returnDelay4", "水路"]
   ],
   "房間與熱傳": [
-    ["熱傳與蓄熱", "thermalConductor thermalResistor heatCapacitor mixingVolume moistVolume airSpace", "熱傳"],
+    ["熱傳與蓄熱", "thermalConductor thermalResistor heatCapacitor mixingVolume moistVolume mixAirVolume airSpace", "熱傳"],
     ["房間與熱區", "szZone fcuZone dxRoom mzFloor co2Suite serverRoom", "room zone 空間"],
     ["熱源與溫度邊界", "fixedTemperature prescribedTemperature temperatureInput fixedHeatFlow heatInput testHeat heatMeter", "熱源"]
   ],
@@ -48,7 +48,7 @@ const componentCatalog = {
     ["水壓與水溫邊界", "waterSink testWater inletWater tankSupply tankReturn returnWater waterRef ahuWater fcuWater1 fcuWater3", "water"]
   ],
   "感測器與計量": [
-    ["溫度", "temperatureSensor testProbe waterProbe enthalpyMeter humidityProbe liquidProbe heatProbe", "溫度計 sensor"],
+    ["溫度", "temperatureSensor testProbe waterProbe enthalpyMeter humidityProbe waterFractionProbe liquidProbe heatProbe", "溫度計 sensor"],
     ["壓力與壓差", "ahuPressure ductPressure waterPressure", "sensor"],
     ["功率與耗能", "itPower hvacPower energyIntegral dxEnergy ahuEnergy", "power energy 電表"]
   ],
@@ -63,7 +63,7 @@ const componentCatalog = {
     ["脈波、步階與斜坡", "runPulse tempPulse ambientWave heatStep onPulse speedStep tempRamp damperRamp", "time"]
   ],
   "運算與邏輯": [
-    ["濕空氣性質", "wetTemperature airDensity airFractions", "乾濕球 濕度"],
+    ["濕空氣性質", "wetTemperature dryAirRatio airDensity airFractions", "乾濕球 濕度"],
     ["物性常數", "steamProperty waterProperty", "Constant 飽和蒸氣 液態水 比焓"],
     ["數值運算", "gain subtract weightedSum inverse product integralSignal kMinusU plantFeedback ahuFeedback line valveMax temperaturePass humidityX", "math"],
     ["布林邏輯與轉換", "andGate orGate mslOr cdlNot mslNot cdlBooleanToReal mslBooleanToReal", "boolean 邏輯"],

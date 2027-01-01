@@ -68,10 +68,96 @@ const TutorialView = (() => {
     if (text) el.textContent = text;
     return el;
   }
-  function draw(key) {
-    const sample = key === "SpaceCooling.System1" ? system1Model() :
-      key === "SpaceCooling.System2" ? system2Model() : CircuitEngine.createTutorial(key);
-    const {components, wires} = exampleLayout(sample);
+  // Each group references the original components. No second simulation model.
+  const inletIds="wetBulb dryBulb pressure solveRH psychrometer composition density massFlow inlet";
+  const inletNote="由乾球、濕球與氣壓反求相對濕度，再求組成和密度。入口體積流率乘以密度，得到濕空氣質量流率（kg/s）。";
+  const readings=["出口量測","outletT outletRH outlet","讀取乾球溫度（K）和相對濕度（0～1）。壓力邊界維持標準大氣壓。"];
+  const groups={
+    "McQuiston.Example3_4":[
+      ["入口空氣","inlet","用入口風量、乾球溫度和相對濕度決定濕空氣質量流率與含濕比。"],
+      ["等濕加熱","heater setPoint","將空氣加熱至指定溫度。水蒸氣質量不變，供熱量見 heater.Q_flow（W）。"],readings],
+    "McQuiston.Example3_5":[
+      ["入口空氣",inletIds,inletNote],
+      ["冷卻與除濕","volume targetT targetRH targetX waterBalance airHeat coldSide","指定出口溫度與相對濕度，反求除水量。airHeat.Q_flow（W）為空氣側冷卻量。"],
+      ["凝結水熱平衡","condensate drain drainHeat netCooling","凝結水流率乘以液態水比焓即為排水帶走的熱量。自空氣側冷卻量扣除後得到 netCooling.y（W）。"],readings],
+    "McQuiston.Example3_6":[
+      ["入口與預熱","inlet heater tempBalance targetT airTemp","利用最終出口溫度反求等濕預熱所需的加熱量 heater.Q_flow（W）。"],
+      ["蒸氣加濕","volume targetRH targetX waterBalance steam steamHeat injection","由目標含濕量反求蒸氣流率 volume.mWat_flow（kg/s）。以飽和蒸氣比焓計算加濕帶入的熱量。"],readings],
+    "McQuiston.Example3_7":[
+      ...[1,2].map(i=>["入口氣流 "+i,inletIds.split(" ").map(id=>id+i).join(" "),inletNote]),
+      ["絕熱混合","mix","兩股氣流在標準大氣壓下混合，沒有外部熱交換。依乾空氣質量流率加權求混合含濕比。"],
+      ["混合空氣量測","outletT outletRH water outlet ratio mixedWet","由乾球和相對濕度求濕球溫度。將水蒸氣質量分率 X 換算為乾基含濕比 X / (1 − X)。"]]
+  };
+  function subsystemGroups(data) {
+    const entries=groups[data.tutorial];
+    if (!entries) return;
+    const ids=new Set(data.components.map(p=>p.id));
+    const sections=entries.map(([title,list,note])=>({title,ids:list.split(" "),note}));
+    if (!ids.delete("MediumA") || !sections.every(section=>section.ids.every(id=>ids.delete(id))) || ids.size) return;
+    return sections;
+  }
+  function subsystemView(data,index) {
+    const sections=subsystemGroups(data);
+    if (!sections) return;
+    const panel=$("subsystem-view");
+    panel.replaceChildren();
+    function add(parent,tag,text,action) {
+      const el=document.createElement(tag);
+      el.textContent=text;
+      if (action) el.onclick=action;
+      parent.append(el);
+      return el;
+    }
+    const head=add(panel,"header","");
+    const section=sections[index];
+    if (section) add(head,"button","← 子系統總覽",()=>subsystemView(data));
+    add(head,"strong",section?.title || CircuitEngine.tutorials.get(data.tutorial).title);
+    add(head,"button","完整畫布",()=>$("tab-model-view").click());
+    const parts=new Map(data.components.map(p=>[p.id,p]));
+    const open=id=>{selectNode(parts.get(id)); showComponentPreview(parts.get(id).type,true);};
+    if (!section) {
+      const grid=add(panel,"div","");
+      grid.className="subsystem-grid";
+      grid.dataset.example=data.tutorial.slice(-1);
+      // Drain heat branches off the cooler. Both inlet streams feed the mixer.
+      const adjacent=({"5":[1,3,1],"7":[2,2,3]})[grid.dataset.example] || [1,2];
+      for (const [i,s] of sections.entries()) {
+        const button=add(grid,"button","",()=>subsystemView(data,i));
+        const representative=s.ids.find(id=>id.startsWith("inlet")) || s.ids[0];
+        const part=parts.get(representative);
+        const icon=symbol(part.type,part.rotation);
+        icon.setAttribute("viewBox","20 -4 80 80");
+        button.append(icon);
+        const next=sections[adjacent[i]];
+        if (next && data.wires.some(({from,to})=>
+          (s.ids.includes(from.id) && next.ids.includes(to.id)) || (s.ids.includes(to.id) && next.ids.includes(from.id))))
+          button.classList.add("linked");
+        add(button,"strong",s.title);
+        add(button,"small",s.ids.length+" 個元件　查看 ›");
+      }
+      add(panel,"button","共用介質 · MediumA",()=>open("MediumA"));
+      return;
+    }
+    add(panel,"p",section.note);
+    const inside=id=>section.ids.includes(id);
+    const components=data.components.filter(p=>inside(p.id));
+    const wires=data.wires.filter(w=>inside(w.from.id)&&inside(w.to.id)).map(({from,to})=>({from,to}));
+    const figure=add(panel,"div","");
+    figure.className="subsystem-diagram";
+    figure.append(draw(section.title,{components,wires}));
+    const chips=add(panel,"div","");
+    chips.className="subsystem-parts";
+    for (const p of components) add(chips,"button",p.id+" · "+definitions[p.type].name,()=>open(p.id));
+    const boundary=add(panel,"details","");
+    const external=data.wires.filter(w=>inside(w.from.id)!==inside(w.to.id));
+    add(boundary,"summary","跨子系統連線（"+external.length+"）");
+    const pin=e=>e.id+"."+StudioParts.parts[parts.get(e.id).type].connectors[e.port];
+    for (const w of external) add(boundary,"div",pin(w.from)+" ↔ "+pin(w.to));
+  }
+  function draw(key,subset) {
+    const sample = subset || (key === "SpaceCooling.System1" ? system1Model() :
+      key === "SpaceCooling.System2" ? system2Model() : CircuitEngine.createTutorial(key));
+    const {components, wires} = subset || exampleLayout(sample);
     const parts = new Map(components.map(p => [p.id,p]));
     const router = WireRouter.create(components, wires);
     const routes = wires.map((_,i) => router.route(i));
@@ -136,6 +222,7 @@ const TutorialView = (() => {
     const parameterDescriptions = {};
     for (const k of Object.keys(spec.parameters)) parameterDescriptions[k] = labels[k] || exampleDescriptions[k] || k;
     installModel({...CircuitEngine.createTutorial(spec.key),parameterDescriptions});
+    if (model.tutorial===spec.key && subsystemGroups(model)) $("tab-subsystem").click();
   }
   function init() {
     const groups = new Map();
@@ -181,6 +268,7 @@ const TutorialView = (() => {
     };
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "McQuiston.Example3_7":"在海平面標準大氣壓下，將氣流 1（1,000 cfm，乾球 60 °F、濕球 50 °F）與氣流 2（2,000 cfm，乾球 100 °F、濕球 75 °F）絕熱混合。依式 3-46，以乾空氣質量流率加權求含濕比。書中混合後乾球 86 °F（outletT.T）、濕球 68 °F（mixedWet.TWetBul）、含濕比 0.0103 kg/kg 乾空氣（ratio.XiDry）。",
       "McQuiston.Example3_6":"標準大氣壓下，將 1,600 cfm、60 °F、相對濕度 20% 的空氣先加熱，再注入 212 °F 乾飽和蒸氣，達到 115 °F、相對濕度 30%。由絕熱加濕的能量平衡反推加熱器出口溫度 heater.sta_b.T。書中加熱量 90,500 Btu/h 對應 heater.Q_flow，蒸氣用量 125 lb/h 對應 volume.mWat_flow。蒸氣帶入的熱量另計。預設模型算得約 92,120 Btu/h、124.85 lb/h。依式 3-20a 與 3-36 回算中間比焓為 29.39 Btu/lb 乾空氣，略高於書中線圖讀值 29.2，公式所得加熱量約 91,941 Btu/h。",
       "McQuiston.Example3_5":"標準大氣壓下，2,000 cfm 的空氣由乾球 80 °F、濕球 67 °F 冷卻至乾球 58 °F、相對濕度 80%，凝結水以 60 °F 排出。書中 74,356 Btu/h（約 6.2 RT）忽略凝結水焓，請對照 airHeat.Q_flow。condensate.y 為凝結水流率，netCooling.y 為扣除凝結水帶走的能量後的淨冷卻量。冷卻量皆以正值表示。書中比體積有 13.85、13.88 兩種數值，凝結水焓也分列 28.08 和 28.8，本例由乾濕球狀態與液態水焓獨立計算。",
       "McQuiston.Example3_4":"標準大氣壓下，將 1,500 cfm、60 °F、相對濕度 90% 的空氣加熱到 110 °F，不增減水分。由入口狀態計算濕空氣質量流率，觀察 heater.Q_flow、outletT.T 和 outletRH.phi。書中焓差法為 83,050 Btu/h，定比熱法為 82,374 Btu/h。以穩態加熱器模擬 60 秒，取感測器穩定後的讀值。預設工況約 24.24 kW（82,724 Btu/h），與兩種解法的差異均小於 0.5%。",
@@ -260,5 +348,5 @@ const TutorialView = (() => {
     $("close-tutorial").onclick = () => dialog.close();
     dialog.onkeydown = event => event.stopPropagation();
   }
-  return {init,draw};
+  return {init,draw,subsystemView,subsystemGroups};
 })();

@@ -197,6 +197,7 @@ function activateTab(tabId, choices, restoring=false) {
   }
   if (choices === viewTabs) {
     $("canvas-navigation").hidden = tabId !== "tab-model-view";
+    if (tabId === "tab-subsystem") TutorialView.subsystemView(model);
     if (tabId === "tab-code-view") updateCode();
   }
   if ((tabId === "tab-modeling" || tabId === "tab-model-view") && !$("model-view").hidden) {
@@ -207,7 +208,7 @@ function activateTab(tabId, choices, restoring=false) {
 }
 
 const primaryTabs = [["model-parameters", "parameters"], ["tab-modeling", "modeling"], ["tab-solver", "solver"], ["tab-plotting", "plotting"]];
-const viewTabs = [["tab-model-view", "model-view"], ["tab-code-view", "code-view"]];
+const viewTabs = [["tab-subsystem","subsystem-view"],["tab-model-view", "model-view"], ["tab-code-view", "code-view"]];
 function wireTabs(choices) {
   for (const [id] of choices) {
     $(id).addEventListener("click", () => activateTab(id, choices));
@@ -1321,7 +1322,8 @@ function pasteOffset(components,wires) {
       {x:0,y:dst.bottom-src.top+192}, {x:dst.right-src.left+240,y:0},
       {x:0,y:dst.top-src.bottom-192}, {x:dst.left-src.right-240,y:0}
     ];
-    const best=offsets.filter(({x,y})=>Math.max(Math.abs(src.left+x),Math.abs(src.right+x),
+    // Port locations can be between grid lines. Keep copied nodes on their original grid.
+    const best=offsets.map(({x,y})=>({x:WireRouter.snap(x),y:WireRouter.snap(y)})).filter(({x,y})=>Math.max(Math.abs(src.left+x),Math.abs(src.right+x),
       Math.abs(src.top+y),Math.abs(src.bottom+y))<=positionLimit)
       .sort((a,b)=>Math.hypot(a.x,a.y)-Math.hypot(b.x,b.y))[0];
     if (best) return best;
@@ -2365,6 +2367,12 @@ function buildPropertyFields() {
 }
 
 function render(refreshProperties = true) {
+  const grouped=!!TutorialView.subsystemGroups(model);
+  $("tab-subsystem").hidden=$("tab-subsystem").disabled=!grouped;
+  if (!$("subsystem-view").hidden) {
+    if (grouped) TutorialView.subsystemView(model);
+    else activateTab("tab-model-view",viewTabs);
+  }
   const canvas = $("canvas-world");
   $("snap-label")?.remove();
   isTarget=pending ? CircuitEngine.connectionTargets(model,pending,reconnect?.index) : null;
@@ -2753,7 +2761,8 @@ function variableQuantity(name) {
     FlowControlled_m_flow:resultMetadata.get("m_flow")
   })[mover];
   const signal = /^McQuiston\.Example3_[56]$/.test(model.tutorial) && psychrometricSignals.get(parts.join("."));
-  const metadata = signal || moverSignal || (component.type==="humidityProbe" && field==="phi" && {quantity:"相對濕度",unit:"1"}) ||
+  const metadata = signal || (component.type==="dryAirRatio" && field==="XiDry" && {quantity:"乾基含濕比",unit:"kg/kg"}) ||
+    (component.type==="waterFractionProbe" && field==="X" && {quantity:"水蒸氣質量分率",unit:"kg/kg"}) || moverSignal || (component.type==="humidityProbe" && field==="phi" && {quantity:"相對濕度",unit:"1"}) ||
     (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
     (component.type==="g36Plant" && plantReadings.get(field)) ||
     resultMetadata.get(field) || (unit ? {unit,quantity:quantityByUnit.get(unit) || unit} : null) || (/\.m_flow$/.test(field) ? resultMetadata.get("m_flow") : null);
@@ -3846,7 +3855,8 @@ function componentThumbnail(type) {
 }
 
 let previewComponent = null;
-function showComponentPreview(type) {
+function showComponentPreview(type,inspectOnly=false) {
+  $("add-preview-component").hidden=inspectOnly;
   const def = definitions[type];
   previewComponent = type;
   $("component-heading").textContent = def.name;
@@ -4974,7 +4984,8 @@ function restoreSheet(saved) {
     }
   });
   activateTab(saved?.primary ?? "tab-modeling",primaryTabs,true);
-  activateTab(saved?.mode === "tab-code-view" ? "tab-code-view" : "tab-model-view",viewTabs,true);
+  const restoreSubsystem=saved?.mode==="tab-subsystem" && TutorialView.subsystemGroups(model);
+  activateTab(restoreSubsystem || saved?.mode==="tab-code-view" ? saved.mode : "tab-model-view",viewTabs,true);
   render();
   updateView();
   if (!saved || saved.fitOnShow) fitView();

@@ -16,6 +16,8 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 // Control events are also compared independently at their actual timestamps.
 const dual = "DualFanDualDuct.ClosedLoop";
 const checks = {
+  "McQuiston.Example3_7": {"outletT.T":1e-6,"mixedWet.TWetBul":1e-6,"ratio.XiDry":1e-9,
+    "massFlow1.y":1e-8,"massFlow2.y":1e-8,"outletRH.phi":1e-7},
   "McQuiston.Example3_6": {"heater.Q_flow":0.001,"volume.mWat_flow":1e-9,"volume.ports[2].m_flow":1e-8,
     "heater.sta_b.T":1e-5,"steamHeat.y":0.001,
     "heater.sta_b.X[1]":1e-9,"volume.X_w":1e-9,"outletT.T":1e-5,"outletRH.phi":1e-7},
@@ -127,6 +129,21 @@ function verify(key) {
     }));
     assert(dt<=limit,name+" 事件時間差 "+dt);
     events[name]={count:x.length,dt};
+  }
+  if (key==="McQuiston.Example3_7") {
+    for (const data of [a,b]) {
+      for (const i of data.time.keys()) {
+        const v=name=>data.columns[data.index.get(name)][i];
+        const m1=v("massFlow1.y"), m2=v("massFlow2.y"), m3=-v("mix.ports[3].m_flow");
+        const d1=m1*(1-v("inlet1.X_in[1]")), d2=m2*(1-v("inlet2.X_in[1]"));
+        const w=v("ratio.XiDry");
+        assert(Math.abs(m1+m2-m3)<1e-9 && Math.abs((d1+d2)*(1+w)-m3)<1e-9,"乾空氣或水分不守恆");
+        const energy=m1*v("inlet1.ports[1].h_outflow")+m2*v("inlet2.ports[1].h_outflow");
+        assert(Math.abs(v("mix.heatPort.Q_flow"))<1e-8 && Math.abs(energy-m3*v("mix.ports[3].h_outflow"))<1e-5,"絕熱混合能量不守恆");
+        assert(Math.abs(w/0.0103-1)<0.01,"混合含濕比偏差超過 1%");
+        assert(Math.abs(v("outletT.T")-303.15)<0.25 && Math.abs(v("mixedWet.TWetBul")-293.15)<0.25,"混合乾濕球偏差超過 0.25 K");
+      }
+    }
   }
   if (key==="McQuiston.Example3_6") {
     // Independently recompute the chart solution using textbook equations 3-20a and 3-36.
