@@ -1874,7 +1874,7 @@ const mainFieldHelp = {
   waterSource:"T · 流出水源的水溫。", weatherReader:"TDryBul · 資料來源設為指定數值時使用。"
 };
 const propertyHelp = {
-  tau:"tau · 感測器時間常數（秒）。設為 0 時直接輸出流體溫度。",
+  tau:"tau · 感測器時間常數（秒）。設為 0 時直接輸出量測值，不加時間延遲。",
   boundaryT:"T · 流體由邊界流入系統時的溫度。留空沿用介質的預設溫度。",
   fixedT:"T.fixed · 啟用時將熱容量元件的初始溫度固定為其起始值。",
   enableTimer:"enableTimer · 條件持續滿足等待時間後才轉移至下一步。",
@@ -2754,7 +2754,10 @@ function variableQuantity(name) {
     FlowControlled_m_flow:resultMetadata.get("m_flow")
   })[mover];
   const signal = /^McQuiston\.Example3_[56]$/.test(model.tutorial) && psychrometricSignals.get(parts.join("."));
-  const metadata = signal || (component.type==="dryAirRatio" && field==="XiDry" && {quantity:"乾基含濕比",unit:"kg/kg"}) ||
+  const localField = parts.length===2 && ["V","h","A","T"].includes(field) &&
+    CircuitEngine.editableParameters[component.type]?.find(setting=>setting.field===field);
+  const localLabel = localField && localField.label.match(/^(.+?)[（(]([^）)]+)[）)]$/);
+  const metadata = (localLabel && {quantity:localLabel[1].trim(),unit:localLabel[2]}) || signal || (component.type==="dryAirRatio" && field==="XiDry" && {quantity:"乾基含濕比",unit:"kg/kg"}) ||
     (component.type==="waterFractionProbe" && field==="X" && {quantity:"水蒸氣質量分率",unit:"kg/kg"}) || moverSignal || (component.type==="humidityProbe" && field==="phi" && {quantity:"相對濕度",unit:"1"}) ||
     (component.type==="co2Suite" && /^roo\d+\.volFraCO2\.V$/.test(field) && {quantity:"CO₂ 體積分率",unit:"1"}) ||
     (component.type==="g36Plant" && plantReadings.get(field)) ||

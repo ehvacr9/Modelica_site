@@ -1733,7 +1733,10 @@ const CircuitEngine = (() => {
           settings[field.field]=actual.number;
           if (actual.number<field.min || actual.number>field.max)
             error(part.id+" · "+field.label,`請將數值設在 ${field.min} 至 ${field.max} 之間。`,part);
-          const unit=field.unit || designUnits[field.field];
+          // V, A and h have component-specific dimensions. Do not infer units
+          // for arbitrary legacy formulas from the display label alone.
+          const unit=field.unit || designUnits[field.field] ||
+            (["V","A","h","T"].includes(field.field) && inputSpec(part,field.field)?.unit);
           if (actual.unit && unit) {
             let expected;
             try { expected=parseUnit(unit).powers; }

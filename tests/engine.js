@@ -118,6 +118,26 @@ test("parallel pumps compare rated flow separately from heat capacity",()=>{
   d.wires[0].to.port="pin1";d.wires[1].to.port="pin0";
   assert(CircuitEngine.checkModel(d,r).filter(i=>i.title.includes("泵浦")).length===2,"反向設備應分開");
 });
+test("component-specific labels and units distinguish shared Modelica identifiers",()=>{
+  const entries=CircuitEngine.editableParameters;
+  for (const [type,fields] of Object.entries(entries)) {
+    for (const {field,label} of fields) {
+      assert(label && label!==field,type+"."+field+" 缺少中文說明");
+      if (field==="V") {
+        const voltage=type==="grid";
+        assert(CircuitEngine.inputSpec({type},field).unit===(voltage?"V":"m^3"),type+" 的 V 單位錯誤");
+        assert(label.includes(voltage?"電網電壓":"容積"),type+" 的 V 名稱錯誤");
+      }
+      if (field==="T" && StudioParts.parts[type]?.medium)
+        assert(label.includes(StudioParts.parts[type].medium==="water"?"水溫":"空氣溫度"),type+" 介質溫度錯誤");
+      if (type!=="grid") assert(!label.includes("電網電壓"),type);
+    }
+  }
+  for (const [type,key,text] of [["solarArray","A","光電板"],["flowOpening","A","開口"],
+    ["windTurbine","h","輪轂"],["airColumn","h","空氣柱"],["requestThreshold","h","遲滯"],
+    ["primaryPump","dp_nominal","額定壓差"],["heatStep","height","熱負載"]])
+    assert(entries[type].find(s=>s.field===key).label.includes(text),type+"."+key);
+});
 test("registered flow-rated devices check all nominal sides without any example metadata",()=>{
   let checked=0;
   for (const [type,fields] of Object.entries(CircuitEngine.editableParameters)) {

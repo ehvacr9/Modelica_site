@@ -1455,6 +1455,15 @@ const StudioParts = (() => {
       "intConMod=Buildings.HeatTransfer.Types.InteriorConvection.Temperature",dynamics];
   }
   const labels = {
+    QHea_flow_nominal:"額定供熱能力（W）",QCoo_flow_nominal:"額定冷卻能力（W）",
+    TSupDew_max:"送風露點溫度上限（K）",maxHeaSpe:"暖房最高風機轉速比",maxCooSpe:"冷房最高風機轉速比",minSpe:"最低風機轉速比",
+    VOutMin_flow:"最小外氣量（m³/s）",VOutDes_flow:"設計外氣量（m³/s）",kMod:"外氣冷房調節增益",
+    TSup_max:"送風溫度上限（K）",TSup_min:"送風溫度下限（K）",yFan_start:"風機初始轉速比",
+    mWatPre_flow_nominal:"預熱盤管額定水流率（kg/s）",mWatCol_flow_nominal:"冷卻盤管額定水流率（kg/s）",mWatHot_flow_nominal:"加熱盤管額定水流率（kg/s）",
+    mAirOut_flow_nominal:"額定外氣質量流率（kg/s）",mAirCol_flow_nominal:"冷風額定質量流率（kg/s）",mAirHot_flow_nominal:"熱風額定質量流率（kg/s）",
+    TMixHea_nominal:"暖房額定混風溫度（K）",TSupCol_nominal:"冷風額定送風溫度（K）",
+    m0_flow_cor:"核心區送風質量流率（kg/s）",m0_flow_sou:"南區送風質量流率（kg/s）",m0_flow_nor:"北區送風質量流率（kg/s）",
+    m0_flow_eas:"東區送風質量流率（kg/s）",m0_flow_wes:"西區送風質量流率（kg/s）",
     hTan:"水槽高度（m）",VTan:"水槽容積（m³）",dIns:"保溫厚度（m）",dp_turbulent:"紊流轉換壓差（Pa）",eps_nominal:"額定熱交換效率",
     referenceFlow:"風管基準質量流率（kg/s）",peakFlow:"最高效率點風量（m³/s）",peakDp:"最高效率點壓差（Pa）",peakEta:"風機效率",
     scaM_flow:"風量倍率",l:"洩漏比",mOut_flow_nominal:"額定外氣流率（kg/s）",mRec_flow_nominal:"額定再循環流率（kg/s）",
@@ -1486,11 +1495,11 @@ const StudioParts = (() => {
     TSupSet_min:"最低送風溫度 (K)",TSupSet_max:"最高送風溫度 (K)",occupiedStart:"使用開始時間 (s)",occupiedEnd:"使用結束時間 (s)",
     AFlo:"樓地板面積 (m²)",hRoo:"房間高度 (m)",p:"邊界壓力 (Pa)",density:"室內熱得密度 (W/m²)",wSou:"南側寬度 (m)",wNor:"北側寬度 (m)",wSid:"側牆長度 (m)",hWin:"窗高 (m)",winWalRat:"窗牆比",
     mChi_flow_nominal:"額定冰水質量流率（kg/s）",mCon_flow_nominal:"額定冷卻水質量流率（kg/s）",dTChi:"冰水供回水溫差（K）",
-    m_flow:"質量流率（kg/s）",T:"空氣溫度（K）",delayTime:"延遲時間（s）",
+    m_flow:"質量流率（kg/s）",delayTime:"延遲時間（s）",
     samplePeriod:"取樣週期（s）",yEqu0:"啟動設定值",uTri:"觸發門檻",yDec:"每次下調量",yInc:"每次上調量",
-    scale:"風機功率倍率",h:"輪轂高度（m）",V_nominal:"額定電壓（V）",A:"光電板面積（m²）",
+    scale:"風機功率倍率",V_nominal:"額定電壓（V）",
     til:"傾角（rad）",azi:"方位角（rad）",EMax:"最大儲能（J）",conversionFactor:"電壓轉換比",
-    eta:"轉換效率",f:"頻率（Hz）",V:"電網電壓（V）",phiSou:"相角（rad）",
+    eta:"轉換效率",phiSou:"相角（rad）",
     rooLen:"機房長度（m）",rooWid:"機房寬度（m）",rooHei:"機房高度（m）",QRoo_flow:"機房熱負載（W）",
     V_start:"初始體積（m³）",T_start:"初始溫度（K）",eps:"熱交換效率",UA_nominal:"額定熱導度（W/K）",
     PFan_Q_flow_nominal:"額定風機功率與散熱能力比",TCooIn_nominal:"額定進水溫度（K）",TCooOut_nominal:"額定出水溫度（K）",
@@ -1511,6 +1520,47 @@ const StudioParts = (() => {
     realTrue:"為真時輸出",realFalse:"為假時輸出",enableTimer:"使用計時器",waitTime:"等待時間 (s)"
   };
 
+  // Short Modelica identifiers are local to a class. Only share labels whose
+  // physical meaning is independent of the component and its medium.
+  const componentLabels = {
+    grid:{V:"電網電壓（V）",f:"電網頻率（Hz）"},
+    towerVolume:{V:"水槽容積（m³）"},
+    moistVolume:{V:"濕空氣混合容積（m³）"},
+    mixAirVolume:{V:"空氣混合容積（m³）"},
+    airSpace:{V:"空氣容積（m³）"},
+    solarArray:{A:"光電板面積（m²）"},
+    flowOpening:{A:"通風開口面積（m²）",m:"流量指數"},
+    windTurbine:{h:"輪轂高度（m）"},
+    airColumn:{h:"空氣柱高度（m）"},
+    requestThreshold:{h:"遲滯寬度"},
+    fcuTimer:{t:"確認時間 (s)"},
+    tempRamp:{offset:"起始溫度（K）",height:"溫度變化量（K）"},
+    tempPulse:{offset:"基準溫度（K）",amplitude:"溫度脈波振幅（K）"},
+    ambientWave:{offset:"平均溫度（K）",amplitude:"溫度振幅（K）",f:"波形頻率（Hz）"},
+    heatStep:{offset:"初始熱負載（W）",height:"熱負載變化量（W）"},
+    speedStep:{offset:"初始轉速比",height:"轉速比變化量"},
+    damperRamp:{offset:"初始風門開度",height:"風門開度變化量"},
+    energyIntegral:{y_start:"初始累積能量（J）"},
+    ahuBoolean:{k:"布林常數"},integerSource:{k:"整數常數"},constant:{k:"常數值"},fcuSetpoint:{k:"常數值"},
+    weightedSum:{k1:"輸入 1 增益",k2:"輸入 2 增益"},
+    airHeaterU:{Q_flow_nominal:"額定熱傳率（W）"}
+  };
+  function fieldLabel(type,def,field) {
+    const local=componentLabels[type]?.[field];
+    if (local) return local;
+    if (field==="T") return def.medium==="water" ? "水溫（K）" : "空氣溫度（K）";
+    if (field==="dp_nominal") {
+      if (["pressureFan","plantFan"].includes(type)) return "額定風壓 (Pa)";
+      if (["pressurePump","condenserPump","primaryPump"].includes(type)) return "額定壓差 (Pa)";
+      return "額定壓降 (Pa)";
+    }
+    if (field==="Q_flow_nominal") {
+      if (type.startsWith("dx")) return "額定冷卻能力（W，負值）";
+      return ["testTower","towerData","radiator"].includes(type) ? "額定散熱能力 (W)" : "額定供熱能力 (W)";
+    }
+    return labels[field] || field;
+  }
+
   function register(types, media, fields) {
     for (const [type,def] of Object.entries(parts)) {
       types[type] = def;
@@ -1519,13 +1569,7 @@ const StudioParts = (() => {
       if (def.sides) media[type] = def.sides.map((side,i)=>({key:"medium"+(i+1)+"Id",
         type:side==="air"?"medium":"waterMedium",label:def.packages ? ({MediumW:"水介質",MediumA:"空氣介質"})[def.packages[i]] : def.fcu?["空氣介質","冰水介質","熱水介質"][i]:"第 "+(i+1)+" 側"+(side==="air"?"空氣":"水")+"介質"}));
       fields[type] = Object.entries(def.fields).map(([field,value]) => ({
-        field,label:type==="towerVolume" && field==="V"?"水槽容積（m³）":
-          type==="tempRamp" && field==="offset"?"起始溫度（K）":type==="tempRamp" && field==="height"?"溫度變化量（K）":
-          (type.startsWith("fcuWater") || ["returnWater","testWater","eirSource"].includes(type)) && field==="T"?"水溫 (K)":type==="fcuTimer"?"確認時間 (s)":type==="requestThreshold" && field==="h" ? "遲滯寬度" :
-          field==="dp_nominal" && ["pressureFan","plantFan"].includes(type) ? "額定風壓 (Pa)" :
-          field==="dp_nominal" && !["pressurePump","condenserPump"].includes(type) ? "額定壓降 (Pa)" :
-          field==="Q_flow_nominal" && type.startsWith("dx") ? "額定冷卻能力（W，負值）" :
-          field==="Q_flow_nominal" ? (type==="testTower" || type==="towerData" || type==="radiator" ? "額定散熱能力 (W)" : "額定供熱能力 (W)") : labels[field] || field,
+        field,label:fieldLabel(type,def,field),
         default:value,type:typeof value==="boolean"?"boolean":"real",min:field==="tau" || type==="moistAirSupply"?0:-1e12,max:["phiIn","phiLeave"].includes(field)?1:1e12
       }));
     }
