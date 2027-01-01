@@ -69,6 +69,53 @@ const TutorialView = (() => {
     if (text) el.textContent = text;
     return el;
   }
+  // Preview-only regions in the same SVG coordinates as the routed example.
+  // The final two coordinates locate a clear area for the caption.
+  const regions={
+    "McQuiston.Example3_5":[
+      ["air","入口空氣性質與流量",-60,236,636,722,-60,178],
+      ["control","出口條件與除濕量",480,-48,987,224,480,-106],
+      ["water","凝結水帶走的熱量",998,-48,1476,346,998,-106],
+      ["air","冷卻除濕與出口量測",650,410,1476,550,966,352],
+      ["heat","淨冷卻量",650,561,1476,722,970,641]
+    ],
+    "McQuiston.Example3_6":[
+      ["control","空氣性質與加濕量",0,-50,639,248,150,-108],
+      ["water","蒸氣供熱量",645,72,1130,344,645,14],
+      ["heat","預熱控制",0,254,450,386,0,254],
+      ["air","預熱與加濕量測",0,390,1130,550,640,350],
+      ["heat","溫度回授與蒸氣注入",326,563,966,700,466,642]
+    ],
+    "McQuiston.Example3_7":[
+      ["air","氣流 1 · 乾濕球換算與供風",-70,-50,797,415,-70,-108],
+      ["water","氣流 2 · 乾濕球換算與供風",-70,530,797,986,170,473],
+      ["control","絕熱混合與出口量測",816,264,1628,558,816,206]
+    ],
+    "McQuiston.Example3_8":[
+      ["water","水蒸氣產生率",348,96,1128,261,348,38],
+      ["air","送風與室內量測",110,274,957,407,110,216],
+      ["control","室溫設定與總負荷",100,419,1094,571,100,495],
+      ["heat","顯熱與潛熱負荷",463,585,1094,780,622,713]
+    ]
+  };
+  function drawRegions(root,key,xs,ys) {
+    const palette={
+      air:["#e7f3ff","#155b96"],water:["#ddf6f1","#11685e"],
+      control:["#f0ebff","#6046a0"],heat:["#fff0da","#934812"]
+    };
+    for (const [tone,title,left,top,right,bottom,x,y] of regions[key] || []) {
+      const [fill,ink]=palette[tone];
+      const group=svg("g",{class:"tutorial-region"});
+      const width=title.length*28+42;
+      group.append(svg("rect",{x:left,y:top,width:right-left,height:bottom-top,rx:16,fill}),
+        svg("rect",{x,y,width,height:60,rx:14,fill}),
+        svg("rect",{x:x+14,y:y+17,width:6,height:26,rx:3,fill:ink}),
+        svg("text",{x:x+30,y:y+39,fill:ink,"font-size":28,"font-weight":650},title));
+      root.append(group);
+      xs.push(left,right,x,x+width);
+      ys.push(top,bottom,y,y+60);
+    }
+  }
   function draw(key) {
     const sample = key === "SpaceCooling.System1" ? system1Model() :
       key === "SpaceCooling.System2" ? system2Model() : CircuitEngine.createTutorial(key);
@@ -80,6 +127,7 @@ const TutorialView = (() => {
     const labels = labelPlacement(components, routes, geometry);
     const root = svg("svg", {class:"tutorial-diagram", role:"img", "aria-label":key + " 連線圖"});
     const xs = [], ys = [];
+    drawRegions(root,key,xs,ys);
     const domains = wires.map(({from}) => "wire-domain-" +
       CircuitEngine.connectorDomain(parts.get(from.id).type, from.port));
     routes.forEach((route,i) => {

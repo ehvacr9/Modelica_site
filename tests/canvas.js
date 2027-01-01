@@ -370,13 +370,17 @@ document.getElementById("app").addEventListener("load", async event => {
         const previews = new Map([...$("tutorial-preview").querySelectorAll("g > title")].map(title =>
           [title.textContent.split(" · ")[0], title.parentElement.querySelector(".symbol")]));
         const thumbnailLabels = previewLabels($("tutorial-preview"));
+        const captions = previewLabels($("tutorial-preview"), ".tutorial-region text");
+        const regionCount = {"McQuiston.Example3_5":5,"McQuiston.Example3_6":5,
+          "McQuiston.Example3_7":3,"McQuiston.Example3_8":4};
+        if (key in regionCount) assert(captions.length === regionCount[key], key+" 縮圖缺少用途標題");
         $("load-tutorial").click();
         if (key.startsWith("McQuiston.")) {
           const sample=engine.createTutorial(key);
           assert(doc.querySelectorAll("#canvas-world .node:not([hidden])").length===sample.components.length &&
             doc.querySelectorAll("#wires path.wire").length===sample.wires.length,key+" 應直接顯示完整元件及連線");
         }
-        checkPreview($("tutorial-preview"), thumbnailLabels);
+        checkPreview($("tutorial-preview"), thumbnailLabels, captions);
         const data = app.eval("model");
         if (key==="McQuiston.Example3_8") assert(["total.Q_flow","sensible.y","latent.y"].every(name=>app.variableQuantity(name)?.unit==="W") && app.variableQuantity("moisture.y")?.unit==="kg/s","冷房負荷結果單位錯誤");
         if (key==="McQuiston.Example3_7") assert(app.variableQuantity("ratio.XiDry")?.unit==="kg/kg" && app.variableQuantity("mixedWet.TWetBul")?.unit==="K","混合空氣結果單位錯誤");
@@ -670,14 +674,14 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally { app.loadSystem1(); }
   });
 
-  function previewLabels(container) {
-    return [...container.querySelectorAll(".tutorial-label")].map(el => {
+  function previewLabels(container, selector = ".tutorial-label") {
+    return [...container.querySelectorAll(selector)].map(el => {
       const {x,y,width,height} = el.getBBox();
       return [x,y,x+width,y+height,el.textContent];
     });
   }
 
-  function checkPreview(container, labels) {
+  function checkPreview(container, labels, captions = []) {
     const parts = app.eval("model.components");
     const boxes = parts.map(p => [p.x+24,p.y,p.x+96,p.y+72,p.id]);
     const data = app.eval("model"), router = app.eval("WireRouter").create(parts,data.wires);
@@ -689,7 +693,7 @@ document.getElementById("app").addEventListener("load", async event => {
       });
     });
     assert(labels.length === parts.length,"縮圖缺少標籤");
-    for (const label of labels) {
+    for (const label of [...labels, ...captions]) {
       const [l,t,r,b,id] = label;
       for (const [x,y,right,bottom,name] of boxes)
         assert(x>=r+2 || y>=b+2 || right<=l-2 || bottom<=t-2, "縮圖 "+id+" 與 "+name+" 太近");
