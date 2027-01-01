@@ -18,15 +18,17 @@ document.getElementById("app").addEventListener("load", async event => {
   test("library categories and examples start collapsed and can be expanded", () => {
     const groups = [...doc.querySelectorAll(".library-tree details")];
     const category = doc.querySelector('[data-category="房間與熱傳"]');
-    const examples = $("example-library"), spaceCooling = examples.querySelector("details");
+    const examples = $("example-library"), official = $("official-examples"), external = $("external-examples"), spaceCooling = official.querySelector("details");
     const component = category.querySelector(".library-item"), sample = $("sample");
-    assert(groups.length === 34 && groups.every(group => !group.open),
+    assert(groups.length === 36 && groups.every(group => !group.open),
       "元件分類、範例與範例子分類均應預設收合");
-    const families = [...examples.querySelectorAll(":scope > details")];
+    assert(official.firstElementChild.textContent==="官方範例" && external.firstElementChild.textContent==="外部參考案例" &&
+      official.querySelectorAll("button").length===44 && external.querySelectorAll('[data-tutorial^="McQuiston."]').length===2,"範例來源分類錯誤");
+    const families = [...official.querySelectorAll(":scope > details")];
     assert(families.map(group=>group.querySelector("summary small")?.textContent).join(",")===
-      "SpaceCooling,SimpleHouse,Boiler,CDL,McQuiston,Storage,DualFanDualDuct,Multizone,HeatExchangers,DXSystems,FanCoils,SingleZone.VAV,VAVReheat,VAVCO2,Movers,HydronicConfigurations,Chillers,CoolingTowers,ChillerPlant","範例分類順序錯誤");
+      "SpaceCooling,SimpleHouse,Boiler,CDL,Storage,DualFanDualDuct,Multizone,HeatExchangers,DXSystems,FanCoils,SingleZone.VAV,VAVReheat,VAVCO2,Movers,HydronicConfigurations,Chillers,CoolingTowers,ChillerPlant","範例分類順序錯誤");
     const entries = [...examples.querySelectorAll("button")];
-    assert(entries.length===45 && [...families.map(group=>group.firstElementChild),...entries].every(el=>
+    assert(entries.length===46 && [...families.map(group=>group.firstElementChild),...entries].every(el=>
       /[一-鿿]/.test(el.textContent) && el.querySelector("small")?.textContent),"每個分類和範例都應有中英文名稱");
     const plant = families.at(-1);
     assert(!plant.querySelector("details, p, a") &&
@@ -35,6 +37,7 @@ document.getElementById("app").addEventListener("load", async event => {
     try {
       category.querySelector("summary").click();
       examples.querySelector("summary").click();
+      official.querySelector("summary").click();
       spaceCooling.querySelector("summary").click();
       assert(category.open && examples.open && spaceCooling.open &&
         component.getClientRects().length > 0 && sample.getClientRects().length > 0,
@@ -42,6 +45,7 @@ document.getElementById("app").addEventListener("load", async event => {
     } finally {
       category.open = false;
       examples.open = false;
+      official.open = false;
       spaceCooling.open = false;
     }
   });
@@ -124,6 +128,8 @@ document.getElementById("app").addEventListener("load", async event => {
       assert(search("泵浦 變速").join()==="speedPump","不應把同組的定速泵浦列為變速泵浦");
       assert(search("CHILLER McQuay").includes("eirMcQuay") && search("CO2").includes("co2Suite"),"中英文與下標搜尋失敗");
       assert(search("Buildings.Fluid.Movers.FlowControlled_m_flow").includes("airFan"),"類別路徑查找失敗");
+      search("外部參考案例");
+      assert($("external-examples").open && $("official-examples").hidden && doc.querySelectorAll(".example-item:not([hidden])").length===2,"教材分類搜尋失敗");
       search("Movers.StaticReset");
       assert($("example-library").open && doc.querySelectorAll(".example-item:not([hidden])").length===1,"找不到範例");
       assert(!search("xyz987nothing").length && $("library-status").textContent.includes("找不到"),"空結果提示失敗");
@@ -198,7 +204,9 @@ document.getElementById("app").addEventListener("load", async event => {
           !$("component-thumbnail").querySelector("img,image") &&
           $("component-thumbnail").querySelector(".symbol g").outerHTML.replace(/symbol-gradient-\d+/g,"gradient") ===
           button.querySelector(".symbol g").outerHTML.replace(/symbol-gradient-\d+/g,"gradient") &&
-          $("component-doc-link").href === `https://build.openmodelica.org/Documentation/${button.title}.html`,
+          (["StudioWetBulbSupply","StudioDryingCooler"].includes(button.title)
+            ? $("component-doc-link").parentElement.hidden && !$("component-doc-link").hasAttribute("href")
+            : !$("component-doc-link").parentElement.hidden && $("component-doc-link").href === `https://build.openmodelica.org/Documentation/${button.title}.html`),
           `元件 ${button.title} 的預覽資訊不正確`);
         $("close-component").click();
       }
@@ -334,13 +342,14 @@ document.getElementById("app").addEventListener("load", async event => {
     try {
       const engine = app.eval("CircuitEngine");
       const buttons = [...doc.querySelectorAll("#example-library [data-tutorial]")];
-      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 43, "缺少教學範例");
+      assert(new Set(buttons.map(b=>b.dataset.tutorial)).size === 44, "缺少教學範例");
       $("tab-modeling").click();
       $("tab-model-view").click();
       for (const button of buttons) {
         const key = button.dataset.tutorial;
         button.click();
         if (key==="McQuiston.Example3_4") assert($("tutorial-link").hidden && $("tutorial-source").textContent.includes("例題 3-4") && $("tutorial-description").textContent.includes("83,050"),"教材出處與解答遺失");
+        else if (key==="McQuiston.Example3_5") assert($("tutorial-link").hidden && $("tutorial-source").textContent.includes("例題 3-5") && $("tutorial-description").textContent.includes("74,356"),"冷卻除濕教材出處與解答遺失");
         else assert($("tutorial-description").textContent.trim().length > 8 && $("tutorial-link").href.endsWith((engine.equipmentExamples.has(key) && !/^(VAVCO2|DualFanDualDuct)\./.test(key) ? "Examples."+key.split(".").at(-1) : key) + ".html"),key + " 缺少官方說明");
         assert($("tutorial-dialog").open && $("tutorial-heading").textContent === key &&
           $("tutorial-preview").querySelector(".tutorial-diagram > path"), key + " 預覽失敗");
@@ -601,7 +610,7 @@ document.getElementById("app").addEventListener("load", async event => {
     assert($("sample").closest("#example-library") &&
       $("sample").parentElement.querySelector("summary small").textContent === "SpaceCooling" &&
       $("example-library").querySelector("summary").textContent === "範例" &&
-      !doc.querySelector(".top-actions #sample"), "範例應位於左側的範例 → SpaceCooling → System1");
+      !doc.querySelector(".top-actions #sample"), "範例應位於左側的範例 → 官方範例 → SpaceCooling → System1");
     const confirm = app.confirm, before = app.eval("JSON.stringify(model)");
     try {
       app.confirm = () => false;
@@ -686,11 +695,11 @@ document.getElementById("app").addEventListener("load", async event => {
       p.getAttribute("d") === wires[i].getAttribute("d")), "縮圖配線應符合建模畫布");
   }
 
-  test("all 45 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
+  test("all 46 examples preserve routes, branches and equations on reconnection and optimize cleanly", () => {
     const engine = app.eval("CircuitEngine"), routing = app.eval("WireRouter");
     const loaders = [app.loadSystem1, app.loadSystem2, ...Array.from(engine.tutorials.keys(),
       key => () => app.installModel(engine.createTutorial(key)))];
-    assert(loaders.length === 45, "應檢查全部範例");
+    assert(loaders.length === 46, "應檢查全部範例");
     function inspect(show) {
       $("toggle-port-names").checked = show;
       $("toggle-port-names").dispatchEvent(new app.Event("change"));

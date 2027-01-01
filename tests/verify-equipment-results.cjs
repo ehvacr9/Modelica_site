@@ -16,6 +16,9 @@ const {engine,view} = vm.runInThisContext("({engine:CircuitEngine,view:ResultVie
 // Control events are also compared independently at their actual timestamps.
 const dual = "DualFanDualDuct.ClosedLoop";
 const checks = {
+  "McQuiston.Example3_5": {"cooler.QAir_flow":0.001,"cooler.QDrain_flow":0.001,"cooler.Q_flow":0.001,
+    "cooler.mCond_flow":1e-9,"cooler.mDry_flow":1e-8,"cooler.WIn":1e-9,"cooler.WOut":1e-9,
+    "outletT.T":1e-5,"outletRH.phi":1e-7},
   "McQuiston.Example3_4": {"heater.Q_flow":0.001,"heater.sta_a.X[1]":1e-9,"heater.sta_b.X[1]":1e-9,
     "outletT.T":0.0001,"outletRH.phi":1e-6},
   "HeatExchangers.PlateHeatExchangerEffectivenessNTUPControl": {"temSen.T":0.001,"hex.Q2_flow":0.01},
@@ -121,6 +124,24 @@ function verify(key) {
     }));
     assert(dt<=limit,name+" 事件時間差 "+dt);
     events[name]={count:x.length,dt};
+  }
+  if (key==="McQuiston.Example3_5") {
+    for (const data of [a,b]) {
+      const series=name=>data.columns[data.index.get(name)];
+      for (const i of data.grid) {
+        const value=name=>series("cooler."+name)[i];
+        const gross=value("QAir_flow"), drain=value("QDrain_flow"), net=value("Q_flow");
+        const condensate=value("mCond_flow"), dry=value("mDry_flow");
+        // The printed 74,356 Btu/h explicitly excludes liquid enthalpy.
+        assert(Math.abs(gross*3600/1055.05585262/74356-1)<0.01,"例題 3-5 空氣側冷卻量偏差超過 1%");
+        assert(Math.abs(dry*3600/0.45359237/8646-1)<0.005,"乾空氣流率偏差超過 0.5%");
+        assert(Math.abs(value("WIn")-0.0112)<0.00005 && Math.abs(value("WOut")-0.0082)<0.00005,"含濕比不符線圖精度");
+        assert(condensate>0 && Math.abs(condensate-dry*(value("WIn")-value("WOut")))<1e-9,"凝結水質量不守恆");
+        assert(Math.abs(drain/condensate/2326-28.08)<0.2 && Math.abs(gross-drain-net)<1e-6,"凝結水焓或熱平衡不符");
+      }
+      assert(Math.abs(series("outletT.T").at(-1)-(273.15+26*5/9))<1e-5,"出口未達 58 °F");
+      assert(Math.abs(series("outletRH.phi").at(-1)-0.8)<1e-6,"出口未達 80% RH");
+    }
   }
   if (key==="McQuiston.Example3_4") {
     for (const data of [a,b]) {

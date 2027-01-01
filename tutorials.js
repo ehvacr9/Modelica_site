@@ -1,5 +1,6 @@
 const TutorialView = (() => {
   const labels = {
+    TWet:"入口濕球溫度（°F 換算為 K）",TLeave:"出口乾球溫度（°F 換算為 K）",phiLeave:"出口相對濕度（0 至 1）",TDrain:"凝結水排出溫度（°F 換算為 K）",
     VIn:"入口風量（1 cfm = 0.0004719474432 m³/s）",TIn:"入口乾球溫度（°F 換算為 K）",TSetAir:"出口乾球設定溫度（°F 換算為 K）",
     tankVolume:"水槽容積（m³）",tankHeight:"水槽高度（m）",insulation:"保溫厚度（m）",
     openingArea:"開口面積（m²）",columnHeight:"空氣柱高度（m）",roomVolume:"室內容積（m³）",indoorStart:"室內初溫（K）",outdoorStart:"室外初溫（K）",
@@ -164,7 +165,7 @@ const TutorialView = (() => {
       const summary = details.querySelector("summary") || document.createElement("summary");
       bilingual(summary, title, family);
       details.prepend(summary);
-      $("example-library").append(details);
+      $(family==="McQuiston" ? "external-examples" : "official-examples").append(details);
       groups.set(family, details);
     }
     bilingual($("sample"), "房間熱平衡", "System1");
@@ -180,6 +181,7 @@ const TutorialView = (() => {
     };
     // Buildings 14.0.0, Examples/Tutorial/<group>/<model>.mo, Documentation(info), introductory text.
     const descriptions = {
+      "McQuiston.Example3_5":"標準大氣壓下，2,000 cfm 的空氣由乾球 80 °F、濕球 67 °F 冷卻至乾球 58 °F、相對濕度 80%，凝結水以 60 °F 排出。書中 74,356 Btu/h（約 6.2 RT）忽略凝結水焓，請對照 cooler.QAir_flow。cooler.mCond_flow 為凝結水流率，cooler.Q_flow 為扣除凝結水帶走的能量後的淨冷卻量。冷卻量皆以正值表示。書中比體積有 13.85、13.88 兩種數值，凝結水焓也分列 28.08 和 28.8，本例由乾濕球狀態與液態水焓獨立計算。",
       "McQuiston.Example3_4":"標準大氣壓下，將 1,500 cfm、60 °F、相對濕度 90% 的空氣加熱到 110 °F，不增減水分。由入口狀態計算濕空氣質量流率，觀察 heater.Q_flow、outletT.T 和 outletRH.phi。書中焓差法為 83,050 Btu/h，定比熱法為 82,374 Btu/h。以穩態加熱器模擬 60 秒，取感測器穩定後的讀值。預設工況約 24.24 kW（82,724 Btu/h），與兩種解法的差異均小於 0.5%。",
       "VAVCO2.VAVSystemCTControl":"以 MIT 多房間變風量系統示範 CO₂ 需求控制通風。各室依 CO₂ 濃度調節送風，送風機與回風機依壓差信號調速。範例把混合箱風門指令固定為 50%，每天 6 時至 18 時啟用風機。",
       "HydronicConfigurations.InjectionTwoWayVariable":"一次側透過二通閥向二次側注入冰水，以二次側供水溫度調節注入量。兩個末端採用不同負載排程，二次泵浦依遠端壓差調速。可觀察部分負載時的閥門開度、旁通流量及供回水溫差。",
@@ -232,7 +234,7 @@ const TutorialView = (() => {
       bilingual(button, shortTitles[spec.key] || spec.title, name);
       button.dataset.tutorial = spec.key;
       const book = group==="McQuiston";
-      const reference = book ? "McQuiston、Parker、Spitler，《空調工程分析與設計》第 6 版（2005），例題 3-4" : path(spec.key);
+      const reference = book ? "McQuiston、Parker、Spitler，《空調工程分析與設計》第 6 版（2005），"+spec.title.split("　")[0] : path(spec.key);
       button.title = spec.title + "\n" + reference;
       button.setAttribute("aria-haspopup","dialog");
       button.setAttribute("aria-controls",dialog.id);

@@ -515,6 +515,10 @@ const tutorialIcons = (() => {
     face("white","M46 26 L67 39 L46 52 Z"),ink("M39 58 L83 14 H69 M83 14 V28")];
   const setpoint=(hot,curve)=>[control,axis,face(hot?"flow":"pipe",curve)];
   Object.assign(icons,{
+    wetBulbSupply:[path("fan",disk),white("M36 36 L66 14 V58 Z"),face("probe","M73 43 V18 A4 4 0 0 1 81 18 V43 A8 8 0 1 1 73 43 Z"),
+      face("flow","M77 26 V48"),face("pipe-body","M77 43 A6 6 0 1 0 77 55 A6 6 0 1 0 77 43 Z")],
+    dryingCooler:[vents,fins,air("M24 36 H96 M86 31 L93 36 L86 41"),water("M39 9 H81 L39 18 H81 L39 27 H81"),
+      ...[46,60,74].map(x=>path("pipe-body","M"+x+" 43 q-11 18 0 19 q11 -1 0 -19Z"))],
     moistAirSupply:[path("fan",disk),white("M38 36 L69 15 V57 Z"),face("pipe-body","M76 20 Q61 42 76 44 Q91 42 76 20 Z")],
     supplyAirHeater:[vents,fins,air("M24 36 H96 M86 30 L94 36 L86 42"),wire("M60 0 V12"),red("M42 19 H78 L42 29 H78 M42 44 H78 L42 54 H78")],
     plateNTU:[housing("M32 0 H88 V72 H32 Z"),...Array.from({length:6},(_,i)=>metal("M"+(37+i*8)+" 10 h4 v52 h-4 Z")),

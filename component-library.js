@@ -14,6 +14,7 @@ const componentCatalog = {
     ["末端與散熱設備", "branchLoad radiator heater", "末端"]
   ],
   "盤管與熱交換器": [
+    ["冷卻與除濕", "dryingCooler", "濕空氣 凝結水 dehumidifier"],
     ["空氣加熱器", "supplyAirHeater", "Heater_T 加熱盤管"],
     ["水盤管", "coolingCoil ratedWetCoil flowWetCoil plateNTU dryCoil", "coil 冰水盤管"],
     ["直膨盤管", "dxSingleSpeed dxMultiStage dxVariableSpeed", "DX coil 直接膨脹"],
@@ -42,7 +43,7 @@ const componentCatalog = {
     ["熱源與溫度邊界", "fixedTemperature prescribedTemperature temperatureInput fixedHeatFlow heatInput testHeat", "熱源"]
   ],
   "流體邊界": [
-    ["外氣與空氣流量源", "outside dxOutside outdoorFlow returnFlow inletAir variableAirSink moistAirSupply", "air"],
+    ["外氣與空氣流量源", "outside dxOutside outdoorFlow returnFlow inletAir variableAirSink moistAirSupply wetBulbSupply", "air"],
     ["空氣壓力邊界", "airBoundary airSink testAir outsidePressure ahuAir2 ahuAir3 airSix", "air"],
     ["水流量源", "waterSource eirSource variableWaterSink", "water"],
     ["水壓與水溫邊界", "waterSink testWater inletWater tankSupply tankReturn returnWater waterRef ahuWater fcuWater1 fcuWater3", "water"]
@@ -131,7 +132,7 @@ function initLibrarySearch() {
   const entries = [...panel.querySelectorAll(".library-item,.example-item")].map(button=>{
     const folder = button.closest("details");
     const {type,keywords,tutorial} = button.dataset;
-    const path = type ? "" : folder.firstElementChild.textContent;
+    const path = type ? "" : [folder.parentElement.firstElementChild.textContent,folder.firstElementChild.textContent].join(" ");
     const titles = type ? [folder.dataset.category,button.parentElement.firstElementChild.textContent].map(normalize) : [];
     const text = [path,keywords,type,tutorial,button.title,button.textContent].filter(Boolean).map(normalize).join(" ");
     return {button,isComponent:!!type,titles,text};

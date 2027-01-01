@@ -60,7 +60,7 @@ const componentInfo = {
 for (const [type,part] of Object.entries(StudioParts.parts)) {
   definitions[type] = {name:part.name,modelicaClass:part.className,category:part.category};
   const ports = Object.values(part.connectors).filter(Boolean);
-  componentInfo[type] = part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" :
+  componentInfo[type] = part.description || part.name + (ports.length ? "，接點包含 " + ports.join("、") + "。" :
     type==="towerData" ? "，提供 YorkCalc 冷卻水塔的額定條件與風機功率資料。" : "，提供狀態機的共用根節點。");
 }
 const portNames = part => CircuitEngine.ports(part);
@@ -284,7 +284,7 @@ const gradientColors = {
   waterSink: ["#e6e6e6", "#303030"],
   waterSource: ["#aad5ff", "#000000"],
   ...Object.fromEntries(["airSpace","dd_amb","airBoundary","airSix","dxOutside","testAir","outsidePressure","ahuAir2","ahuAir3","airSink"].map(t=>[t,["#777f8e","#171f29"]])),
-  ...Object.fromEntries(["dd_fanSupHot","dd_fanSupCol","dd_fanRet","dd_pumPreHea","dd_sinHea","dd_sinCoo","dd_souHea","dd_souCoo",
+  ...Object.fromEntries(["wetBulbSupply","dd_fanSupHot","dd_fanSupCol","dd_fanRet","dd_pumPreHea","dd_sinHea","dd_sinCoo","dd_souHea","dd_souCoo",
       "tankSupply","tankReturn","variableAirSink","variableWaterSink","airFan","plantFan","pressureFan","waterPump","presetPump","pressurePump",
       "condenserPump","fcuWater1","fcuWater3","ahuWater","outdoorFlow","returnFlow","speedPump","fixedSpeedPump","primaryPump","curveFan","eulerFan","efficiencyFan",
     "supplyDpFan","returnDpFan","dxFan","inletAir","inletWater","eirSource","testWater","waterRef","returnWater"]
@@ -2641,6 +2641,8 @@ const resultFields = [
   ["溫度","K","TAirSup TSupSet TZonCooSet TZonHeaSet TOccCooSet TOccHeaSet TSup TUnoCooSet TUnoHeaSet TZon"],
   ["溫差","K","setAdj TRan TAppAct"], ["溫度","K","TLvg TEvaLvg TConLvg TRoo TSet TOut"],
   ["部分負載率","1","PLR1 PLR2"], ["性能係數","1","COP"], ["轉速比","1","speRat"],
+  ["空氣側冷卻量","W","QAir_flow"], ["凝結水帶走的熱量","W","QDrain_flow"],
+  ["凝結水流率","kg/s","mCond_flow"], ["乾空氣質量流率","kg/s","mDry_flow"], ["含濕比","kg/kg","WIn WOut"],
   ["熱傳率","W","QEva_flow QCon_flow"], ["時間","s","tNexOcc warUpTim cooDowTim"],
   ["風機轉速比","1","yFan_actual yFan uFan"], ["盤管控制訊號","1","yCooCoi yHeaCoi uCoo uHea"],
   ["室內熱得密度","W/m²","qGai_flow[1] qGai_flow[2] qGai_flow[3]"],
@@ -3842,7 +3844,10 @@ function showComponentPreview(type) {
   $("component-heading").textContent = def.name;
   $("component-class").textContent = def.modelicaClass;
   $("component-description").textContent = componentInfo[type];
-  $("component-doc-link").href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
+  const link = $("component-doc-link");
+  link.parentElement.hidden = !!StudioParts.parts[type]?.body;
+  if (link.parentElement.hidden) link.removeAttribute("href");
+  else link.href = `https://build.openmodelica.org/Documentation/${def.modelicaClass}.html`;
   $("component-thumbnail").replaceChildren(componentThumbnail(type));
   $("component-dialog").showModal();
 }
