@@ -880,24 +880,3 @@ h3 { font-size: 14px; margin: 9px 0; }
 #curve-editor select, #curve-color { width:72%; height:28px; border:1px solid #cad5e0; background:white; border-radius:5px; cursor:pointer; }
 #curve-width { width:50%; accent-color:#0876c9; }
 #curve-size { min-width:43px; font-variant-numeric:tabular-nums; text-align:right; }
-
-#subsystem-view { width:min(940px,94vw); height:min(740px,90dvh); border-radius:10px; overflow:auto; padding:18px; background:#fff; border:1px solid #cbd5df; border-radius:10px; color:#24445c; font-size:14px; }
-#subsystem-view[open] { display:flex; flex-direction:column; gap:14px; align-items:flex-start; }
-#subsystem-view header,.subsystem-parts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; }
-#subsystem-view header button:last-child { margin-left:auto; }
-#subsystem-view button { background:#f6faff; border:1px solid #c7dbea; border-radius:7px; padding:7px 10px; color:#145787; cursor:pointer; }
-#subsystem-view button:hover { background:#e8f4ff; border-color:#2486cd; }
-#subsystem-view p { margin:0; line-height:1.65; }
-.subsystem-diagram { position:relative; width:100%; flex:1; min-height:260px; }
-.subsystem-diagram .diagram-scroll { position:absolute; inset:0; height:100%; }
-.subsystem-diagram .diagram-zoom { position:absolute; right:0; top:0; }
-#subsystem-view summary { cursor:pointer; }
-
-
-#subsystem-view::backdrop { background:#11284465; }
-#subsystem-view pre { font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
-#subsystem-view details { max-width:100%; }
-#toggle-subsystems { font-size:12px; padding:4px 9px; }
-.subsystem-node::before { content:""; position:absolute; inset:-5px 15px; border:1.5px solid #4685b8; background:#eaf5ff88; border-radius:8px; }
-.enter-subsystem { position:absolute; right:4px; top:-12px; border:1px solid #3675ae; border-radius:5px; background:white; color:#1469ae; padding:0; width:22px; height:21px; cursor:pointer; font:bold 17px/18px sans-serif; }
-.node[hidden],.port[hidden] { display:none!important; }

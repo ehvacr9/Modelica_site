@@ -256,13 +256,6 @@ function fitView() {
   const canvas = $("canvas");
   fitOnShow = !canvas.clientWidth || !canvas.clientHeight;
   if (fitOnShow) return;
-  const folded=foldedCanvas();
-  if (folded) {
-    Object.assign(view,CircuitLayout.viewportFor(folded.components,displayRoutes(folded).filter(Boolean),nodeSizes(),
-      {width:canvas.clientWidth,height:canvas.clientHeight}));
-    updateView();
-    return;
-  }
   const router = WireRouter.create(model.components, model.wires);
   const routes = model.wires.map((wire, index) =>
     wire.route && router.validManual(index, wire.route) ? wire.route : router.route(index));
@@ -402,9 +395,9 @@ function labelPlacement(components, routes, geometry) {
 function placeLabels(routes, geometry) {
   const showPorts = $("toggle-port-names").checked;
   if ((!showPorts && !$("toggle-component-names").checked) || !$("canvas").clientWidth) return;
-  const {choose, component} = labelPlacement(foldedCanvas()?.components || model.components, routes, geometry);
+  const {choose, component} = labelPlacement(model.components, routes, geometry);
   const parts = new Map(model.components.map(p => [p.id,p]));
-  const nodes = [...$("canvas-world").querySelectorAll(".node:not([hidden])")];
+  const nodes = [...$("canvas-world").querySelectorAll(".node")];
   const ports = showPorts ? nodes.flatMap(node => {
     const part = parts.get(node.dataset.componentId);
     return [...node.querySelectorAll(".port-name")].map(label => {
@@ -667,8 +660,7 @@ function drawWires() {
   }
   const router = WireRouter.create(model.components, model.wires);
   const failed = [], adjusted = [];
-  const folded=foldedCanvas();
-  const routes = folded ? displayRoutes(folded) : model.wires.map((wire, index) => {
+  const routes = model.wires.map((wire, index) => {
     const route = router.route(index);
     if (wire.route && !router.validManual(index, wire.route))
       adjusted.push(`${wire.from.id}.${wire.from.port} ↔ ${wire.to.id}.${wire.to.port}`);
@@ -678,7 +670,7 @@ function drawWires() {
   placeLabels(routes, geometry);
   const ns = "http://www.w3.org/2000/svg";
   const media = CircuitEngine.resolveMedia(model);
-  for (const fluidPart of folded?.components || model.components) {
+  for (const fluidPart of model.components) {
     const links = media.get(fluidPart.id);
     if (!links) continue;
     const ids = [...new Set(Object.values(links))];
@@ -705,7 +697,6 @@ function drawWires() {
     return CircuitEngine.connectorDomain(part.type, wire.from.port);
   };
   for (const [index, wire] of model.wires.entries()) {
-    if (folded && !folded.indices.includes(index)) continue;
     const a = portPosition(wire.from), b = portPosition(wire.to);
     if (!a || !b) continue;
     const path = document.createElementNS(ns, "path");
@@ -1221,15 +1212,8 @@ function paintSelection() {
   const n=pickedParts().length;
   $("wire-hint").textContent=n>1 ? "已選取 "+n+" 個元件" : "就緒";
 }
-function pickedWithContents() {
-  const folded=foldedCanvas();
-  const parts=pickedParts();
-  if (!folded) return parts;
-  const ids=new Set(parts.flatMap(p=>folded.groups.get(p.id)?.ids || [p.id]));
-  return model.components.filter(p=>ids.has(p.id));
-}
 function copyParts() {
-  const components=pickedWithContents();
+  const components=pickedParts();
   if (!components.length) return false;
   const ids=new Set(components.map(p=>p.id)), wires=[], indices=new Map();
   model.wires.forEach((w,i)=>{
@@ -1438,7 +1422,7 @@ function boxSelect(event) {
     const w=Math.abs(event.clientX-e.clientX), h=Math.abs(event.clientY-e.clientY);
     Object.assign(box.style,{left:left-rect.left+"px",top:top-rect.top+"px",width:w+"px",height:h+"px"});
     groupIds.clear();
-    for (const p of foldedCanvas()?.components || model.components) {
+    for (const p of model.components) {
       const x=(p.x+60)*view.scale+view.x+rect.left, y=(p.y+36)*view.scale+view.y+rect.top;
       if (x>=left && x<=left+w && y>=top && y<=top+h) groupIds.add(p.id);
     }
@@ -1543,7 +1527,7 @@ function makeNode(item) {
     event.stopPropagation();
     if (event.ctrlKey || event.metaKey) { selectNode(item,true); return; }
     selectNode(item,false,true);
-    const others=pickedWithContents().filter(p=>p!==item).map(p=>({p,x:p.x,y:p.y}));
+    const others=pickedParts().filter(p=>p!==item).map(p=>({p,x:p.x,y:p.y}));
     const startX = event.clientX, startY = event.clientY, x = item.x, y = item.y;
     let originalRoutes, originalWires;
     let moved = false;
@@ -1567,7 +1551,6 @@ function makeNode(item) {
       item.x = nextX;
       item.y = nextY;
       if (others.length) {
-        const moving=new Set([item.id,...others.map(o=>o.p.id)]);
         for (const other of others) {
           other.p.x=other.x+nextX-x;
           other.p.y=other.y+nextY-y;
@@ -1575,7 +1558,7 @@ function makeNode(item) {
           el.style.left=other.p.x+"px"; el.style.top=other.p.y+"px";
         }
         model.wires.forEach((w,i)=>{
-          const a=moving.has(w.from.id), b=moving.has(w.to.id);
+          const a=groupIds.has(w.from.id), b=groupIds.has(w.to.id);
           if (a && b && originalWires[i].route)
             w.route=originalWires[i].route.map(p=>({x:p.x+nextX-x,y:p.y+nextY-y}));
           else if (a || b) delete w.route;
@@ -2382,75 +2365,14 @@ function buildPropertyFields() {
   finishPropertyGroups();
 }
 
-const foldedModels=new WeakSet();
-function foldedCanvas() {
-  return foldedModels.has(model) ? TutorialView.hierarchy(model) : null;
-}
-function setFolded(enabled) {
-  resetTools();
-  if (enabled) foldedModels.add(model);
-  else foldedModels.delete(model);
-  render();
-  fitView();
-}
-$("toggle-subsystems").onclick=()=>setFolded(!foldedCanvas());
-function displayRoutes(folded) {
-  const {components,wires}=folded;
-  const router=WireRouter.create(components,wires);
-  const routes=model.wires.map(()=>null);
-  folded.indices.forEach((original,i)=>{routes[original]=router.route(i);});
-  return routes;
-}
-function decorateSubsystem(node,item,folded) {
-  if (!folded.visible(item)) { node.hidden=true; return; }
-  const group=folded.groups.get(item.id);
-  if (!group) return;
-  node.classList.add("subsystem-node");
-  node.querySelector(".node-label small").textContent=group.title;
-  for (const button of node.querySelectorAll(".port")) {
-    const port=button.querySelector(".port-name").dataset.port;
-    const key=item.id+"."+port;
-    button.hidden=!folded.exposed.has(key);
-    const proxy=folded.proxies.get(key);
-    if (proxy) {
-      const source=model.components.find(p=>p.id===proxy.id);
-      const label=proxy.id+"."+CircuitEngine.connectorName(source.type,proxy.port,source);
-      button.title=label+" · 展開全部後可編輯";
-      button.setAttribute("aria-label",button.title);
-      button.querySelector(".port-name").textContent=label;
-      button.dataset.direction="output";
-      button.style.setProperty("--port-angle",Math.atan2(WireRouter.port(item,port).dy,WireRouter.port(item,port).dx)*180/Math.PI+"deg");
-      button.addEventListener("click",e=>{e.stopImmediatePropagation();setFolded(false);selectNode(source);},true);
-    }
-  }
-  const open=()=>TutorialView.inspect(model,group);
-  node.title="雙擊查看"+group.title+"的內部接線與程式碼";
-  node.addEventListener("dblclick",e=>{if (!e.target.closest("button")) open();});
-  const enter=document.createElement("button");
-  enter.className="enter-subsystem";
-  enter.textContent="↳";
-  enter.title="進入子系統 · "+group.title;
-  enter.setAttribute("aria-label",enter.title);
-  enter.onpointerdown=e=>e.stopPropagation();
-  enter.onclick=e=>{e.stopPropagation();open();};
-  node.append(enter);
-}
 function render(refreshProperties = true) {
-  const folded=foldedCanvas();
-  $("toggle-subsystems").hidden=!folded && !TutorialView.hierarchy(model);
-  $("toggle-subsystems").title="雙擊藍框方塊可查看內部元件、接線與程式碼";
-  $("toggle-subsystems").textContent=folded?"展開全部":"收合子系統";
   const canvas = $("canvas-world");
   $("snap-label")?.remove();
   isTarget=pending ? CircuitEngine.connectionTargets(model,pending,reconnect?.index) : null;
   if (wireSelection && !model.wires.includes(wireSelection)) resetTools();
   canvas.querySelectorAll(".node").forEach(node => node.remove());
   const spec = CircuitEngine.tutorials.get(model.tutorial);
-  for (const item of model.components) {
-    const node=makeNode(item);
-    if (folded) decorateSubsystem(node,item,folded);
-    canvas.append(node);
-  }
+  for (const item of model.components) canvas.append(makeNode(item));
   $("empty").hidden = model.components.length > 0;
   $("count").textContent = `${model.components.length} 個元件 · ${model.wires.length} 條連線`;
   if (spec) $("count").textContent = spec.key + " · " + $("count").textContent;
@@ -3926,8 +3848,7 @@ function componentThumbnail(type) {
 }
 
 let previewComponent = null;
-function showComponentPreview(type,inspectOnly=false) {
-  $("add-preview-component").hidden=inspectOnly;
+function showComponentPreview(type) {
   const def = definitions[type];
   previewComponent = type;
   $("component-heading").textContent = def.name;
@@ -4199,7 +4120,7 @@ $("canvas").addEventListener("click", event => {
 function removeSelected() {
   if (wireSelection) return deleteWire();
   if (!selected) return;
-  const ids=new Set(pickedWithContents().map(p=>p.id));
+  const ids=new Set(pickedParts().map(p=>p.id));
   if (pickedParts().some(p=>["medium","waterMedium"].includes(p.type)) &&
       [...CircuitEngine.resolveMedia(model)].some(([id,links])=>!ids.has(id) && Object.values(links).some(m=>ids.has(m)))) {
     notify("此介質仍在使用中，請先在「介質設定」改用其他介質，或移除使用它的元件。", true);
@@ -5055,7 +4976,7 @@ function restoreSheet(saved) {
     }
   });
   activateTab(saved?.primary ?? "tab-modeling",primaryTabs,true);
-  activateTab(saved?.mode==="tab-code-view" ? saved.mode : "tab-model-view",viewTabs,true);
+  activateTab(saved?.mode === "tab-code-view" ? "tab-code-view" : "tab-model-view",viewTabs,true);
   render();
   updateView();
   if (!saved || saved.fitOnShow) fitView();

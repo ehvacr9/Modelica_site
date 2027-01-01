@@ -68,105 +68,10 @@ const TutorialView = (() => {
     if (text) el.textContent = text;
     return el;
   }
-  // Display-only hierarchy. All editing and code generation use the original graph.
-  const inlet="wetBulb dryBulb pressure solveRH psychrometer composition density massFlow";
-  const supplyNote="乾球與濕球溫度（K）及標準大氣壓決定相對濕度。由水蒸氣質量分率與密度，將實際風量（m³/s）換成濕空氣質量流率（kg/s），送入空氣源。";
-  const targets="targetT targetRH targetX waterBalance ";
-  const blocks={
-    "McQuiston.Example3_4":[["heater","等濕加熱","setPoint","設定溫度 TSet（K）送入加熱器。供熱量 heater.Q_flow（W）由進出口比焓差與流率決定。"]],
-    "McQuiston.Example3_5":[
-      ["inlet","乾濕球空氣源",inlet,supplyNote],
-      ["volume","冷卻與除濕",targets+"condensate drain drainHeat netCooling airHeat coldSide",
-        "指定出口乾球溫度與相對濕度，反求除濕量。空氣側冷卻量 airHeat.Q_flow 扣除凝結水帶走的熱量 drainHeat.y，即為淨冷卻量 netCooling.y（W）。"]],
-    "McQuiston.Example3_6":[["volume","蒸氣加濕控制",targets+"tempBalance airTemp steam steamHeat injection",
-      "以出口溫度反求加熱器控制訊號 tempBalance.y2。由目標含濕量反求蒸氣流率 volume.mWat_flow（kg/s），乘上飽和蒸氣比焓得到熱量 steamHeat.y（W）。",
-      {"tempBalance.pin3":"pin2"}]],
-    "McQuiston.Example3_7":[1,2].map(i=>["inlet"+i,"乾濕球空氣源 "+i,inlet.split(" ").map(id=>id+i).join(" "),supplyNote,
-      i===1?{"pressure1.pin0":"pin1"}:{}])
-  };
-  function hierarchy(data) {
-    const specs=blocks[data.tutorial];
-    if (!specs) return;
-    const parts=new Map(data.components.map(p=>[p.id,p]));
-    const owners=new Map(), groups=new Map();
-    for (const [id,title,list,note,ports={}] of specs) {
-      const ids=[id,...list.split(" ")];
-      if (!ids.every(key=>parts.has(key))) return;
-      const group={id,title,ids,note,ports};
-      groups.set(id,group);
-      for (const key of ids) owners.set(key,group);
-    }
-    const visible=p=>!owners.has(p.id)||groups.has(p.id);
-    const components=data.components.filter(visible);
-    const wires=[], indices=[], exposed=new Set(), proxies=new Map();
-    function project(end) {
-      const group=owners.get(end.id);
-      if (!group) return end;
-      const port=visible(end)?end.port:group.ports[end.id+"."+end.port];
-      if (!port) return;
-      const key=group.id+"."+port;
-      exposed.add(key);
-      if (!visible(end)) proxies.set(key,end);
-      return {id:group.id,port};
-    }
-    for (const [index,w] of data.wires.entries()) {
-      if (owners.has(w.from.id) && owners.get(w.from.id)===owners.get(w.to.id)) continue;
-      const from=project(w.from),to=project(w.to);
-      if (!from || !to) return;
-      indices.push(index);
-      wires.push(from.id===w.from.id && to.id===w.to.id && !w.branch ? w : {from,to});
-    }
-    return {groups,components,wires,indices,exposed,proxies,visible};
-  }
-  function inspect(data,group) {
-    const panel=$("subsystem-view");
-    panel.replaceChildren();
-    function add(parent,tag,text,action) {
-      const el=document.createElement(tag);
-      el.textContent=text;
-      if (action) el.onclick=action;
-      parent.append(el);
-      return el;
-    }
-    const head=add(panel,"header","");
-    add(head,"strong",group.title+" · "+group.id);
-    add(head,"button","返回畫布",()=>panel.close());
-    add(panel,"p",group.note);
-    const inside=id=>group.ids.includes(id);
-    const components=data.components.filter(p=>inside(p.id));
-    const wires=data.wires.filter(w=>inside(w.from.id)&&inside(w.to.id)).map(({from,to})=>({from,to}));
-    const figure=add(panel,"div","");
-    figure.className="subsystem-diagram";
-    figure.append(draw(group.title,{components,wires}));
-    const chips=add(panel,"div","");
-    chips.className="subsystem-parts";
-    for (const p of components) add(chips,"button",p.id+" · "+definitions[p.type].name,()=>showComponentPreview(p.type,true));
-    const boundary=add(panel,"details","");
-    const external=data.wires.filter(w=>inside(w.from.id)!==inside(w.to.id));
-    add(boundary,"summary","對外接線（"+external.length+"）");
-    const parts=new Map(data.components.map(p=>[p.id,p]));
-    const pin=e=>e.id+"."+CircuitEngine.connectorName(parts.get(e.id).type,e.port,parts.get(e.id));
-    for (const w of external) add(boundary,"div",pin(w.from)+" ↔ "+pin(w.to));
-    const code=add(panel,"details","");
-    add(code,"summary","Modelica 程式碼（元件宣告與接線）");
-    try {
-      const lines=CircuitEngine.generate(data).split("\n");
-      const names=new Set(group.ids);
-      add(code,"pre",lines.filter(line=>{
-        const match=line.match(/^\s*[\w.]+\s+(\w+)[(;]/);
-        if (match && names.has(match[1])) return true;
-        return /^\s*connect\(/.test(line) && [...line.matchAll(/[(,]\s*(\w+)\./g)].some(m=>names.has(m[1]));
-      }).join("\n"));
-    } catch(e) { add(code,"p",e.message); }
-    add(panel,"button","展開全部並編輯",()=>{panel.close(); $("toggle-subsystems").click();});
-    panel.setAttribute("aria-label",group.title);
-    panel.showModal();
-    panel.scrollTop=0;
-  }
-  function draw(key,subset) {
-    const sample = subset || (key === "SpaceCooling.System1" ? system1Model() :
-      key === "SpaceCooling.System2" ? system2Model() : CircuitEngine.createTutorial(key));
-    const {components, wires} = subset || exampleLayout(sample);
+  function draw(key) {
+    const sample = key === "SpaceCooling.System1" ? system1Model() :
+      key === "SpaceCooling.System2" ? system2Model() : CircuitEngine.createTutorial(key);
+    const {components, wires} = exampleLayout(sample);
     const parts = new Map(components.map(p => [p.id,p]));
     const router = WireRouter.create(components, wires);
     const routes = wires.map((_,i) => router.route(i));
@@ -231,7 +136,6 @@ const TutorialView = (() => {
     const parameterDescriptions = {};
     for (const k of Object.keys(spec.parameters)) parameterDescriptions[k] = labels[k] || exampleDescriptions[k] || k;
     installModel({...CircuitEngine.createTutorial(spec.key),parameterDescriptions});
-    if (model.tutorial===spec.key && hierarchy(model)) setFolded(true);
   }
   function init() {
     const groups = new Map();
@@ -357,5 +261,5 @@ const TutorialView = (() => {
     $("close-tutorial").onclick = () => dialog.close();
     dialog.onkeydown = event => event.stopPropagation();
   }
-  return {init,draw,hierarchy,inspect};
+  return {init,draw};
 })();

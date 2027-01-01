@@ -371,21 +371,9 @@ document.getElementById("app").addEventListener("load", async event => {
         const thumbnailLabels = previewLabels($("tutorial-preview"));
         $("load-tutorial").click();
         if (key.startsWith("McQuiston.")) {
-          const blocks=doc.querySelectorAll("#canvas-world .enter-subsystem");
-          assert(blocks.length && !$("model-view").hidden,key+" 畫布子系統");
-          const original=app.eval("CircuitEngine.generate(model,true)");
-          for(const block of blocks) {
-            block.click();
-            const panel=$("subsystem-view");
-            assert(panel.open && panel.querySelector(".subsystem-diagram .tutorial-diagram > path") &&
-              panel.querySelector("pre").textContent.includes("connect("),key+" 子系統連線及程式碼");
-            panel.querySelector(".subsystem-parts button").click();
-            assert($("component-dialog").open && $("component-description").textContent.length>8,key+" 元件說明");
-            $("component-dialog").close();
-            panel.close();
-          }
-          $("toggle-subsystems").click();
-          assert(!doc.querySelector("#canvas-world .node[hidden]") && original===app.eval("CircuitEngine.generate(model,true)"),key+" 展開改變模型");
+          const sample=engine.createTutorial(key);
+          assert(doc.querySelectorAll("#canvas-world .node:not([hidden])").length===sample.components.length &&
+            doc.querySelectorAll("#wires path.wire").length===sample.wires.length,key+" 應直接顯示完整元件及連線");
         }
         checkPreview($("tutorial-preview"), thumbnailLabels);
         const data = app.eval("model");
